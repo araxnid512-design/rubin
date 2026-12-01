@@ -40,7 +40,7 @@ input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;ba
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--gold);margin-top:-6.5px;border:2px solid #24180a}
 input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:rgba(255,255,255,.22)}
 input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--gold);border:2px solid #24180a}
-#seek{flex:1}
+#seek{flex:1;min-width:90px}
 .opt{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap;flex:none}
 .opt input[type=range]{width:78px}
 select{background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:8px;padding:4px 6px;min-height:34px;color:var(--ink)}
@@ -87,7 +87,10 @@ select option{color:#111}
 label.item{cursor:pointer}
 .mini-btn{min-height:34px;padding:3px 9px;font-size:13px}
 .seg{flex-wrap:nowrap}
-@media (max-width:900px){#tourBtn span,.lbl{display:none}}
+@media (max-width:900px){#tourBtn span{display:none}}
+@media (max-width:1040px){#bar h1{display:none}}
+@media (max-width:1000px){.lbl{display:none}.opt input[type=range]{width:64px}}
+@media (max-width:820px){.dock{column-gap:6px}#seek{min-width:70px}}
 </style>
 
 <div id="app">

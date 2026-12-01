@@ -338,12 +338,18 @@ function drawOverlay(now) {
 /* ---------- Запись видео ---------- */
 let rec = null, recChunks = [];
 function startRec() {
-  try { const vs = $('#gl').captureStream(30), as = AU.recordStream(); const st = new MediaStream([...vs.getVideoTracks(), ...as.getAudioTracks()]); const types = ['video/mp4;codecs=avc1,mp4a', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']; const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)); if (!type) throw new Error('браузер не умеет записывать видео'); recChunks = []; rec = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: 5e6 }); rec.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); }; rec.onstop = () => saveRec(type); rec.start(1000); toast('Запись началась. Нажмите «■ Стоп», когда закончите'); ui(); } catch (e) { rec = null; toast('Запись недоступна: ' + e.message); }
+  try { const vs = $('#gl').captureStream(30), as = AU.recordStream(); const st = new MediaStream([...vs.getVideoTracks(), ...as.getAudioTracks()]); const types = ['video/mp4;codecs=avc1,mp4a', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']; const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)); if (!type) throw new Error('браузер не умеет записывать видео'); recChunks = []; rec = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: window.MaestroApp ? 3e6 : 5e6 }); rec.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); }; rec.onstop = () => saveRec(type); rec.start(1000); toast('Запись началась. Нажмите «■ Стоп», когда закончите'); ui(); } catch (e) { rec = null; toast('Запись недоступна: ' + e.message); }
 }
 function stopRec() { if (rec) { const r = rec; rec = null; r.stop(); ui(); } }
 function saveRec(type) {
   const blob = new Blob(recChunks, { type }), ext = type.includes('mp4') ? 'mp4' : 'webm', name = 'maestro-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.' + ext;
-  if (window.MaestroApp && window.MaestroApp.saveVideo) { const fr = new FileReader(); fr.onload = () => { const ok = window.MaestroApp.saveVideo(name, fr.result.split(',')[1]); toast(ok ? 'Видео сохранено в «Фильмы»: ' + name : 'Не удалось сохранить видео'); }; fr.readAsDataURL(blob); return; }
+  const A = window.MaestroApp;
+  if (A && A.beginVideo) { /* в приложении: передаём видео кусками по 1 МБ, чтобы не забить память */
+    if (!A.beginVideo(name)) { toast('Не удалось сохранить видео'); return; }
+    toast('Сохраняю видео…'); let off = 0; const CH = 1 << 20;
+    const step = () => { if (off >= blob.size) { toast(A.endVideo() ? 'Видео сохранено в «Фильмы/Маэстро»: ' + name : 'Не удалось сохранить видео'); return; }
+      const fr = new FileReader(); fr.onload = () => { if (!A.appendVideo(fr.result.split(',')[1] || '')) { A.endVideo(); toast('Не удалось сохранить видео'); return; } step(); }; fr.readAsDataURL(blob.slice(off, off += CH)); };
+    step(); return; }
   const url = URL.createObjectURL(blob); showModal(`<h2>Видео готово</h2><p class="muted">${(blob.size / 1048576).toFixed(1)} МБ, формат ${ext.toUpperCase()}.</p><p><a class="btn" href="${url}" download="${name}">Сохранить видео</a></p><p class="muted">Если кнопка не сработала (так бывает во встроенных окнах просмотра), откройте игру в обычном браузере или в приложении для Android.</p><div class="row"><button class="btn ghost" data-close="1">Закрыть</button></div>`);
 }
 
@@ -386,7 +392,7 @@ document.addEventListener('click', e => {
   if (d.close) { $('#modal').hidden = true; return; }
   if (d.act === 'again') { $('#modal').hidden = true; play(); return; }
   if (d.act === 'reset') { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно сбросить?'; return; } const songs = ST.songs; localStorage.removeItem(KEY); location.reload(); void songs; return; }
-  if (d.mode) { stopAll(); mode = d.mode; PL.t0 = 0; if (mode === 'study') SC3.cut('hands', 999); else SC3.cut('mid', 6); ui(); return; }
+  if (d.mode) { stopAll(); mode = d.mode; PL.t0 = 0; if (mode === 'study') SC3.cut('study', 999); else SC3.cut('mid', 6); ui(); return; }
   if (d.pick) { $('#modal').hidden = true; selectSong(d.pick); return; }
   if (d.del) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Удалить?'; return; } ST.songs = ST.songs.filter(s => s.id !== d.del); delete ORIG[d.del]; if (ST.cur === d.del) selectSong(DEMOS[0].id); save(); libModal(); return; }
   if (d.venue) { ST.venue = +d.venue; save(); SC3.setVenue(ST.venue); tourModal(); return; }

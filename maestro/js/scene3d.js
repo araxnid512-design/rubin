@@ -242,8 +242,9 @@ const SHOTS = {
   wide: { p: [[8.6, 2.7, 2.6], [8.0, 2.6, 1.2]], l: [0, 1.0, -.5], fov: 30 },
   over: { p: [[6.2, 1.35, -2.2], [5.6, 1.4, -1.0]], l: [0, 1.0, -.2], fov: 28 },
   mid: { p: [[2.7, 1.6, 2.0], [2.3, 1.5, 1.4]], l: [0, 1.0, 0], fov: 36 },
-  hands: { p: [[1.05, 1.22, .02], [.95, 1.18, -.08]], l: 'hands', fov: 34 },
+  hands: { p: [[1.25, 1.5, .3], [1.15, 1.48, .22]], l: 'hands', fov: 36 },
   top: { p: [[0, 1.95, -.5], [0, 1.9, -.35]], l: 'handsTop', fov: 42 },
+  study: { p: [[.68, 1.75, 1.0], [.62, 1.72, .92]], l: 'handsStudy', fov: 40 },
   profile: { p: [[2.1, 1.2, .55], [1.8, 1.25, .35]], l: [0, 1.15, .4], fov: 28 },
   face: { p: [[.25, 1.32, -1.0], [-.15, 1.3, -.95]], l: [0, 1.22, .45], fov: 30 },
   lid: { p: [[1.7, 2.3, -2.0], [1.3, 2.4, -1.6]], l: [0, .95, 0], fov: 38 },
@@ -263,6 +264,7 @@ function directCamera(dt, ctl) {
   let l; const hm = (ctl.hands.L.x + ctl.hands.R.x) / 2;
   if (sh.l === 'hands') { l = new V3(hm, .76, -.02); p.x += hm * .5; }
   else if (sh.l === 'handsTop') { l = new V3(hm, .74, 0); p.x += hm; }
+  else if (sh.l === 'handsStudy') { l = new V3(hm * .8, .9, -.3); p.x += hm * .8; }
   else l = new V3(...sh.l);
   if (!VENUES[ctl.venue].stage && (dir.shot === 'wide' || dir.shot === 'over')) { p.x = Math.min(p.x, 3.6); p.y = Math.min(p.y, 2.2); }
   let fov = sh.fov * (ctl.zoom || 1);

@@ -6,6 +6,8 @@ fonts=open(os.path.join(here,'fonts.css'),encoding='utf-8').read()
 assert '/*FONTS*/' in src
 open(os.path.join(here,'index.html'),'w',encoding='utf-8').write(src.replace('/*FONTS*/','/* Cormorant Garamond, Alegreya Sans — SIL Open Font License 1.1 */\n'+fonts,1))
 print('index.html built')
+page=open(os.path.join(here,'index.html'),encoding='utf-8').read()
+open(os.path.join(here,'app_index.html'),'w',encoding='utf-8').write('<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>'+page+'</body></html>')
 import json,base64
 mj=json.load(open(os.path.join(here,'model','model.json')))
 wb=open(os.path.join(here,'model','group1-shard1of1.bin'),'rb').read()

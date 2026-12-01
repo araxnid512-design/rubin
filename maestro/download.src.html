@@ -1,0 +1,97 @@
+<title>Маэстро</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Alegreya+Sans:wght@400;700;800&display=swap">
+<style>
+/* VOICE occasion: a game's download page, evening-concert warm
+   IDEA a concert poster and printed programme: dark hall, velvet, gold lettering, cream programme card
+   PICTURE a real frame from the game: the pianist on the opera stage
+   COLOUR near-black hall, burgundy velvet, gold accent, cream programme paper
+   TYPE Cormorant Garamond (the game's own titles) + Alegreya Sans
+   LAYOUT poster header with download; stage frame; programme card with install steps beside it; four frames */
+:root{color-scheme:dark;--hall:#120a0d;--velvet:#4a1220;--velvet2:#2a0b13;--gold:#e8c26a;--gold2:#b8893a;--paper:#f6efe0;--ink:#2b1a12;--muted:#6f5a48;--soft:#d9c3a0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--hall);color:var(--paper);font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Cormorant Garamond",Georgia,serif;font-weight:700;margin:0;line-height:1;letter-spacing:-.005em}
+.band{padding-block:clamp(22px,4vw,44px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1100px;margin:0 auto}
+.top{background:radial-gradient(120% 90% at 50% 0%,var(--velvet) 0%,var(--velvet2) 55%,var(--hall) 100%);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + clamp(24px,4vw,44px))}
+.head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center}
+.head img{width:clamp(64px,9vw,96px);height:auto;border-radius:22px;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+h1{font-size:clamp(46px,7vw,80px);color:var(--gold)}
+.lead{margin:6px 0 0;color:var(--soft);font-size:clamp(16px,1.8vw,19px);max-width:36em}
+.dl{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(#f3d58c,var(--gold) 55%,var(--gold2));color:#24160a;border-radius:999px;padding:13px 26px;font-weight:800;font-size:19px;text-decoration:none;box-shadow:0 4px 16px rgba(232,194,106,.25);white-space:nowrap}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:3px solid var(--paper);outline-offset:3px}
+.meta{font-size:14px;color:var(--soft);white-space:nowrap}
+.hero{margin-top:24px;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.6);outline:1px solid rgba(232,194,106,.35);background:#1b1014}
+.hero img{display:block;width:100%;height:auto}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+.card{background:var(--paper);color:var(--ink);border-radius:12px;padding:18px 20px}
+.card h2{font-size:34px;margin-bottom:10px;color:#3a2410}
+.prog{list-style:none;margin:0;padding:0}
+.prog li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:9px 0;border-top:1px solid #e3d6bd}
+.prog li:first-child{border-top:0}
+.prog .n{font-family:"Cormorant Garamond",Georgia,serif;font-style:italic;font-size:24px;color:var(--gold2);line-height:1.1;width:1.4em}
+.prog p{margin:0}
+.prog b{display:block;font-size:17px}
+.prog span{font-size:15px;color:var(--muted)}
+ol{margin:0;padding-left:22px}
+ol li{margin:6px 0}
+.note{border-left:4px solid var(--gold2);padding:6px 0 6px 12px;margin:14px 0 0;font-size:15px}
+.shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.shots figure{margin:0}
+.shots img{display:block;width:100%;height:auto;border-radius:10px;outline:1px solid rgba(232,194,106,.25)}
+.shots figcaption{font-size:15px;color:var(--soft);margin-top:6px}
+.sum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere;color:#a8957c}
+footer{font-size:14px;color:var(--soft)}
+footer a,.card a{color:inherit}
+@media (max-width:760px){.head{grid-template-columns:auto minmax(0,1fr)}.dl{grid-column:1/-1;align-items:stretch}.grid,.shots{grid-template-columns:1fr}}
+</style>
+
+<header class="band top"><div class="wrap">
+ <div class="head">
+  <img src="{{APPICON}}" alt="">
+  <div><h1>Маэстро</h1><p class="lead">Загрузите любую песню в MP3, и пианист сыграет её на рояле: нейросеть подбирает ноты, игра делает из них фортепианную пьесу и даёт концерт в 3D-зале со зрителями, светом и аплодисментами.</p></div>
+  <div class="dl"><a class="btn" href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/maestro/dist/maestro.apk">Скачать APK</a><span class="meta">версия 2.0 · {{SIZE}} · Android 7 и новее</span></div>
+ </div>
+ <div class="hero"><img src="{{CONCERT}}" alt="Пианистка в красном платье за чёрным роялем на сцене оперного театра, луч прожектора и бархатный занавес" width="900" height="420"></div>
+</div></header>
+
+<section class="band"><div class="wrap grid">
+ <article class="card">
+  <h2>Программа вечера</h2>
+  <ol class="prog">
+   <li><span class="n">I</span><p><b>Любая песня — на рояле</b><span>Нейросеть Basic Pitch слушает MP3 прямо на телефоне, без интернета, и находит ноты. Мелодию можно строить по голосу певца.</span></p></li>
+   <li><span class="n">II</span><p><b>Пять манер игры</b><span>Как в записи, классика, романтика, джаз, колыбельная. Аккорды, бас, педаль и темп подбираются сами.</span></p></li>
+   <li><span class="n">III</span><p><b>Концерт с режиссурой</b><span>Занавес, выход и поклон, смена камер, свет по настроению пьесы, фонарики телефонов в зале, овации и цветы.</span></p></li>
+   <li><span class="n">IV</span><p><b>Гастроли</b><span>Шесть залов от гостиной до мирового турне, гонорары, рецензии в газете, новые рояли и три пианиста.</span></p></li>
+   <li><span class="n">V</span><p><b>Сыграйте сами</b><span>Падающие ноты с удержанием и аккордами или свободная игра на экранной клавиатуре.</span></p></li>
+   <li><span class="n">VI</span><p><b>Учёба и запись</b><span>Ноты на нотном стане, петля A–B, каждая рука отдельно. Концерт можно записать на видео: оно сохранится в «Фильмы/Маэстро».</span></p></li>
+  </ol>
+ </article>
+ <article class="card">
+  <h2>Как установить</h2>
+  <ol>
+   <li>Нажмите «Скачать APK» на телефоне и откройте скачанный файл.</li>
+   <li>Если телефон спросит, разрешите установку из этого источника: браузер или «Файлы» → «Разрешить».</li>
+   <li>Запустите «Маэстро». Игра сама откроется горизонтально.</li>
+   <li>Кнопка «MP3» откроет выбор файла: подойдёт любая музыка с телефона.</li>
+  </ol>
+  <p class="note">Интернет нужен только для скачивания. Нейросеть, звуки рояля и 3D-сцена лежат внутри приложения, игра работает в авиарежиме. Рекламы и покупок нет, сохранения хранятся на телефоне.</p>
+  <p class="note">Песня из 3–4 минут разбирается от полуминуты до нескольких минут, в зависимости от телефона. Для 3D нужен телефон не слабее среднего; в настройках есть упрощённая графика.</p>
+  <p class="note">{{VERIFIED}}</p>
+ </article>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap shots">
+ <figure><img src="{{HANDS}}" alt="Руки пианистки на клавишах крупным планом, на пюпитре ноты" width="900" height="420"><figcaption>Камера «руки»: пальцы попадают по тем клавишам, что звучат</figcaption></figure>
+ <figure><img src="{{MID}}" alt="Пианистка играет, над роялем летят искры нот" width="900" height="420"><figcaption>Средний план: игра света и искры от сильных нот</figcaption></figure>
+ <figure><img src="{{GAME}}" alt="Режим «Сыграй сам»: цветные ноты падают на пять дорожек" width="900" height="420"><figcaption>«Сыграй сам»: ловите ноты на пяти дорожках</figcaption></figure>
+ <figure><img src="{{STUDY}}" alt="Режим «Учёба»: нотный стан с аккордами над клавиатурой, вид через плечо пианистки" width="900" height="420"><figcaption>«Учёба»: ноты обеих рук и аккорды, вид через плечо</figcaption></figure>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap">
+ <p class="sum">SHA-256 файла: {{SHA}}</p>
+ <p>Исходники: <a href="https://github.com/araxnid512-design/rubin/tree/ccr-abdf4b07-key8n6/maestro">папка maestro</a>. Звуки рояля — Salamander Grand Piano (CC BY 3.0, Alexander Holm). Распознавание нот — Basic Pitch (Spotify, Apache 2.0). 3D — three.js (MIT). Шрифты Cormorant Garamond и Alegreya Sans — SIL Open Font License 1.1.</p>
+</div></footer>

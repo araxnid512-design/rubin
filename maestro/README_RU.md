@@ -32,3 +32,31 @@
 `python3 build.py` — встраивает шрифты в `index.html` и упаковывает модель в `lib/model.js`.
 `lib/bp.js` собран esbuild из `lib/bp-entry.js` (@spotify/basic-pitch 1.0.1 + @tensorflow/tfjs 3.21).
 Лицензии — в `LICENSES.md`.
+
+## Приложение для Android (`android/`)
+
+Готовый файл: `dist/maestro.apk` (версия 2.0, Android 7+, около 5,2 МБ, пакет `ru.maestro.piano`).
+Страница скачивания: `download.src.html` → `python3 make_download.py "<текст о проверке>"` → `download.html`
+(снимки экрана — в `screens/`).
+
+Как устроено:
+- Обычный WebView на весь экран, всегда горизонтально (`sensorLandscape`), без панелей, экран не гаснет.
+- Файлы игры при сборке копируются в `assets/www` (задачи `buildWeb` и `copyWeb` в `app/build.gradle.kts`
+  сами запускают `build.py`). Страница открывается по адресу `https://appassets.androidplatform.net/www/index.html`,
+  а `shouldInterceptRequest` отдаёт файлы из APK, поэтому `fetch` сэмплов работает и интернет не нужен.
+  Разрешение INTERNET стоит только потому, что часть версий WebView без него блокирует такие адреса.
+- Кнопка «MP3» открывает системный выбор файла (`onShowFileChooser`, любые `audio/*`).
+- Видео концерта сохраняется в «Фильмы/Маэстро» через мост `MaestroApp.beginVideo / appendVideo / endVideo`
+  кусками по 1 МБ (на Android 10+ через MediaStore, на 7–9 — в папку приложения `Movies`).
+- «Назад» закрывает окна игры (`window.__back`), двойное «Назад» — выход. Если процесс WebView упадёт,
+  приложение пересоздаёт его до трёх раз.
+- Сборка: `cd android && ./gradlew :app:assembleRelease` (нужен Android SDK, путь — в `local.properties`).
+  Подпись — `android/keystore/maestro.jks`, пароль `maestro` (учебный ключ, лежит в открытом репозитории).
+
+Что проверено: APK собирается и подписывается (apksigner), файлы из `assets/www` открыты в Chromium
+на экранах 915×412, 740×360 и 640×360 — концерт, разбор MP3 через выбор файла, «Сыграй сам», «Учёба»,
+запись видео с передачей кусками через подменённый мост — без ошибок на странице.
+В эмуляторе Android 14 приложение ставится и запускается горизонтально, Java-часть работает и переживает
+падение WebView, но сам WebView 113 этого эмулятора падает на любой странице, поэтому игру внутри
+приложения увидеть не удалось. На настоящем телефоне не проверялось. MIDI-клавиатура в приложении,
+скорее всего, работать не будет: WebView не поддерживает Web MIDI.
