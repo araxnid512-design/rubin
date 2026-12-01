@@ -1,0 +1,14 @@
+"""Собирает index.html: встраивает шрифты (fonts.css) в index.src.html, чтобы игра работала без интернета."""
+import os
+here=os.path.dirname(os.path.abspath(__file__))
+src=open(os.path.join(here,'index.src.html'),encoding='utf-8').read()
+fonts=open(os.path.join(here,'fonts.css'),encoding='utf-8').read()
+assert '/*FONTS*/' in src
+open(os.path.join(here,'index.html'),'w',encoding='utf-8').write(src.replace('/*FONTS*/','/* Cormorant Garamond, Alegreya Sans — SIL Open Font License 1.1 */\n'+fonts,1))
+print('index.html built')
+import json,base64
+mj=json.load(open(os.path.join(here,'model','model.json')))
+wb=open(os.path.join(here,'model','group1-shard1of1.bin'),'rb').read()
+art={'modelTopology':mj['modelTopology'],'format':mj.get('format'),'generatedBy':mj.get('generatedBy'),'convertedBy':mj.get('convertedBy'),'weightSpecs':[w for g in mj['weightsManifest'] for w in g['weights']],'signature':mj.get('signature'),'userDefinedMetadata':mj.get('userDefinedMetadata')}
+open(os.path.join(here,'lib','model.js'),'w').write('window.BP_MODEL='+json.dumps(art,separators=(',',':'))+';window.BP_WEIGHTS="'+base64.b64encode(wb).decode()+'";')
+print('lib/model.js built')
