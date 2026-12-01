@@ -43,7 +43,8 @@ public class MainActivity extends Activity {
 
     private void load() {
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        web.loadUrl("file:///android_asset/index.html" + (debug ? "?diag=1" : ""));
+        String u = debug && getIntent() != null ? getIntent().getStringExtra("url") : null;
+        web.loadUrl(u != null ? u : "file:///android_asset/index.html" + (debug ? "?diag=1" : ""));
     }
 
     private void createWeb() {
