@@ -71,7 +71,7 @@ async function separate(L, R, progress, cancelled, sess = ortSession) {
   const env = new Float64Array(CH + NFFT); for (let t = 0; t < DT; t++) for (let i = 0; i < NFFT; i++) env[t * HOP + i] += W[i] * W[i];
   const pad = GEN - N % GEN, total = TRIM + N + pad + TRIM, steps = Math.ceil((N + pad) / GEN);
   const at = (arr, i) => { i -= TRIM; return i >= 0 && i < N ? arr[i] : 0; };  /* смикшированный сигнал с нулями по краям */
-  const voc = new Float32Array(N), re = new Float64Array(NFFT), im = new Float64Array(NFFT), inp = new Float32Array(4 * DF * DT);
+  const voc = new Float32Array(N), musL = new Float32Array(N), musR = new Float32Array(N), re = new Float64Array(NFFT), im = new Float64Array(NFFT), inp = new Float32Array(4 * DF * DT);
   const oL = new Float64Array(CH + NFFT), oR = new Float64Array(CH + NFFT), t0 = performance.now();
   for (let k = 0; k < steps; k++) {
     if (cancelled()) throw new Error('cancel');
@@ -101,11 +101,11 @@ async function separate(L, R, progress, cancelled, sess = ortSession) {
       const o = t * HOP; for (let j = 0; j < NFFT; j++) { oL[o + j] += re[j] / NFFT * W[j]; oR[o + j] += im[j] / NFFT * W[j]; }
       if ((t & 63) === 63) await sleep();
     }
-    for (let j = TRIM; j < CH - TRIM; j++) { const n = i0 + j - TRIM; if (n >= N) break; const e = env[j + NFFT / 2]; voc[n] = (oL[j + NFFT / 2] + oR[j + NFFT / 2]) / 2 / (e > 1e-8 ? e : 1e-8); }
+    for (let j = TRIM; j < CH - TRIM; j++) { const n = i0 + j - TRIM; if (n >= N) break; const e = env[j + NFFT / 2], k = e > 1e-8 ? 1 / e : 1e8, vl = oL[j + NFFT / 2] * k, vr = oR[j + NFFT / 2] * k; voc[n] = (vl + vr) / 2; musL[n] = L[n] - vl; musR[n] = R[n] - vr; }
     const el = (performance.now() - t0) / 1000; progress((k + 1) / steps, el / (k + 1) * (steps - k - 1));
     await sleep();
   }
-  return voc;
+  return { voc, musL, musR }; /* голос (моно) и музыка без голоса (стерео) */
 }
 
 /* ---------- Признаки звука ---------- */
@@ -187,16 +187,17 @@ function beatChroma(x, sr, grid) {
     for (let j = 0; j < NM; j++) S[j] = Math.sqrt(S[j]);
     SP.push(S);
   }
-  const fr = t => clamp(Math.round((t * sr - n / 2) / hop), 0, frames - 1), nb = grid.length - 1, bc = [], bs = [];
+  const fr = t => clamp(Math.round((t * sr - n / 2) / hop), 0, frames - 1), nb = grid.length - 1, bc = [], bs = [], reg = [];
   for (let i = 0; i < nb; i++) {
     const a = fr(grid[i]), z = Math.max(a + 1, fr(grid[i + 1])), S = new Float32Array(NM);
     for (let f = a; f < z; f++) { const F = SP[Math.min(f, frames - 1)]; for (let j = 0; j < NM; j++) S[j] += F[j]; }
     const C = new Float32Array(NM); for (let j = 0; j < NM; j++) C[j] = Math.max(0, S[j] - .5 * (S[j - 12] || 0) - .35 * (S[j - 19] || 0) - .25 * (S[j - 24] || 0));
     const c = new Float32Array(12), b = new Float32Array(12);
     for (let j = 0; j < NM; j++) { const m = j + M0, pc = m % 12; if (m >= 33) c[pc] += C[j]; if (m <= 50) b[pc] += C[j] * (m <= 45 ? 1.5 : .8); }
-    bc.push(c); bs.push(b);
+    let lo = 0, mi = 0, hi = 0; for (let j = 0; j < NM; j++) { const m = j + M0; if (m <= 47) lo += C[j]; else if (m <= 71) mi += C[j]; else hi += C[j]; }
+    bc.push(c); bs.push(b); reg.push([lo, mi, hi]);
   }
-  return { bc, bs };
+  return { bc, bs, reg };
 }
 function rmsPerBeat(x, sr, grid) { const out = []; for (let i = 0; i < grid.length - 1; i++) { const a = Math.floor(grid[i] * sr), b = Math.max(a + 1, Math.floor(grid[i + 1] * sr)); let s = 0, c = 0; for (let j = a; j < b && j < x.length; j += 4) { s += x[j] * x[j]; c++; } out.push(Math.sqrt(s / Math.max(1, c))); } return out; }
 /* высота голоса: YIN через БПФ */
@@ -270,6 +271,27 @@ function arrange(an) {
   return notes;
 }
 
+/* ---------- Группа: кто и когда играет в музыке без голоса ----------
+   барабаны — удары бочки и «щелчки» 2–8 кГц, бас — низ (до B2), клавиши — середина (C3–B4), ведущий (флейта, синтезатор) — верх.
+   Узнать сам инструмент так нельзя, зато видно, когда он звучит. */
+function bandOf(x, sr, grid, reg) {
+  const n = 1024, hop = 256, fft = makeFFT(n), re = new Float64Array(n), im = new Float64Array(n), W = new Float64Array(n); for (let i = 0; i < n; i++) W[i] = .5 - .5 * Math.cos(2 * Math.PI * i / n);
+  const frames = Math.max(1, Math.floor((x.length - n) / hop) + 1), kick = new Float32Array(frames), snr = new Float32Array(frames), prev = new Float64Array(n / 2);
+  const kb = Math.round(110 / (sr / n)), s0 = Math.round(2000 / (sr / n)), s1 = Math.round(8000 / (sr / n));
+  for (let f = 0; f < frames; f++) { const o = f * hop; for (let i = 0; i < n; i++) { re[i] = x[o + i] * W[i]; im[i] = 0; } fft(re, im, false);
+    let a = 0, b = 0; for (let k = 1; k < n / 2; k++) { const m = Math.log(1 + 100 * Math.hypot(re[k], im[k])), d = m - prev[k]; prev[k] = m; if (d > 0) { if (k <= kb) a += d; else if (k >= s0 && k <= s1) b += d; } } kick[f] = a; snr[f] = b; }
+  const fps = sr / hop, off = n * .5 / sr, peaks = (v, minGap) => { const mean = v.reduce((s, x) => s + x, 0) / v.length, sd = Math.sqrt(v.reduce((s, x) => s + (x - mean) ** 2, 0) / v.length), thr = mean + 1.5 * sd, out = []; let last = -1e9;
+    for (let f = 1; f < v.length - 1; f++) if (v[f] > thr && v[f] >= v[f - 1] && v[f] >= v[f + 1] && f - last > minGap * fps) { out.push(+(f / fps + off).toFixed(3)); last = f; } return out; };
+  const kicks = peaks(kick, .12), snares = peaks(snr, .1).filter(t => !kicks.some(k => Math.abs(k - t) < .04));
+  const nb = grid.length - 1, drum = new Array(nb).fill(0); let ki = 0, si = 0;
+  for (let i = 0; i < nb; i++) { while (ki < kicks.length && kicks[ki] < grid[i + 1]) { if (kicks[ki] >= grid[i]) drum[i] += 1; ki++; } while (si < snares.length && snares[si] < grid[i + 1]) { if (snares[si] >= grid[i]) drum[i] += .7; si++; } }
+  const norm = v => { const lo = pct(v, .25), hi = pct(v, .92); return v.map(x => +clamp((x - lo) / (hi - lo + 1e-9), 0, 1).toFixed(2)); };
+  const sm = v => v.map((_, i) => { let s = 0, c = 0; for (let k = -2; k <= 2; k++) if (v[i + k] !== undefined) { s += v[i + k]; c++; } return s / c; });
+  const act = { drums: norm(sm(drum)), bass: norm(sm(reg.map(r => r[0]))), keys: norm(sm(reg.map(r => r[1]))), lead: norm(sm(reg.map(r => r[2]))) };
+  const has = {}; for (const k in act) has[k] = act[k].filter(v => v > .35).length > nb * .15;
+  return { act, has, hits: { kick: kicks, snare: snares } };
+}
+
 /* ---------- Весь разбор ---------- */
 async function run(dec, ui) {
   const { status, progress, cancelled } = ui, dur = dec.duration;
@@ -278,10 +300,12 @@ async function run(dec, ui) {
   const st = await off.startRendering(), L = st.getChannelData(0), R = st.numberOfChannels > 1 ? st.getChannelData(1) : L;
   await loadSeparator(status);
   status('Отделяю голос от музыки…');
-  const voc44 = await separate(L, R, (p, left) => progress(.05 + p * .8, 'Отделяю голос от музыки: ' + Math.round(p * 100) + '%' + (left > 3 ? ' · осталось около ' + Math.round(left) + ' с' : '')), cancelled);
+  const { voc: voc44, musL, musR } = await separate(L, R, (p, left) => progress(.05 + p * .8, 'Отделяю голос от музыки: ' + Math.round(p * 100) + '%' + (left > 3 ? ' · осталось около ' + Math.round(left) + ' с' : '')), cancelled);
   status('Слушаю мелодию, доли и аккорды…'); progress(.87); await sleep();
   const mix44 = new Float32Array(L.length); for (let i = 0; i < mix44.length; i++) mix44[i] = (L[i] + R[i]) / 2;
-  return analyzeStems(mix44, voc44, dur, progress);
+  const res = await analyzeStems(mix44, voc44, dur, progress);
+  res.backing = { L: musL, R: musR, sr: 44100 };
+  return res;
 }
 /* всё, что после нейросети: mix44 и voc44 — моно, 44,1 кГц */
 async function analyzeStems(mix44, voc44, dur, progress = () => {}) {
@@ -292,7 +316,7 @@ async function analyzeStems(mix44, voc44, dur, progress = () => {}) {
   const gk = beatTrack(O.kick, O.fps, dur), gf = beatTrack(O.full, O.fps, dur), useKick = gk.q >= gf.q * .9 || globalThis.__FORCEKICK;
   const grid = refineGrid((useKick ? gk : gf).map(t => t + shift), useKick ? O.kickRaw : O.fullRaw, O.fps, shift).filter(t => t >= 0 && t < dur + .5); const nb = grid.length - 1;
   if (globalThis.__DBG) console.log('beat env', useKick ? 'kick' : 'full', 'q', gk.q.toFixed(2), gf.q.toFixed(2));
-  const { bc, bs } = beatChroma(mus, sr, grid); await sleep(); progress(.9);
+  const { bc, bs, reg } = beatChroma(mus, sr, grid); await sleep(); progress(.9);
   /* сильная доля: смена гармонии + удар баса */
   const nrm = bc.map(c => { const s = c.reduce((a, v) => a + v, 0) || 1; return c.map(v => v / s); }), nov = nrm.map((c, i) => i ? Math.hypot(...c.map((v, p) => v - nrm[i - 1][p])) : 0);
   const lowb = grid.slice(0, nb).map(t => O.kickRaw[clamp(Math.round((t - shift) * O.fps), 0, O.kickRaw.length - 1)]), mn = nov.reduce((a, v) => a + v, 0) / nb, ml = lowb.reduce((a, v) => a + v, 0) / nb + 1e-9;
@@ -331,7 +355,8 @@ async function analyzeStems(mix44, voc44, dur, progress = () => {}) {
   /* доля голоса: громкость голоса в местах, где он звучит, относительно всей записи */
   let vs = 0, ms = 0; for (let i = 0; i < nb; i++) if (vloud[i] > pct(vloud, .6)) { vs += vloud[i]; ms += loud[i]; }
   const vocRatio = ms > 0 ? vs / ms : 0;
-  return { notes, meta: { bpm: +(60 / per).toFixed(3), meter: 4, t0: grid[0], off: ph, beats: grid.map(t => +t.toFixed(4)) },
+  const band = bandOf(mus, sr, grid, reg);
+  return { notes, band, meta: { bpm: +(60 / per).toFixed(3), meter: 4, t0: grid[0], off: ph, beats: grid.map(t => +t.toFixed(4)) },
     info: { vocRatio: +vocRatio.toFixed(3), melody: melody.length, key: NAMES[key.tonic] + (key.minor ? ' минор' : ' мажор'), bpm: Math.round(60 / per), chords: chords.length },
     debug: { melody, grid, chords, key: { tonic: key.tonic, minor: key.minor, c: key.c }, ph } };
 }

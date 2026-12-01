@@ -237,6 +237,108 @@ function particles(n, size) { const geo = new T3.BufferGeometry(); geo.setAttrib
 S.spark = (m, hand, vel) => { if (!parts) return; const U = parts.userData, pos = parts.geometry.attributes.position, x = KX[m] || 0; for (let k = 0; k < 3; k++) { const i = U.i = (U.i + 1) % U.n; pos.setXYZ(i, x + (Math.random() - .5) * .01, .76, -.12 + Math.random() * .05); U.vel[i * 3] = (Math.random() - .5) * .06; U.vel[i * 3 + 1] = .35 + Math.random() * .35 + vel * .3; U.vel[i * 3 + 2] = -.05 - Math.random() * .1; U.life[i] = 2.2 + Math.random(); const c = hand ? [1, .75, .35] : [.45, .65, 1]; U.col.set(c, i * 3); } };
 function updateParticles(p, dt, fade) { const U = p.userData, pos = p.geometry.attributes.position, col = p.geometry.attributes.color; for (let i = 0; i < U.n; i++) { if (U.life[i] <= 0) continue; U.life[i] -= dt; pos.setXYZ(i, pos.getX(i) + U.vel[i * 3] * dt, pos.getY(i) + U.vel[i * 3 + 1] * dt, pos.getZ(i) + U.vel[i * 3 + 2] * dt); const a = clamp(U.life[i] / fade, 0, 1); col.setXYZ(i, U.col[i * 3] * a, U.col[i * 3 + 1] * a, U.col[i * 3 + 2] * a); if (U.life[i] <= 0) pos.setY(i, -50); } pos.needsUpdate = true; col.needsUpdate = true; }
 
+/* ---------- Группа: барабанщик, басист, клавишник, флейтист ----------
+   Стоят в глубине сцены лицом к залу. Каждый играет, только когда в музыке звучит его партия (ctl.band). */
+let band = null;
+/* за роялем в 2 м стена зала, поэтому группа стоит полукругом вокруг рояля: слева (+z) клавиши и флейта, справа (−z) барабаны на подиуме и бас */
+const BAND_SPOTS = { drums: [-1.0, -3.5, -Math.PI / 2 - .45], keys: [-1.3, 1.85, -Math.PI / 2 + .3], bass: [1.5, -2.45, -Math.PI / 2 - .5], lead: [.55, 2.6, -Math.PI / 2 + .45] };
+const BAND_LOOK = { drums: { skin: 0xd8a882, cloth: 0x1c1c22, hair: 0x2a1a10 }, bass: { skin: 0x8a5a3c, cloth: 0x6a1e2a, hair: 0x0e0b0a }, keys: { skin: 0xf0c9a8, cloth: 0x1e3a6a, hair: 0xc89850 }, lead: { skin: 0xe8bc98, cloth: 0xf2efe6, hair: 0x5a2e18 } };
+function musician(look, sit) {
+  const F = { root: new T3.Group(), body: new T3.Group(), sit };
+  F.root.add(F.body); if (sit) F.body.position.y = -.34;
+  const skin = std(look.skin, { roughness: .55 }), cloth = std(look.cloth, { roughness: .65 }), pants = std(0x16161c, { roughness: .7 }), hairM = std(look.hair, { roughness: .85 }), shoe = std(0x0b0b0d, { roughness: .4 });
+  const tor = mesh(new T3.CapsuleGeometry(.16, .3, 6, 14), cloth, F.body, [0, 1.25, 0]); tor.scale.set(1.08, 1, .78);
+  mesh(new T3.CylinderGeometry(.045, .05, .1, 10), skin, F.body, [0, 1.55, 0]);
+  F.head = new T3.Group(); F.head.position.set(0, 1.68, 0); F.body.add(F.head);
+  mesh(new T3.SphereGeometry(.115, 20, 16), skin, F.head); const hc = mesh(new T3.SphereGeometry(.123, 20, 12, 0, 6.29, 0, 1.75), hairM, F.head, [0, .02, .015]); hc.rotation.x = -.3;
+  F.arm = {}; for (const sd of ['L', 'R']) F.arm[sd] = { up: limb(.045, .22, cloth, F.body), lo: limb(.04, .2, skin, F.body), hand: mesh(new T3.SphereGeometry(.046, 10, 8), skin, F.body) };
+  F.leg = {}; for (const sd of ['L', 'R']) F.leg[sd] = { up: limb(.065, .32, pants, F.body), lo: limb(.055, .32, pants, F.body), foot: mesh(new T3.BoxGeometry(.1, .07, .22), shoe, F.body) };
+  return F;
+}
+/* рука: плечо S → кисть H, локоть отводится по направлению bend */
+function armTo(F, sd, S, H, bend) {
+  const d = new V3().subVectors(H, S), L = Math.min(d.length(), .56), dir = d.normalize(), Hc = S.clone().addScaledVector(dir, L);
+  const mid = S.clone().add(Hc).multiplyScalar(.5), h = Math.sqrt(Math.max(0, .29 * .29 - (L / 2) ** 2)), b = bend.clone().addScaledVector(dir, -bend.dot(dir)).normalize(), E = mid.addScaledVector(b, h);
+  const A = F.arm[sd]; placeLimb(A.up, S, E); placeLimb(A.lo, E, Hc); A.hand.position.copy(Hc); return Hc;
+}
+function legsOf(F) {
+  for (const [sd, x] of [['L', -.1], ['R', .1]]) {
+    const L = F.leg[sd], hip = new V3(x, .92, 0), knee = F.sit ? new V3(x * 1.4, .92, -.42) : new V3(x * 1.05, .5, -.03), ank = F.sit ? new V3(x * 1.5, .44, -.46) : new V3(x * 1.1, .07, -.02);
+    placeLimb(L.up, hip, knee); placeLimb(L.lo, knee, ank); L.foot.position.set(ank.x, ank.y - .02, ank.z - .07);
+  }
+}
+const metal = () => std(0xd9c27a, { metalness: .85, roughness: .28 }), chrome = () => std(0xcfd3da, { metalness: .9, roughness: .2 });
+function buildBand() {
+  const g = new T3.Group(), M = {};
+  /* барабаны */
+  { const F = musician(BAND_LOOK.drums, true), r = F.root, shell = std(0x7a1020, { roughness: .35, metalness: .2 }), head = std(0xf2efe8, { roughness: .8 });
+    const bd = mesh(new T3.CylinderGeometry(.28, .28, .32, 28), shell, r, [0, .3, -.66]); bd.rotation.x = Math.PI / 2; mesh(new T3.CircleGeometry(.27, 28), head, r, [0, .3, -.825], false).rotation.y = Math.PI;
+    const sn = mesh(new T3.CylinderGeometry(.17, .17, .11, 24), chrome(), r, [-.17, .63, -.36]); mesh(new T3.CircleGeometry(.165, 24), head, r, [-.17, .686, -.36], false).rotation.x = -Math.PI / 2;
+    for (const x of [-.14, .14]) { const tm = mesh(new T3.CylinderGeometry(.12, .12, .14, 20), shell, r, [x, .86, -.6]); tm.rotation.x = .35; }
+    const ride = mesh(new T3.CylinderGeometry(.23, .23, .01, 28), metal(), r, [.48, 1.0, -.38]); ride.rotation.z = -.2;
+    const crash = mesh(new T3.CylinderGeometry(.2, .2, .01, 28), metal(), r, [-.5, 1.22, -.52]); crash.rotation.z = .3;
+    for (const [x, z, h] of [[.48, -.38, 1], [-.5, -.52, 1.22], [-.17, -.36, .58]]) mesh(new T3.CylinderGeometry(.012, .012, h, 6), chrome(), r, [x, h / 2, z]);
+    mesh(new T3.CylinderGeometry(.18, .16, .06, 20), std(0x111114), r, [0, .55, .04]); mesh(new T3.CylinderGeometry(.03, .03, .52, 8), chrome(), r, [0, .26, .04]);
+    const sticks = ['L', 'R'].map(() => limb(.008, .36, std(0xe8d2a0, { roughness: .5 }), F.body));
+    M.drums = Object.assign(F, { bd, ride, crash, sticks });
+  }
+  /* бас-гитара */
+  { const F = musician(BAND_LOOK.bass, false), gtr = new T3.Group(); F.body.add(gtr); gtr.position.set(.02, 1.02, -.17); gtr.rotation.z = .95;
+    const wood = std(0x2a0e0a, { roughness: .3, metalness: .1 }); const bb = mesh(new T3.CapsuleGeometry(.13, .12, 6, 16), wood, gtr, [0, -.02, 0]); bb.scale.set(1.15, 1, .32);
+    mesh(new T3.BoxGeometry(.05, .78, .025), std(0x5a3a20), gtr, [0, .5, 0]); mesh(new T3.BoxGeometry(.08, .14, .03), std(0x111111), gtr, [0, .95, 0]);
+    M.bass = Object.assign(F, { gtr });
+  }
+  /* клавиши */
+  { const F = musician(BAND_LOOK.keys, false), r = F.root, kb = mesh(new T3.BoxGeometry(1.0, .07, .3), std(0x15151a, { roughness: .4 }), r, [0, .95, -.42]);
+    mesh(new T3.BoxGeometry(.9, .012, .14), std(0xf4f1ea, { roughness: .5 }), r, [0, .99, -.36], false);
+    for (const sd of [-1, 1]) { const l = mesh(new T3.BoxGeometry(.03, 1.05, .03), chrome(), r, [sd * .32, .47, -.42]); l.rotation.z = sd * .5; }
+    M.keys = Object.assign(F, { kb });
+  }
+  /* флейта (или другой ведущий инструмент) */
+  { const F = musician(BAND_LOOK.lead, false), fl = limb(.012, .62, chrome(), F.body); M.lead = Object.assign(F, { fl }); }
+  for (const k in M) { const [x, z, ry] = BAND_SPOTS[k]; M[k].root.position.set(x, k === 'drums' ? .25 : 0, z); M[k].root.rotation.y = ry; g.add(M[k].root); legsOf(M[k]); }
+  const riser = mesh(new T3.BoxGeometry(1.4, .25, 1.4), std(0x1a1418, { roughness: .8 }), g, [BAND_SPOTS.drums[0], .125, BAND_SPOTS.drums[1]]); void riser;
+  const light = new T3.SpotLight(0xffd8b0, 0, 18, .78, .6, 1); light.position.set(3.2, 6.5, 0); light.target.position.set(-.4, .9, 0); g.add(light, light.target);
+  const fill = new T3.PointLight(0x9fb4ff, 0, 7, 1.4); fill.position.set(.4, 2.6, 0); g.add(fill);
+  g.visible = false; return { g, M, light, fill, hits: { drumsL: 0, drumsR: 0 } };
+}
+S.setBand = has => { if (!band) { band = buildBand(); scene.add(band.g); } band.has = has || null; for (const k in band.M) band.M[k].root.visible = !!(has && has[k]); };
+const hitLift = (t, prev, next, up = .15) => up * Math.min(clamp((t - prev) / .16, 0, 1), clamp((next - t) / .09, 0, 1));
+function updateBand(t, dt, B) {
+  const show = !!(B && B.on && band.has); band.g.visible = show; const lv = +(globalThis.__BL ?? 90); band.light.intensity = lerp(band.light.intensity, show ? lv : 0, 1 - Math.exp(-dt * 3)); band.fill.intensity = band.light.intensity * .06; if (!show) return;
+  const M = band.M, k = 1 - Math.exp(-dt * 6), nod = B.playing ? Math.sin(B.ph * Math.PI * 2) : 0;
+  for (const n in M) { const F = M[n], a = B[n] || 0; F.w = lerp(F.w || 0, a > .25 ? 1 : 0, 1 - Math.exp(-dt * 3)); F.head.rotation.x = .08 + .07 * nod * F.w; F.body.rotation.z = .02 * Math.sin(t * 1.3 + n.length) + (n === 'lead' ? .05 * Math.sin(B.ph * Math.PI) * F.w : 0); }
+  const sh = (F, sd) => new V3(sd === 'L' ? -.2 : .2, 1.47, 0);
+  /* барабанщик: левая — малый барабан по найденным ударам, правая — тарелка восьмыми, бочка вздрагивает от ударов бочки */
+  { const F = M.drums, w = F.w, per = B.period || .5;
+    const lUp = hitLift(t, B.snare.prev, B.snare.next, .17), half = per / 2, rPrev = t - (t % half), rUp = hitLift(t, rPrev, rPrev + half, .12);
+    const restL = new V3(-.14, .95, -.3), restR = new V3(.14, .95, -.3);
+    const HL = restL.clone().lerp(new V3(-.17, .76 + lUp, -.34), w), HR = restR.clone().lerp(new V3(.42, 1.06 + rUp, -.36), w);
+    const hl = armTo(F, 'L', sh(F, 'L'), HL, new V3(-1, -.4, .4)), hr = armTo(F, 'R', sh(F, 'R'), HR, new V3(1, -.4, .4));
+    const tipL = hl.clone().add(new V3(.05, -.06 - lUp * .4, -.33)), tipR = hr.clone().add(new V3(-.04, -.08 - rUp * .4, -.3)); placeLimb(F.sticks[0], hl, tipL); placeLimb(F.sticks[1], hr, tipR);
+    const kp = clamp((t - B.kick.prev) / .12, 0, 1); F.bd.scale.set(1, 1 + .05 * (1 - kp) * w, 1); F.ride.rotation.x = .06 * rUp; F.crash.rotation.x = lerp(F.crash.rotation.x, 0, k);
+  }
+  /* басист: правая щиплет струны восьмыми, левая ходит по грифу за басом аккорда */
+  { const F = M.bass, w = F.w, pl = Math.abs(Math.sin(B.ph * Math.PI * 2)) * .05 * w, u = .25 + .5 * ((B.root || 0) / 11);
+    F.nx = lerp(F.nx === undefined ? u : F.nx, u, k);
+    const neck = new V3(0, .1 + .8 * F.nx, 0).applyAxisAngle(new V3(0, 0, 1), .95).add(new V3(.02, 1.02, -.2));
+    armTo(F, 'R', sh(F, 'R'), new V3(.1, 1.0 + pl, -.24), new V3(1, -.3, .3)); armTo(F, 'L', sh(F, 'L'), neck.lerp(new V3(-.2, .98, -.12), 1 - w * .9), new V3(-1, -.5, .2));
+  }
+  /* клавишник: руки на клавиатуре, нажимают на долях, сдвигаются за аккордом */
+  { const F = M.keys, w = F.w, press = (1 - Math.min(1, B.ph * 3)) * .03 * w, x = -.08 + .16 * ((B.root || 0) / 11);
+    F.kx = lerp(F.kx === undefined ? x : F.kx, x, k);
+    armTo(F, 'L', sh(F, 'L'), new V3(F.kx - .22, 1.0 + .06 * (1 - w) - press, -.36).lerp(new V3(-.2, .95, -.08), 1 - w), new V3(-1, -.6, .3));
+    armTo(F, 'R', sh(F, 'R'), new V3(F.kx + .2, 1.0 + .06 * (1 - w) - press * .7, -.36).lerp(new V3(.2, .95, -.08), 1 - w), new V3(1, -.6, .3));
+  }
+  /* флейтист: флейта у губ вправо, пальцы шевелятся; без партии — флейта опущена */
+  { const F = M.lead, w = F.w, fz = Math.sin(t * 17) * .006 * w;
+    const L = new V3(.13, 1.6, -.17).lerp(new V3(.08, 1.05, -.16), 1 - w), R = new V3(.36, 1.6 + fz, -.17).lerp(new V3(.3, .88, -.12), 1 - w);
+    armTo(F, 'L', sh(F, 'L'), L, new V3(-.6, -.6, .4)); armTo(F, 'R', sh(F, 'R'), R, new V3(1, -.5, .2));
+    const d = new V3().subVectors(R, L).normalize(); placeLimb(F.fl, L.clone().addScaledVector(d, -.12), R.clone().addScaledVector(d, .26));
+    F.head.rotation.y = -.25 * w;
+  }
+}
+
 /* ---------- Камера-режиссёр ---------- */
 const SHOTS = {
   wide: { p: [[8.6, 2.7, 2.6], [8.0, 2.6, 1.2]], l: [0, 1.0, -.5], fov: 30 },
@@ -248,6 +350,7 @@ const SHOTS = {
   profile: { p: [[2.1, 1.2, .55], [1.8, 1.25, .35]], l: [0, 1.15, .4], fov: 28 },
   face: { p: [[.25, 1.32, -1.0], [-.15, 1.3, -.95]], l: [0, 1.22, .45], fov: 30 },
   lid: { p: [[1.7, 2.3, -2.0], [1.3, 2.4, -1.6]], l: [0, .95, 0], fov: 38 },
+  band: { p: [[5.6, 2.2, 1.4], [5.0, 2.1, .6]], l: [-.6, 1.05, -.3], fov: 46 },
 };
 const dir = { shot: 'wide', t: 0, len: 8, blend: 1, from: null };
 S.cut = (name, len = 7 + Math.random() * 5, smooth = false) => { dir.from = smooth ? { p: camera.position.clone(), l: dir.lastLook ? dir.lastLook.clone() : new V3(), fov: camera.fov } : null; dir.blend = smooth ? 0 : 1; dir.shot = name; dir.t = 0; dir.len = len; };
@@ -255,6 +358,7 @@ function directCamera(dt, ctl) {
   dir.t += dt;
   if (ctl.auto && dir.t > dir.len) {
     const opts = ctl.climax ? ['hands', 'face', 'top', 'mid', 'lid'] : ctl.int < .25 ? ['wide', 'profile', 'over', 'mid', 'face'] : ['mid', 'hands', 'profile', 'top', 'over', 'wide', 'face', 'lid'];
+    if (ctl.band && ctl.band.on && band && band.has) opts.push('band', 'band'); /* с группой режиссёр иногда показывает её */
     let n = opts[Math.floor(Math.random() * opts.length)]; if (n === dir.shot) n = opts[(opts.indexOf(n) + 1) % opts.length];
     S.cut(n, 6 + Math.random() * 6, Math.random() < .35);
   }
@@ -311,6 +415,7 @@ S.frame = ctl => {
   const st = pianist.state; st.sit = ctl.sit; st.walk = ctl.walk; st.bow = ctl.bow; st.nod = Math.max(0, st.nod - dt * 4); if (ctl.nod) st.nod = 1;
   pianist.root.position.set(ctl.pos ? ctl.pos[0] : 0, 0, ctl.pos ? ctl.pos[2] : 0); pianist.root.rotation.y = ctl.face || 0;
   posePianist(pianist, t, dt, ctl);
+  if (band) updateBand(t, dt, ctl.band);
   if (piano.userData.pedal) piano.userData.pedal.rotation.x = ctl.pedal ? .12 : 0;
   updateAudience(t, dt, ctl);
   updateParticles(parts, dt, 1.2); updateParticles(dust, dt * .3, 1);
@@ -326,6 +431,7 @@ S.frame = ctl => {
 };
 S.clearFlowers = () => { for (const f of flowers) scene.remove(f); flowers.length = 0; };
 S.shotName = () => dir.shot;
+S.debugBand = () => band && { g: band.g.visible, li: +band.light.intensity.toFixed(1), M: Object.fromEntries(Object.entries(band.M).map(([k, F]) => { const w = new V3(); F.head.getWorldPosition(w); const sp = w.clone().project(camera); return [k, { vis: F.root.visible, head: w.toArray().map(x => +x.toFixed(2)), scr: [+sp.x.toFixed(2), +sp.y.toFixed(2), +sp.z.toFixed(3)] }]; })) };
 S.debug = () => { const h = new V3(), f = new V3(0, 0, -1); pianist.head.getWorldPosition(h); const q = new T3.Quaternion(); pianist.head.getWorldQuaternion(q); f.applyQuaternion(q); const d = new V3(); camera.getWorldDirection(d); return { cam: camera.position.toArray().map(v => +v.toFixed(2)), camDir: d.toArray().map(v => +v.toFixed(2)), head: h.toArray().map(v => +v.toFixed(2)), headFwd: f.toArray().map(v => +v.toFixed(2)) }; };
 window.SC3 = S;
 })();

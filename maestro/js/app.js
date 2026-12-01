@@ -28,7 +28,7 @@ for (const d of DEMOS) d.dur = MU.songEnd(d.notes) + 1.5;
 
 /* ---------- Состояние и прогресс ---------- */
 const KEY = 'maestro-v2';
-let ST = { v: 2, songs: [], fame: 0, money: 60, venue: 0, instr: 1, char: 'maestro', owned: { instr: [0, 1], chars: ['maestro'] }, best: {}, concerts: 0, history: [], reviews: [], cur: 'd-ode', style: 'romantic', voice: false, quality: 'high', intro: true };
+let ST = { v: 2, songs: [], bandVol: 70, origVol: 0, fame: 0, money: 60, venue: 0, instr: 1, char: 'maestro', owned: { instr: [0, 1], chars: ['maestro'] }, best: {}, concerts: 0, history: [], reviews: [], cur: 'd-ode', style: 'romantic', voice: false, quality: 'high', intro: true };
 try { const t = localStorage.getItem(KEY); if (t) { const o = JSON.parse(t); if (o && o.v === 2) ST = Object.assign(ST, o); } else { const o = JSON.parse(localStorage.getItem('maestro-v1') || 'null'); if (o && Array.isArray(o.songs)) { ST.songs = o.songs.map(s => Object.assign(s, { notes: s.notes.map(n => [n[0], n[1], n[2], n[3], 0]) })); ST.fame = o.fame || 0; } } } catch (e) {}
 function save() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { toast('Память браузера заполнена: удалите старые пьесы в списке'); } }
 const allSongs = () => [...DEMOS, ...ST.songs], songById = id => allSongs().find(s => s.id === id) || DEMOS[0];
@@ -50,6 +50,29 @@ function cleanNotes(raw) {
   for (const n of out) { const live = res.filter(q => q[0] <= n.t && q[0] + q[1] > n.t); if (live.length >= 8) { const w = live.reduce((a, b) => a[3] < b[3] ? a : b); if (w[3] < n.a) w[1] = Math.max(.05, n.t - w[0]); else continue; } res.push([+n.t.toFixed(3), +n.d.toFixed(3), n.p, +clamp((n.a - .3) / .6, .25, 1).toFixed(2), +n.b.toFixed(2)]); }
   return res;
 }
+/* ---------- Музыка песни без голоса («группа») — хранится на устройстве (IndexedDB), 32 кГц, 16 бит ---------- */
+const IDB = (() => { let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('maestro', 1); r.onupgradeneeded = () => r.result.createObjectStore('backing'); r.onsuccess = () => res(r.result); r.onerror = () => { dbp = null; rej(r.error); }; }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('backing', mode), q = fn(t.objectStore('backing')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }));
+  return { put: (k, v) => tx('readwrite', st => st.put(v, k)), get: k => tx('readonly', st => st.get(k)), del: k => tx('readwrite', st => st.delete(k)), clear: () => tx('readwrite', st => st.clear()) };
+})();
+const BAND = {};
+async function saveBacking(id, bk) {
+  const sr = 32000, src = new AudioBuffer({ numberOfChannels: 2, length: bk.L.length, sampleRate: bk.sr }); src.copyToChannel(bk.L, 0); src.copyToChannel(bk.R, 1);
+  const off = new OfflineAudioContext(2, Math.ceil(bk.L.length * sr / bk.sr), sr), s = off.createBufferSource(); s.buffer = src; s.connect(off.destination); s.start();
+  const out = await off.startRendering(), q = ch => { const f = out.getChannelData(ch), a = new Int16Array(f.length); for (let i = 0; i < f.length; i++) a[i] = clamp(Math.round(f[i] * 32767), -32768, 32767); return a; };
+  BAND[id] = out; await IDB.put(id, { sr, L: q(0), R: q(1) });
+}
+async function loadBacking(id) {
+  if (BAND[id]) return BAND[id]; let v = null; try { v = await IDB.get(id); } catch (e) {} if (!v) return null;
+  const b = new AudioBuffer({ numberOfChannels: 2, length: v.L.length, sampleRate: v.sr }); for (const [ch, a] of [[0, v.L], [1, v.R]]) { const f = new Float32Array(a.length); for (let i = 0; i < a.length; i++) f[i] = a[i] / 32768; b.copyToChannel(f, ch); }
+  BAND[id] = b; return b;
+}
+/* с группой пианист не дублирует бас: левая рука без нот ниже до малой октавы и тише, мелодия чуть громче */
+const bandOn = () => !!(PL.song && PL.song.band && BAND[PL.song.id] && ST.bandVol > 3 && (mode === 'concert' || mode === 'study') && rate() === 1);
+const audible = (n, band) => !(band && !n[4] && n[2] < 48);
+const bandVel = (n, band) => band ? (n[4] ? Math.min(1, n[3] * 1.15) : n[3] * .7) : n[3];
+
 /* Точный разбор: голос отдельно (js/deep.js). Долго, зато мелодия чистая даже в танцевальной музыке. */
 async function deepParse(file, dec) {
   const P = $('#proc'), bar = $('#procBar'), txt = $('#procText'); P.hidden = false;
@@ -58,7 +81,10 @@ async function deepParse(file, dec) {
   catch (e) { if (e && e.message === 'cancel') throw e; console.error(e); toast('Точный разбор на этом устройстве не запустился — делаю быстрый'); return false; } /* старый WebView, нет WebAssembly и т. п. */
   if (res.info.vocRatio < .08 || res.info.melody < 12) return false; /* голоса нет (фортепиано, инструментал) — дальше быстрый разбор */
   const id = 'u' + Date.now().toString(36), name = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').slice(0, 80);
-  ST.songs.unshift({ id, name, notes: res.notes, meta: res.meta, deep: 1, dur: +dec.duration.toFixed(2) }); ORIG[id] = dec; save();
+  txt.textContent = 'Сохраняю музыку песни для игры с группой…'; bar.style.width = '99%';
+  let band = res.band; try { await saveBacking(id, res.backing); } catch (e) { console.error(e); band = null; toast('Не хватило места, чтобы сохранить музыку песни: пианист будет играть один'); }
+  ST.songs.unshift({ id, name, notes: res.notes, meta: res.meta, deep: 1, band, dur: +dec.duration.toFixed(2) }); ORIG[id] = dec; save();
+  ST.style = 'orig'; $('#style').value = 'orig'; /* у точного разбора своя партия для двух рук — «как в записи» */
   P.hidden = true; selectSong(id);
   toast(`Готово: мелодия ${res.info.melody} нот, темп ${res.info.bpm}, ${res.info.key}. Нажмите ▶`);
   return true;
@@ -67,7 +93,7 @@ function askParse(dur) {
   const m1 = Math.max(1, Math.round(dur / 60)), m2 = Math.max(2, Math.round(dur * 2 / 60));
   return new Promise(res => {
     showModal(`<h2>Как разобрать песню?</h2><div class="list">
-      <div class="item wrap"><div class="grow"><b>Точно: голос отдельно</b><small>Нейросеть отделяет голос от музыки, мелодия берётся из голоса, аккорды — из музыки. Лучше для песен с барабанами и синтезаторами. На телефоне около ${m1}–${m2} мин.</small></div><button class="btn" data-parse="deep">Точно</button></div>
+      <div class="item wrap"><div class="grow"><b>Точно: голос отдельно</b><small>Нейросеть отделяет голос от музыки: пианист играет мелодию голоса, а с ним звучит сама музыка песни — барабаны, бас, флейта, всё кроме голоса. Лучше для песен с барабанами и синтезаторами. На телефоне около ${m1}–${m2} мин.</small></div><button class="btn" data-parse="deep">Точно</button></div>
       <div class="item wrap"><div class="grow"><b>Быстро: всё сразу</b><small>Одна нейросеть слушает всю запись. Хорошо для фортепиано, гитары и спокойных песен, быстрее в 2–3 раза.</small></div><button class="btn ghost" data-parse="fast">Быстро</button></div></div>
       <label class="chk"><input type="checkbox" id="parseRemember"> запомнить выбор (поменять можно в настройках ⚙)</label>
       <div class="row"><button class="btn ghost" data-close="1">Отмена</button></div>`);
@@ -189,7 +215,7 @@ const songTime = () => {
 const songDur = () => PL.song ? (PL.song.dur || MU.songEnd(PL.song.notes) + 1) : 0;
 function firstIdx(notes, t) { let lo = 0, hi = notes.length; while (lo < hi) { const m = (lo + hi) >> 1; if (notes[m][0] < t) lo = m + 1; else hi = m; } return lo; }
 function rearrange() { if (!PL.song) return; PL.arr = MU.arrange(PL.song, ST.style, ST.voice); PL.A = PL.arr.A; }
-function selectSong(id) { stopAll(); PL.song = songById(id); ST.cur = PL.song.id; save(); rearrange(); PL.t0 = 0; PL.listened = 0; PL.loopA = PL.loopB = null; ui(); }
+function selectSong(id) { stopAll(); PL.song = songById(id); ST.cur = PL.song.id; save(); rearrange(); PL.t0 = 0; PL.listened = 0; PL.loopA = PL.loopB = null; ui(); if (PL.song.band && !BAND[id]) loadBacking(id).then(b => { if (b && PL.song && PL.song.id === id) ui(); }); }
 let schedTimer = null;
 /* Метроном: щелчок на каждую долю, на сильную — выше. */
 function metroTick(hz) {
@@ -206,14 +232,15 @@ async function startPlayback() {
   PL.playing = true; PL.t0ctx = ctx.currentTime + .06; PL.next = firstIdx(PL.arr.notes, PL.t0); PL.mNext = MU.beatIdx(PL.A, Math.max(0, PL.t0 - .01)) + (PL.t0 > PL.A.beats[0] + .02 ? 1 : 0);
   startOrig(); clearInterval(schedTimer); schedTimer = setInterval(schedule, 25); schedule(); ui(); return true;
 }
-function startOrig() { stopOrig(); const buf = ORIG[PL.song.id]; if (!buf || mode !== 'concert' || rate() !== 1) return; const s = AU.ctx.createBufferSource(); s.buffer = buf; s.connect(AU.origGain()); s.start(PL.t0ctx, Math.min(PL.t0, buf.duration - .01)); PL.origSrc = s; setOrigVol(); }
+function startOrig() { stopOrig(); const band = bandOn(), buf = band ? BAND[PL.song.id] : ORIG[PL.song.id]; if (!buf || (!band && mode !== 'concert') || rate() !== 1) return; const s = AU.ctx.createBufferSource(); s.buffer = buf; s.connect(AU.origGain()); s.start(PL.t0ctx, Math.min(Math.max(0, PL.t0), buf.duration - .01)); PL.origSrc = s; setOrigVol(); }
 function stopOrig() { if (PL.origSrc) { try { PL.origSrc.stop(); } catch (e) {} PL.origSrc = null; } }
-function setOrigVol() { if (AU.ctx) AU.origGain().gain.value = (+$('#orig').value / 100) ** 2; }
+function setOrigVol() { if (AU.ctx) AU.origGain().gain.value = (+$('#orig').value / 100) ** 2 * (PL.song && PL.song.band ? .9 : 1); }
+const hasBand = () => !!(PL.song && PL.song.band && BAND[PL.song.id]);
 function schedule() {
-  if (!PL.playing) return; const now = songTime(), r = rate(), hz = now + LOOK * r, N = PL.arr.notes, ctx = AU.ctx;
+  if (!PL.playing) return; const now = songTime(), r = rate(), hz = now + LOOK * r, N = PL.arr.notes, ctx = AU.ctx, band = bandOn();
   while (PL.next < N.length && N[PL.next][0] < hz) {
     const n = N[PL.next], when = PL.t0ctx + (n[0] - PL.t0) / r;
-    if (when >= ctx.currentTime - LATE && (PL.hands === 'both' || (PL.hands === 'R') === !!n[4])) { const rel = MU.pedalUp(PL.arr.pedal, n[0] + n[1]); AU.note(n[2], Math.max(when, ctx.currentTime), n[1] / r, n[3], PL.t0ctx + (rel - PL.t0) / r); }
+    if (when >= ctx.currentTime - LATE && (PL.hands === 'both' || (PL.hands === 'R') === !!n[4]) && audible(n, band)) { const rel = MU.pedalUp(PL.arr.pedal, n[0] + n[1]); AU.note(n[2], Math.max(when, ctx.currentTime), n[1] / r, bandVel(n, band), PL.t0ctx + (rel - PL.t0) / r); }
     if (mode === 'concert') PL.fx.push([n[0], n[2], n[4], n[3]]);
     PL.next++;
   }
@@ -378,10 +405,19 @@ function initMIDI() { if (midiOK || !navigator.requestMIDIAccess) { $('#midiChip
 const pressed = new Map(), face = { joy: 0, sad: 0 }, HAND = { L: { x: SC3.keyX ? SC3.keyX(52) : -.2, keys: [], press: 0, idle: 1, lastOn: 0 }, R: { x: SC3.keyX ? SC3.keyX(72) : .2, keys: [], press: 0, idle: 1, lastOn: 0 } };
 let intS = 0, wasClimax = false, lastNod = 0;
 function activeNotes(now) { if (!PL.arr || mode === 'game' || mode === 'keys') return []; const N = PL.arr.notes, act = []; let i = firstIdx(N, now + .001) - 1; for (let k = 0; i >= 0 && k < 400; i--, k++) { const n = N[i]; if (n[0] < now - 8) break; if (n[0] + Math.max(n[1], .12) > now && (PL.hands === 'both' || (PL.hands === 'R') === !!n[4])) act.push(n); } return act; }
+/* что делает группа сейчас: громкость партий в этой доле, ближайшие удары бочки и малого барабана, бас аккорда */
+const nearHit = (arr, t) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= t) lo = m + 1; else hi = m; } return { prev: lo > 0 ? arr[lo - 1] : -9, next: lo < arr.length ? arr[lo] : 1e9 }; };
+function bandCtl(now) {
+  const s = PL.song; if (!s || !s.band || !hasBand() || (ST.bandVol ?? 70) <= 3 || !(mode === 'concert' || mode === 'study') || !PL.A) return null;
+  const A = PL.A, B = A.beats, bi = MU.beatIdx(A, now), nb = B[bi + 1] || B[bi] + A.period, playing = PL.playing && phase === 'play' && rate() === 1, a = s.band.act, g = k => playing ? (a[k][bi] || 0) : 0;
+  return { on: true, playing, drums: g('drums'), bass: g('bass'), keys: g('keys'), lead: g('lead'), ph: clamp((now - B[bi]) / (nb - B[bi]), 0, 1), period: A.period, root: (MU.chordAt(A, now) || {}).root || 0,
+    kick: playing ? nearHit(s.band.hits.kick, now) : { prev: -9, next: 1e9 }, snare: playing ? nearHit(s.band.hits.snare, now) : { prev: -9, next: 1e9 } };
+}
+let bandShown = null;
 function sceneCtl(dt) {
   const now = songTime(), T = performance.now() / 1000, playingMusic = PL.playing && phase === 'play';
   const act = playingMusic ? activeNotes(now) : [], lit = new Map();
-  for (const n of act) lit.set(n[2], { h: n[4], v: n[3] });
+  const bnd = bandOn(); for (const n of act) if (audible(n, bnd)) lit.set(n[2], { h: n[4], v: n[3] });
   for (const [p, o] of pressed) { if (o.until < T) pressed.delete(p); else lit.set(p, { h: o.h, v: o.v }); }
   for (const s of ['L', 'R']) { const H = HAND[s], mine = [...lit].filter(([p, o]) => (o.h ? 'R' : 'L') === s).map(([p]) => SC3.keyX(p)); if (mine.length) { H.x = mine.reduce((a, b) => a + b, 0) / mine.length; H.keys = mine; H.lastOn = T; } else H.keys = []; H.idle = T - H.lastOn > .5 ? 1 : 0; H.press = act.some(n => (n[4] ? 'R' : 'L') === s && now - n[0] < .08) ? 1 : 0; }
   if (HAND.R.x - HAND.L.x < .12) { const m = (HAND.L.x + HAND.R.x) / 2; HAND.L.x = m - .06; HAND.R.x = m + .06; }
@@ -393,7 +429,8 @@ function sceneCtl(dt) {
   face.joy = Math.max(0, face.joy - dt * 1.5); face.sad = Math.max(0, face.sad - dt * 1.5); show.clap = Math.max(0, show.clap - dt);
   const pedal = playingMusic && PL.arr && PL.arr.pedal.some(([a, b]) => now >= a && now < b) ? 1 : 0;
   const slow = A && (A.bpm < 88 || ST.style === 'lullaby');
-  return { t: T, dt, lit, hands: HAND, pedal, int: intS, climax, climaxStart, mood: A && A.key.minor ? 'minor' : 'major', beat, phase, sit: show.sit, walk: show.walk, bow: show.bow, pos: show.pos, face: show.face, look: 0, eyesClosed: intS > .45 || climax || face.joy > .3, joy: face.joy, sad: face.sad, nod, stand: show.stand, clap: show.clap, phones: playingMusic && mode === 'concert' && slow && !climax, curtain: show.curtain, auto: camMode === 'auto' && mode !== 'study', venue: ST.venue, lean: clamp(((HAND.L.x + HAND.R.x) / 2) * .9, -.25, .25) };
+  const bc = bandCtl(now), key = bc ? PL.song.id : null; if (key !== bandShown) { bandShown = key; SC3.setBand(bc ? PL.song.band.has : null); }
+  return { band: bc, t: T, dt, lit, hands: HAND, pedal, int: intS, climax, climaxStart, mood: A && A.key.minor ? 'minor' : 'major', beat, phase, sit: show.sit, walk: show.walk, bow: show.bow, pos: show.pos, face: show.face, look: 0, eyesClosed: intS > .45 || climax || face.joy > .3, joy: face.joy, sad: face.sad, nod, stand: show.stand, clap: show.clap, phones: playingMusic && mode === 'concert' && slow && !climax, curtain: show.curtain, auto: camMode === 'auto' && mode !== 'study', venue: ST.venue, lean: clamp(((HAND.L.x + HAND.R.x) / 2) * .9, -.25, .25) };
 }
 let camMode = 'auto';
 
@@ -484,7 +521,9 @@ function ui() {
   $('#playBtn').textContent = (PL.playing || phase === 'intro') ? '❚❚' : '▶'; $('#playBtn').setAttribute('aria-label', PL.playing ? 'Пауза' : 'Играть');
   $('#tDur').textContent = fmt(songDur());
   for (const el of $$('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
-  $('#origWrap').hidden = mode !== 'concert' || !ORIG[s && s.id];
+  const hb = hasBand(); $('#origWrap').hidden = hb ? !(mode === 'concert' || mode === 'study') : (mode !== 'concert' || !ORIG[s && s.id]);
+  $('#origWrap .lbl').textContent = hb ? 'Группа' : 'Оригинал'; $('#origWrap').title = hb ? 'Громкость музыки песни без голоса: барабаны, бас, флейта и всё остальное' : 'Громкость исходной записи';
+  const ov = hb ? (ST.bandVol ?? 70) : (ST.origVol ?? 0); if (+$('#orig').value !== ov) { $('#orig').value = ov; setOrigVol(); }
   $('#seek').disabled = mode === 'game' || mode === 'keys';
   for (const b of $$('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   $('#fame').textContent = ST.fame; $('#money').textContent = ST.money; $('#style').value = ST.style; $('#voice').checked = ST.voice;
@@ -516,10 +555,10 @@ document.addEventListener('click', e => {
   if (b.id === 'loopX') { PL.loopA = PL.loopB = null; ui(); return; }
   if (d.close) { $('#modal').hidden = true; return; }
   if (d.act === 'again') { $('#modal').hidden = true; play(); return; }
-  if (d.act === 'reset') { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно сбросить?'; return; } const songs = ST.songs; localStorage.removeItem(KEY); location.reload(); void songs; return; }
+  if (d.act === 'reset') { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно сбросить?'; return; } localStorage.removeItem(KEY); IDB.clear().catch(() => {}).finally(() => location.reload()); return; }
   if (d.mode) { stopAll(); mode = d.mode; PL.t0 = 0; if (mode === 'study') SC3.cut('study', 999); else SC3.cut('mid', 6); ui(); return; }
   if (d.pick) { $('#modal').hidden = true; selectSong(d.pick); return; }
-  if (d.del) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Удалить?'; return; } ST.songs = ST.songs.filter(s => s.id !== d.del); delete ORIG[d.del]; if (ST.cur === d.del) selectSong(DEMOS[0].id); save(); libModal(); return; }
+  if (d.del) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Удалить?'; return; } ST.songs = ST.songs.filter(s => s.id !== d.del); delete ORIG[d.del]; delete BAND[d.del]; IDB.del(d.del).catch(() => {}); if (ST.cur === d.del) selectSong(DEMOS[0].id); save(); libModal(); return; }
   if (d.venue) { ST.venue = +d.venue; save(); SC3.setVenue(ST.venue); tourModal(); return; }
   if (d.instr) { const i = +d.instr; if (!ST.owned.instr.includes(i)) { if (ST.money < SHOP.instr[i].price) return; ST.money -= SHOP.instr[i].price; ST.owned.instr.push(i); } ST.instr = i; AU.setInstrument(i); SC3.setInstrument(i); save(); tourModal(); ui(); return; }
   if (d.char) { const k = d.char; if (!ST.owned.chars.includes(k)) { if (ST.money < SHOP.chars[k]) return; ST.money -= SHOP.chars[k]; ST.owned.chars.push(k); } ST.char = k; SC3.setCharacter(k); save(); tourModal(); ui(); return; }
@@ -539,7 +578,7 @@ document.addEventListener('change', e => {
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
 $('#seek').addEventListener('input', e => { seeking = true; $('#tCur').textContent = fmt(+e.target.value / 1000 * songDur()); });
 $('#seek').addEventListener('change', e => { seeking = false; seek(+e.target.value / 1000 * songDur()); });
-$('#orig').addEventListener('input', setOrigVol);
+$('#orig').addEventListener('input', () => { const v = +$('#orig').value, wasOn = bandOn(); if (hasBand()) ST.bandVol = v; else ST.origVol = v; save(); setOrigVol(); if (PL.playing && wasOn !== bandOn()) seek(songTime()); });
 const stage = $('#stage');
 ['dragenter', 'dragover'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('#drop').hidden = false; }));
 ['dragleave', 'drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('#drop').hidden = true; }));
@@ -581,6 +620,7 @@ function start() {
   $('#metro').checked = !!ST.metro; $('#waitChk').checked = !!ST.wait;
   AU.instr = ST.instr; selectSong(ST.cur); ui(); requestAnimationFrame(frame);
   window.addEventListener('resize', () => SC3.resize()); new ResizeObserver(() => SC3.resize()).observe($('#gl'));
+  window.__setBand = (id, b) => { BAND[id] = b; ui(); }; /* для проверок */
   window.__maestro = { get PL() { return PL; }, get ST() { return ST; }, get game() { return game; }, get keysG() { return keysG; }, transcribe, play, songTime, laneDown, laneUp, keyPress, skipIntro, get phase() { return phase; }, selectSong, concertDone, startRec, stopRec };
 }
 start();
