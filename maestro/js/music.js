@@ -70,7 +70,8 @@ function keyOf(notes) {
 }
 /* Мелодия: группы одновременных начал, у каждой ноты «заметность»; выбираем ноту, ближе к предыдущей. */
 function melodyOf(notes, voice) {
-  const cand = notes.filter(n => n[2] >= 50 && n[2] <= 98).sort((a, b) => a[0] - b[0]);
+  let cand = notes.filter(n => n[2] >= 50 && n[2] <= 98).sort((a, b) => a[0] - b[0]);
+  const rh = cand.filter(n => n[5] === 1); if (rh.length > cand.length * .2) cand = rh; /* в MIDI с руками мелодия — в партии правой */
   const groups = []; for (const n of cand) { const g = groups[groups.length - 1]; if (g && n[0] - g[0][0] < .06) g.push(n); else groups.push([n]); }
   const sal = n => n[3] * (0.6 + Math.min(n[1], 1.2)) * (1 + (voice ? 2.5 : .6) * (n[4] || 0)) * (n[2] >= 60 ? 1.15 : 1) * (1 + .015 * (n[2] - 60));
   const all = cand.map(sal).sort((a, b) => a - b), med = all[Math.floor(all.length / 2)] || 0;
@@ -96,7 +97,7 @@ function analyze(song) {
   if (!song.meta) { const m = meterOf(raw, beats); meter = m.m; off = m.o; }
   const bars = beats.filter((_, i) => (i - off) % meter === 0 && i >= off);
   const grid = period / 4;
-  const notes = raw.map(n => { const g = Math.round((n[0] - t0) / grid) * grid + t0, d = g - n[0], t = Math.abs(d) < grid * .4 ? n[0] + d * .6 : n[0]; return [+t.toFixed(3), n[1], n[2], n[3], n[4] || 0]; }).sort((a, b) => a[0] - b[0]);
+  const notes = raw.map(n => { const g = Math.round((n[0] - t0) / grid) * grid + t0, d = g - n[0], t = !song.midi && Math.abs(d) < grid * .4 ? n[0] + d * .6 : n[0], q = [+t.toFixed(3), n[1], n[2], n[3], n[4] || 0]; if (n[5] !== undefined) q.push(n[5]); return q; }).sort((a, b) => a[0] - b[0]);
   const loud = beats.map((b, i) => { const e = beats[i + 1] || b + period; let s = 0, c = 0; for (const n of notes) if (n[0] >= b - .02 && n[0] < e - .02) { s += n[3]; c++; } return s + c * .15; });
   const sorted = [...loud].sort((a, b) => a - b), q = p => sorted[Math.floor(p * (sorted.length - 1))] || 0, lo = q(.1), hi = q(.9) || 1;
   const loudN = loud.map(v => clamp((v - lo) / (hi - lo + 1e-6), 0, 1));
@@ -123,7 +124,7 @@ function arrange(song, style, voice) {
   const add = (t, d, p, v, h) => { if (p >= 21 && p <= 108 && d > .02) out.push([+t.toFixed(3), +d.toFixed(3), p, clamp(+v.toFixed(2), .08, 1), h]); };
   let tempoK = 1;
   if (style === 'orig') {
-    for (const n of A.notes) add(n[0], n[1], n[2], n[3], melSet.has(n[0] + '|' + n[2]) || n[2] >= 60 ? 1 : 0);
+    for (const n of A.notes) add(n[0], n[1], n[2], n[3], n[5] !== undefined ? n[5] : melSet.has(n[0] + '|' + n[2]) || n[2] >= 60 ? 1 : 0);
   } else {
     for (const n of mel) {
       let p = n[2], t = n[0], v = n[3] * .85 * dyn(n[0]);

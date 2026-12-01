@@ -114,8 +114,9 @@ public class MainActivity extends Activity {
                 fileCb = cb;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("audio/*");
-                try { startActivityForResult(Intent.createChooser(i, "Выберите музыку"), PICK); } catch (Exception e) { fileCb = null; return false; }
+                i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "audio/midi", "audio/x-midi", "application/x-midi"});
+                try { startActivityForResult(Intent.createChooser(i, "Выберите MP3 или MIDI"), PICK); } catch (Exception e) { fileCb = null; return false; }
                 return true;
             }
         });

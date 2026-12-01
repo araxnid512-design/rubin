@@ -76,15 +76,71 @@ async function transcribe(file) {
   } catch (e) { P.hidden = true; if (e && e.message === 'cancel') toast('Разбор отменён'); else { console.error(e); toast('Не получилось: ' + (e && e.message ? e.message : 'неизвестная ошибка')); } }
 }
 
+/* ---------- MIDI: готовые ноты, распознавание не нужно ---------- */
+function parseMidi(buf) {
+  const d = new DataView(buf); let p = 0;
+  const str = n => { let r = ''; for (let i = 0; i < n; i++) r += String.fromCharCode(d.getUint8(p + i)); p += n; return r; };
+  const u32 = () => { const v = d.getUint32(p); p += 4; return v; }, u16 = () => { const v = d.getUint16(p); p += 2; return v; };
+  const vlq = () => { let v = 0, b; do { b = d.getUint8(p++); v = v * 128 + (b & 127); } while (b & 128); return v; };
+  if (d.byteLength < 14 || str(4) !== 'MThd') throw new Error('это не MIDI-файл');
+  const hl = u32(); u16(); const ntr = u16(), div = u16(); p += hl - 6;
+  if (div & 0x8000) throw new Error('MIDI со временем SMPTE не поддерживается');
+  const tempos = [[0, 500000]], sigs = [], evs = []; let title = '';
+  for (let tr = 0; tr < ntr && p + 8 <= d.byteLength; tr++) {
+    const id = str(4), len = u32(), end = Math.min(p + len, d.byteLength); if (id !== 'MTrk') { p = end; continue; }
+    let tick = 0, run = 0; const on = new Map();
+    while (p < end) {
+      tick += vlq(); let st = d.getUint8(p);
+      if (st & 128) p++; else st = run;
+      if (st === 0xff) { const ty = d.getUint8(p++), l = vlq(); if (ty === 0x51 && l === 3) tempos.push([tick, d.getUint8(p) * 65536 + d.getUint8(p + 1) * 256 + d.getUint8(p + 2)]); else if (ty === 0x58 && l >= 2) sigs.push([tick, d.getUint8(p)]); else if (ty === 3 && !title && tr < 2) { let t = ''; for (let i = 0; i < l; i++) t += String.fromCharCode(d.getUint8(p + i)); title = t.trim(); } p += l; continue; }
+      if (st === 0xf0 || st === 0xf7) { p += vlq(); continue; }
+      if (!(st & 128)) throw new Error('файл MIDI повреждён');
+      run = st; const ty = st & 0xf0, ch = st & 15, a = d.getUint8(p++), b = ty === 0xc0 || ty === 0xd0 ? 0 : d.getUint8(p++);
+      if (ch === 9 || (ty !== 0x80 && ty !== 0x90)) continue; /* 10-й канал — ударные, роялю они не нужны */
+      const k = ch * 128 + a;
+      if (ty === 0x90 && b > 0) { if (!on.has(k)) on.set(k, []); on.get(k).push([tick, b]); }
+      else { const q = on.get(k); if (q && q.length) { const [t0, v] = q.shift(); evs.push([t0, tick, a, v, tr]); } }
+    }
+    p = end;
+  }
+  if (!evs.length) throw new Error('в файле нет нот (или только ударные)');
+  tempos.sort((a, b) => a[0] - b[0]);
+  const sec = t => { let s = 0, lt = 0, us = 500000; for (const [tk, u] of tempos) { if (tk > t) break; s += (tk - lt) * us / div / 1e6; lt = tk; us = u; } return s + (t - lt) * us / div / 1e6; };
+  evs.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+  const usAt = t => { let us = 500000; for (const [tk, u] of tempos) { if (tk > t) break; us = u; } return us; };
+  const bpm = 60e6 / usAt(evs[0][0]), num = sigs.length ? sigs[0][1] : 4, meter = num % 3 === 0 ? 3 : 4;
+  /* руки: если нотных дорожек ровно две — верхняя правая; иначе делим по до первой октавы */
+  const trs = [...new Set(evs.map(e => e[4]))], mean = tr => { const q = evs.filter(e => e[4] === tr); return q.reduce((a, e) => a + e[2], 0) / q.length; };
+  const rightTr = trs.length === 2 ? (mean(trs[0]) > mean(trs[1]) ? trs[0] : trs[1]) : -1;
+  const bar = 60 / bpm * meter, first = sec(evs[0][0]), shift = .5 - (first > bar * 2 ? Math.floor(first / bar) * bar : 0);
+  const notes = evs.map(([a, b, pt, v, tr]) => { const t = sec(a); return [+(t + shift).toFixed(3), +Math.max(.05, sec(b) - t).toFixed(3), pt, +clamp(v / 127, .15, 1).toFixed(2), 0, rightTr >= 0 ? (tr === rightTr ? 1 : 0) : (pt >= 60 ? 1 : 0)]; });
+  return { notes, title, meta: { bpm: +clamp(bpm, 30, 260).toFixed(4), meter, t0: .5 } };
+}
+async function loadMidi(file) {
+  stopAll();
+  try {
+    const m = parseMidi(await file.arrayBuffer());
+    const id = 'm' + Date.now().toString(36), name = (file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ') || m.title || 'MIDI').slice(0, 80);
+    ST.songs.unshift({ id, name, notes: m.notes, meta: m.meta, midi: 1, dur: +(MU.songEnd(m.notes) + 1.5).toFixed(2) }); save();
+    selectSong(id); const A = MU.analyze(PL.song);
+    toast(`MIDI загружен: ${m.notes.length} нот, темп ${Math.round(m.meta.bpm)}, ${A.key.name}. Нажмите ▶`);
+  } catch (e) { console.error(e); toast('Не получилось открыть MIDI: ' + (e && e.message ? e.message : 'неизвестная ошибка')); }
+}
+const isMidi = f => /\.(mid|midi|kar)$/i.test(f.name) || /midi/i.test(f.type);
+const openFile = f => isMidi(f) ? loadMidi(f) : transcribe(f);
+
 /* ---------- Воспроизведение ---------- */
 let mode = 'concert';
-const PL = { playing: false, t0ctx: 0, t0: 0, tempo: 1, next: 0, song: null, arr: null, origSrc: null, listened: 0, loopA: null, loopB: null, hands: 'both' };
+const PL = { fx: [], playing: false, t0ctx: 0, t0: 0, tempo: 1, next: 0, song: null, arr: null, origSrc: null, listened: 0, loopA: null, loopB: null, hands: 'both' };
 const songTime = () => PL.playing ? (AU.ctx.currentTime - PL.t0ctx) * PL.tempo * (PL.arr ? PL.arr.tempoK : 1) + PL.t0 : PL.t0;
 const songDur = () => PL.song ? (PL.song.dur || MU.songEnd(PL.song.notes) + 1) : 0;
 function firstIdx(notes, t) { let lo = 0, hi = notes.length; while (lo < hi) { const m = (lo + hi) >> 1; if (notes[m][0] < t) lo = m + 1; else hi = m; } return lo; }
 function rearrange() { if (!PL.song) return; PL.arr = MU.arrange(PL.song, ST.style, ST.voice); PL.A = PL.arr.A; }
 function selectSong(id) { stopAll(); PL.song = songById(id); ST.cur = PL.song.id; save(); rearrange(); PL.t0 = 0; PL.listened = 0; PL.loopA = PL.loopB = null; ui(); }
 let schedTimer = null;
+/* Ноты ставятся в звуковую очередь на 0,6 с вперёд: если телефон долго рисует кадр, звук всё равно идёт ровно.
+   Опоздавшие ноты (до 0,25 с) играются сразу, а не выбрасываются. */
+const LOOK = .6, LATE = .25;
 const rate = () => PL.tempo * (PL.arr ? PL.arr.tempoK : 1);
 async function startPlayback() {
   const ctx = AU.ensure(); try { await AU.load(); } catch (e) { toast('Не загрузились звуки рояля: ' + e.message); return false; }
@@ -96,18 +152,18 @@ function startOrig() { stopOrig(); const buf = ORIG[PL.song.id]; if (!buf || mod
 function stopOrig() { if (PL.origSrc) { try { PL.origSrc.stop(); } catch (e) {} PL.origSrc = null; } }
 function setOrigVol() { if (AU.ctx) AU.origGain().gain.value = (+$('#orig').value / 100) ** 2; }
 function schedule() {
-  if (!PL.playing) return; const now = songTime(), r = rate(), hz = now + .16 * r, N = PL.arr.notes, ctx = AU.ctx;
+  if (!PL.playing) return; const now = songTime(), r = rate(), hz = now + LOOK * r, N = PL.arr.notes, ctx = AU.ctx;
   while (PL.next < N.length && N[PL.next][0] < hz) {
     const n = N[PL.next], when = PL.t0ctx + (n[0] - PL.t0) / r;
-    if (when >= ctx.currentTime - .03 && (PL.hands === 'both' || (PL.hands === 'R') === !!n[4])) { const rel = MU.pedalUp(PL.arr.pedal, n[0] + n[1]); AU.note(n[2], Math.max(when, ctx.currentTime), n[1] / r, n[3], PL.t0ctx + (rel - PL.t0) / r); }
-    if (mode === 'concert' && Math.abs(n[0] - now) < .3) SC3.spark(n[2], n[4], n[3]);
+    if (when >= ctx.currentTime - LATE && (PL.hands === 'both' || (PL.hands === 'R') === !!n[4])) { const rel = MU.pedalUp(PL.arr.pedal, n[0] + n[1]); AU.note(n[2], Math.max(when, ctx.currentTime), n[1] / r, n[3], PL.t0ctx + (rel - PL.t0) / r); }
+    if (mode === 'concert') PL.fx.push([n[0], n[2], n[4], n[3]]);
     PL.next++;
   }
   PL.listened = Math.max(PL.listened, now);
   if (PL.loopB !== null && now >= PL.loopB) { seek(PL.loopA || 0); return; }
   if (now > songDur()) { if (mode === 'concert') beginFinale(); else { pausePlayback(); PL.t0 = 0; ui(); } }
 }
-function pausePlayback() { if (!PL.playing) return; PL.t0 = songTime(); PL.playing = false; clearInterval(schedTimer); AU.hush(); stopOrig(); ui(); }
+function pausePlayback() { if (!PL.playing) return; PL.t0 = songTime(); PL.playing = false; clearInterval(schedTimer); AU.hush(); stopOrig(); PL.fx.length = 0; ui(); }
 function stopAll() { pausePlayback(); if (game) endGame(true); if (keysG) endKeys(true); phase = 'idle'; show.curtain = 1; show.sit = 1; show.bow = 0; show.walk = 0; show.pos = [0, 0]; show.face = 0; $('#skipIntro').hidden = true; if (rec) stopRec(); }
 function seek(t) { const was = PL.playing; pausePlayback(); PL.t0 = clamp(t, 0, songDur()); if (was) startPlayback(); else ui(); }
 
@@ -190,8 +246,8 @@ async function startGame() {
   clearInterval(schedTimer); schedTimer = setInterval(gameTick, 25); $('#ghud').hidden = false; ui();
 }
 function gameTick() {
-  if (!game || !PL.playing) return; const now = songTime(), hz = now + .16, ctx = AU.ctx;
-  while (game.bnext < game.backing.length && game.backing[game.bnext][0] < hz) { const n = game.backing[game.bnext], when = PL.t0ctx + (n[0] - PL.t0) / rate(); if (when >= ctx.currentTime - .03) AU.note(n[2], Math.max(when, ctx.currentTime), n[1], n[3], 0, .55); game.bnext++; }
+  if (!game || !PL.playing) return; const now = songTime(), hz = now + LOOK, ctx = AU.ctx;
+  while (game.bnext < game.backing.length && game.backing[game.bnext][0] < hz) { const n = game.backing[game.bnext], when = PL.t0ctx + (n[0] - PL.t0) / rate(); if (when >= ctx.currentTime - LATE) AU.note(n[2], Math.max(when, ctx.currentTime), n[1], n[3], 0, .55); game.bnext++; }
   for (const n of game.notes) {
     if (!n.hit && now - n.t > .16) { n.hit = -1; game.combo = 0; game.judged++; game.fx.push({ lane: n.lane, txt: 'мимо', col: '#ff8a7a', t: 0 }); face.sad = 1; }
     if (n.hit > 0 && n.hold && n.holding) { if (!game.down[n.lane]) { n.holding = false; } else if (now >= n.t + n.d) { n.holding = false; n.held = 1; game.score += 200; game.fx.push({ lane: n.lane, txt: 'удержано', col: '#c8ffcf', t: 0 }); } }
@@ -370,7 +426,7 @@ function tickUI() { if (!PL.song) return; const t = songTime(), d = songDur(); $
 let seeking = false;
 function libModal() {
   const items = allSongs().map(s => `<div class="item" aria-current="${PL.song && PL.song.id === s.id}"><div class="grow"><b>${esc(s.name)}</b><small>${s.id[0] === 'd' ? 'встроенная пьеса · общественное достояние' : 'из вашего файла'} · ${s.notes.length} нот · ${fmt(s.dur || 0)}${s.id[0] !== 'd' && !ORIG[s.id] ? ' · оригинал не сохранён' : ''}</small></div><button class="btn" data-pick="${s.id}">Выбрать</button>${s.id[0] === 'd' ? '' : `<button class="btn ghost" data-del="${s.id}" aria-label="Удалить">✕</button>`}</div>`).join('');
-  showModal(`<h2>Пьесы</h2><p class="muted">Загрузите любой MP3 — нейросеть запишет ноты, найдёт темп и аккорды, а пианист сыграет их на рояле в выбранном стиле. Ноты сохраняются в этом браузере, сам файл — нет.</p><div class="list">${items}</div><div class="row"><button class="btn" data-act="load">Загрузить MP3</button><button class="btn ghost" data-close="1">Закрыть</button></div><p class="muted small">Звук рояля — Salamander Grand Piano (Alexander Holm, CC BY 3.0). Распознавание нот — Basic Pitch (Spotify, Apache 2.0). 3D — three.js (MIT). Шрифты — SIL OFL 1.1.</p>`);
+  showModal(`<h2>Пьесы</h2><p class="muted">Загрузите любой MP3 — нейросеть запишет ноты, найдёт темп и аккорды, а пианист сыграет их на рояле в выбранном стиле. Или откройте готовый MIDI-файл (.mid): его ноты играются точно, без распознавания. Ноты сохраняются на этом устройстве, сам файл — нет.</p><div class="list">${items}</div><div class="row"><button class="btn" data-act="load">Загрузить MP3 или MIDI</button><button class="btn ghost" data-close="1">Закрыть</button></div><p class="muted small">Звук рояля — Salamander Grand Piano (Alexander Holm, CC BY 3.0). Распознавание нот — Basic Pitch (Spotify, Apache 2.0). 3D — three.js (MIT). Шрифты — SIL OFL 1.1.</p>`);
 }
 function setModal() {
   showModal(`<h2>Настройки</h2><div class="list"><label class="item"><span class="grow"><b>Графика</b><small>экономная — без теней и с меньшим разрешением, если телефон греется</small></span><select id="qSel"><option value="high"${ST.quality === 'high' ? ' selected' : ''}>высокая</option><option value="low"${ST.quality === 'low' ? ' selected' : ''}>экономная</option></select></label><label class="item"><span class="grow"><b>Выход артиста</b><small>занавес, выход, поклон перед концертом</small></span><input type="checkbox" id="introChk"${ST.intro ? ' checked' : ''}></label></div><div class="row"><button class="btn ghost" data-act="reset">Сбросить прогресс</button><button class="btn" data-close="1">Готово</button></div>`);
@@ -408,14 +464,14 @@ document.addEventListener('change', e => {
   if (t.id === 'hands') { PL.hands = t.value; }
   if (t.id === 'cam') { camMode = t.value; if (camMode !== 'auto') SC3.cut(camMode, 999, true); else SC3.cut('mid', 5, true); }
 });
-$('#file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) transcribe(f); });
+$('#file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
 $('#seek').addEventListener('input', e => { seeking = true; $('#tCur').textContent = fmt(+e.target.value / 1000 * songDur()); });
 $('#seek').addEventListener('change', e => { seeking = false; seek(+e.target.value / 1000 * songDur()); });
 $('#orig').addEventListener('input', setOrigVol);
 const stage = $('#stage');
 ['dragenter', 'dragover'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('#drop').hidden = false; }));
 ['dragleave', 'drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('#drop').hidden = true; }));
-stage.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) transcribe(f); });
+stage.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) openFile(f); });
 const ptrLane = new Map();
 ov.addEventListener('pointerdown', e => {
   const r = ov.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -440,6 +496,7 @@ function frame(ts) {
   const dt = Math.min(.05, (ts - last) / 1000); last = ts;
   try {
     if (phase === 'intro') introStep(dt); else if (phase === 'finale') finaleStep(dt);
+    if (PL.fx.length) { const now = songTime(); while (PL.fx.length && PL.fx[0][0] <= now) { const f = PL.fx.shift(); if (now - f[0] < .3) SC3.spark(f[1], f[2], f[3]); } }
     if (glOK) SC3.frame(sceneCtl(dt));
     drawOverlay(songTime()); uiT += dt; if (uiT > .2) { uiT = 0; tickUI(); }
   } catch (err) { console.error(err); }
