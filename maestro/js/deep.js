@@ -220,7 +220,7 @@ function yin(x, sr, hop) {
     let tt = bestT; if (bestT > tmin && bestT < tmax - 1) { const a = d[bestT - 1], b = d[bestT], c = d[bestT + 1], den = a - 2 * b + c; if (Math.abs(den) > 1e-9) tt = bestT + .5 * (a - c) / den; }
     f0[f] = sr / tt; ap[f] = bestV;
   }
-  return { f0, ap, rms, fps: sr / hop, W };
+  return { f0, ap, rms, fps: sr / hop, W, hop };
 }
 
 /* ---------- Музыкальный анализ ---------- */
@@ -245,7 +245,7 @@ function chordsOf(bc, bs, ph, key) {
 
 /* ---------- Аранжировка на две руки ---------- */
 function arrange(an) {
-  const { grid, ph, chords, energyBar, melody, nbars } = an, notes = [];
+  const { grid, ph, chords, energyBar, melody, nbars } = an, lead = an.lead || [], bass8 = an.bass8 || [], notes = [];
   const bt = x => { const i = clamp(Math.floor(x), 0, grid.length - 2), f = x - i; return grid[i] + f * (grid[i + 1] - grid[i]); };
   const add = (b, l, p, v, h) => { if (p < 21 || p > 108 || l <= 0) return; const t = bt(b); notes.push([+t.toFixed(3), +Math.max(.06, bt(b + l) - t).toFixed(3), p, +clamp(v / 127, .12, 1).toFixed(2), 0, h]); };
   const pcIn = (pc, lo) => lo + ((pc - lo) % 12 + 12) % 12;
@@ -257,18 +257,47 @@ function arrange(an) {
     const v = 72 + 34 * e; add(b, m.len / 4 * .95, p, v, 1); melBars.add(barOf(Math.floor(b)));
     if (e > .62 && m.len >= 2) { const c = chordAt(Math.floor(b)), pcs = [0, c.q === 'm' ? 3 : 4, 7].map(i => (c.root + i) % 12); let h = p - 3; while (h > p - 9 && !pcs.includes(h % 12)) h--; if (h > p - 9 && h >= 55) add(b, m.len / 4 * .9, h, v * .62, 1); }
   }
+  /* там, где голос молчит, правая рука играет партию ведущего инструмента (флейта, синтезатор, переборы) */
+  const leadBars = new Set();
+  for (const m of lead) { const b = m.step / 4, bar = barOf(Math.floor(b)); if (melBars.has(bar)) continue; const e = en(bar); let p = m.p; while (p < 57) p += 12; while (p > 91) p -= 12; add(b, m.len / 4 * .92, p, 60 + 32 * e * (.7 + .3 * (m.a || .5)), 1); leadBars.add(bar); }
+  /* бас — из настоящей басовой линии песни, если её нота входит в аккорд; иначе основной звук аккорда */
+  const bassPc = (beat8, c, tones) => { const p = bass8[beat8]; return p != null && tones.includes(((p % 12) + 12) % 12) ? ((p % 12) + 12) % 12 : c.root; };
   for (let bar = 0; bar < nbars; bar++) {
     const bs = ph + 4 * bar, e = en(bar); if (bs >= grid.length - 1) break;
     for (const hf of [0, 2]) {
-      const beat = bs + hf; if (beat >= grid.length - 1) break; const c = chordAt(beat), r = c.root, third = (r + (c.q === 'm' ? 3 : 4)) % 12, fifth = (r + 7) % 12, v = 52 + 40 * e;
-      if (e > .62) { for (let k = 0; k < 4; k++) add(beat + k * .5, .45, pcIn(r, 31) + (k % 2 ? 12 : 0), v * (k % 2 ? .8 : 1), 0); for (const pc of [r, third, fifth]) add(beat + 1, .9, pcIn(pc, 50), v * .7, 0); }
-      else if (e > .25) { const seq = [pcIn(r, 36), pcIn(fifth, 43), pcIn(r, 48), pcIn(third, 52)]; for (let k = 0; k < 4; k++) add(beat + k * .5, 1.9 - k * .45, seq[k], v * (k ? .78 : 1), 0); }
-      else { add(beat, 1.95, pcIn(r, 36), v * .9, 0); add(beat + .5, 1.45, pcIn(fifth, 43), v * .7, 0); }
-      if (!melBars.has(bar) && e > .2) { const top = [r, third, fifth].map(x => pcIn(x, 62)); if (e > .62) { for (const o of [0, .75, 1.5]) for (const p of top) add(beat + o, .6, p, v * .75, 1); } else for (const p of top) add(beat, 1.9, p, v * .6, 1); }
+      const beat = bs + hf; if (beat >= grid.length - 1) break; const c = chordAt(beat), r = c.root, third = (r + (c.q === 'm' ? 3 : 4)) % 12, fifth = (r + 7) % 12, v = 52 + 40 * e, tones = [r, third, fifth], bp = k => bassPc(beat * 2 + k, c, tones);
+      if (e > .62) { for (let k = 0; k < 4; k++) add(beat + k * .5, .45, pcIn(bp(k), 31) + (k % 2 ? 12 : 0), v * (k % 2 ? .8 : 1), 0); for (const pc of [r, third, fifth]) add(beat + 1, .9, pcIn(pc, 50), v * .7, 0); }
+      else if (e > .25) { const seq = [pcIn(bp(0), 36), pcIn(fifth, 43), pcIn(r, 48), pcIn(third, 52)]; for (let k = 0; k < 4; k++) add(beat + k * .5, 1.9 - k * .45, seq[k], v * (k ? .78 : 1), 0); }
+      else { add(beat, 1.95, pcIn(bp(0), 36), v * .9, 0); add(beat + .5, 1.45, pcIn(fifth, 43), v * .7, 0); }
+      if (!melBars.has(bar) && !leadBars.has(bar) && e > .2) { const top = [r, third, fifth].map(x => pcIn(x, 62)); if (e > .62) { for (const o of [0, .75, 1.5]) for (const p of top) add(beat + o, .6, p, v * .75, 1); } else for (const p of top) add(beat, 1.9, p, v * .6, 1); }
     }
   }
   notes.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
   return notes;
+}
+
+/* ---------- Басовая линия: низ музыки (фильтр до 250 Гц, 5,5 кГц) → YIN → ноты по восьмым ---------- */
+function lowpass(x, sr, fc) { const w = 2 * Math.PI * fc / sr, c = Math.cos(w), al = Math.sin(w) / (2 * .7071), b0 = (1 - c) / 2 / (1 + al), b1 = (1 - c) / (1 + al), a1 = -2 * c / (1 + al), a2 = (1 - al) / (1 + al), y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; } return y; }
+function bassLine(mus, sr, grid, key) {
+  let lp = lowpass(lowpass(mus, sr, 250), sr, 250); const D = 4, sr2 = sr / D, x = new Float32Array(Math.floor(lp.length / D)); for (let i = 0; i < x.length; i++) x[i] = lp[i * D]; lp = null;
+  const W = 512, hop = 128, tmin = Math.floor(sr2 / 260), tmax = Math.ceil(sr2 / 30), n = 1024, fft = makeFFT(n), ar = new Float64Array(n), ai = new Float64Array(n), br = new Float64Array(n), bi = new Float64Array(n), d = new Float64Array(tmax + 2);
+  const frames = Math.max(0, Math.floor((x.length - W - tmax) / hop)), f0 = new Float32Array(frames), ap = new Float32Array(frames), rms = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    const o = f * hop; let e0 = 0; for (let i = 0; i < n; i++) { ar[i] = i < W + tmax ? x[o + i] : 0; ai[i] = 0; br[i] = i < W ? x[o + i] : 0; bi[i] = 0; } for (let i = 0; i < W; i++) e0 += x[o + i] * x[o + i];
+    rms[f] = Math.sqrt(e0 / W); if (e0 < 1e-8) { ap[f] = 1; continue; }
+    fft(ar, ai, false); fft(br, bi, false); for (let k = 0; k < n; k++) { const r = ar[k] * br[k] + ai[k] * bi[k], m = ai[k] * br[k] - ar[k] * bi[k]; ar[k] = r; ai[k] = m; } fft(ar, ai, true);
+    let et = e0, run = 0, bT = -1, bV = 1; for (let t = 1; t <= tmax; t++) { et += x[o + W + t - 1] ** 2 - x[o + t - 1] ** 2; const dt = e0 + et - 2 * ar[t] / n; run += dt; d[t] = dt * t / (run || 1e-12); }
+    for (let t = tmin; t < tmax; t++) if (d[t] < .2) { while (t + 1 < tmax && d[t + 1] < d[t]) t++; bT = t; bV = d[t]; break; }
+    if (bT < 0) for (let t = tmin; t < tmax; t++) if (d[t] < bV) { bV = d[t]; bT = t; }
+    f0[f] = sr2 / bT; ap[f] = bV;
+  }
+  const gate = pct(rms, .35) * .6, at = t => (t * sr2 - W / 2) / hop, out = [];
+  for (let i = 0; i < grid.length - 1; i++) for (let k = 0; k < 2; k++) {
+    const a = grid[i] + (grid[i + 1] - grid[i]) * k / 2, b = a + (grid[i + 1] - grid[i]) / 2, fa = Math.max(0, Math.ceil(at(a))), fb = Math.min(frames, Math.ceil(at(b))), v = [];
+    for (let f = fa; f < fb; f++) if (ap[f] < .3 && rms[f] > gate) v.push(69 + 12 * Math.log2(f0[f] / 440));
+    out.push(v.length >= .5 * (fb - fa) && v.length ? Math.round(median(v)) : null);
+  }
+  return out; /* высота баса на каждую восьмую (или null) */
 }
 
 /* ---------- Группа: кто и когда играет в музыке без голоса ----------
@@ -303,12 +332,12 @@ async function run(dec, ui) {
   const { voc: voc44, musL, musR } = await separate(L, R, (p, left) => progress(.05 + p * .8, 'Отделяю голос от музыки: ' + Math.round(p * 100) + '%' + (left > 3 ? ' · осталось около ' + Math.round(left) + ' с' : '')), cancelled);
   status('Слушаю мелодию, доли и аккорды…'); progress(.87); await sleep();
   const mix44 = new Float32Array(L.length); for (let i = 0; i < mix44.length; i++) mix44[i] = (L[i] + R[i]) / 2;
-  const res = await analyzeStems(mix44, voc44, dur, progress);
+  const res = await analyzeStems(mix44, voc44, dur, progress, { transcribe: ui.transcribe });
   res.backing = { L: musL, R: musR, sr: 44100 };
   return res;
 }
 /* всё, что после нейросети: mix44 и voc44 — моно, 44,1 кГц */
-async function analyzeStems(mix44, voc44, dur, progress = () => {}) {
+async function analyzeStems(mix44, voc44, dur, progress = () => {}, opts = {}) {
   const sr = 22050, voc = half(voc44), mix = half(mix44), mus = new Float32Array(mix.length); for (let i = 0; i < mix.length; i++) mus[i] = mix[i] - voc[i];
   const O = onsetEnv(mix, sr, 128); await sleep();
   const shift = +(globalThis.__SH ?? 150) / sr; /* поток начал опаздывает относительно начала кадра БПФ 1024 примерно на 3/4 окна */
@@ -329,26 +358,49 @@ async function analyzeStems(mix44, voc44, dur, progress = () => {}) {
   const lo = pct(bl.filter(v => v > 0), .15), hi = pct(bl.filter(v => v > 0), .9), energyBar = bl.map(v => clamp((v - lo) / (hi - lo + 1e-9), 0, 1));
   progress(.93); await sleep();
   /* мелодия голоса */
-  const Y = yin(voc, sr, 512), gate = pct(Y.rms, .4) * .5, midi = Array.from(Y.f0, f => f > 0 ? 69 + 12 * Math.log2(f / 440) : 0);
-  const voiced = i => Y.ap[i] < .25 && Y.rms[i] > gate && midi[i] > 30;
-  const frameAt = t => (t * sr - Y.W / 2) / 512;
+  const Y = yin(voc, sr, +(globalThis.__HOP ?? 512)), gate = pct(Y.rms, .4) * +(globalThis.__GATE ?? .5), midi = Array.from(Y.f0, f => f > 0 ? 69 + 12 * Math.log2(f / 440) : 0);
+  const voiced = i => Y.ap[i] < +(globalThis.__AP ?? .3) && Y.rms[i] > gate && midi[i] > 30;
+  const frameAt = t => (t * sr - Y.W / 2) / Y.hop;
   const steps = [], stime = [];
   for (let i = 0; i < nb; i++) for (let k = 0; k < 4; k++) {
     const a = grid[i] + (grid[i + 1] - grid[i]) * k / 4, b = grid[i] + (grid[i + 1] - grid[i]) * (k + 1) / 4; stime.push(a);
     const fa = Math.max(0, Math.ceil(frameAt(a))), fb = Math.min(Y.f0.length, Math.ceil(frameAt(b))), vals = []; for (let f = fa; f < fb; f++) if (voiced(f)) vals.push(midi[f]);
-    steps.push(vals.length && vals.length >= .5 * (fb - fa) ? median(vals) : null);
+    steps.push(vals.length && vals.length >= +(globalThis.__VF ?? .45) * (fb - fa) ? median(vals) : null);
   }
   /* начала слогов — по росту громкости голоса */
-  const lr = Array.from(Y.rms, v => Math.log(v + 1e-5)), nv = lr.map((v, i) => i ? Math.max(0, v - lr[i - 1]) : 0), thr = nv.reduce((a, v) => a + v, 0) / nv.length * 3, ons = new Set();
-  for (let i = 1; i < nv.length - 1; i++) if (nv[i] > thr && nv[i] >= nv[i - 1] && nv[i] >= nv[i + 1]) { const t = i * 512 / sr + Y.W / 2 / sr; let bi = 0, bd = 1e9; const g = Math.floor(stime.length * t / dur); for (let s = Math.max(0, g - 40); s < Math.min(stime.length, g + 40); s++) { const dd = Math.abs(stime[s] - t); if (dd < bd) { bd = dd; bi = s; } } ons.add(bi); }
+  const lr = Array.from(Y.rms, v => Math.log(v + 1e-5)), nv = lr.map((v, i) => i ? Math.max(0, v - lr[i - 1]) : 0), thr = nv.reduce((a, v) => a + v, 0) / nv.length * +(globalThis.__ONS ?? 3), ons = new Set();
+  for (let i = 1; i < nv.length - 1; i++) if (nv[i] > thr && nv[i] >= nv[i - 1] && nv[i] >= nv[i + 1]) { const t = i * Y.hop / sr + Y.W / 2 / sr; let bi = 0, bd = 1e9; const g = Math.floor(stime.length * t / dur); for (let s = Math.max(0, g - 40); s < Math.min(stime.length, g + 40); s++) { const dd = Math.abs(stime[s] - t); if (dd < bd) { bd = dd; bi = s; } } ons.add(bi); }
+  /* чистка высот: октавные ошибки (относительно соседей) и одиночные дыры внутри протяжной ноты */
+  for (let i = 0; i < steps.length; i++) { const x = steps[i]; if (x === null) continue; const nb = []; for (let k = -6; k <= 6; k++) if (k && steps[i + k] != null) nb.push(steps[i + k]); if (nb.length >= 3) { const md = median(nb); if (Math.abs(x - 12 - md) < Math.abs(x - md) - 6) steps[i] = x - 12; else if (Math.abs(x + 12 - md) < Math.abs(x - md) - 6) steps[i] = x + 12; } }
+  if (+(globalThis.__FILL ?? 1)) for (let i = 1; i < steps.length - 1; i++) if (steps[i] === null && steps[i - 1] !== null && steps[i + 1] !== null && Math.abs(steps[i - 1] - steps[i + 1]) < 1.5) steps[i] = steps[i - 1];
   const snap = x => { const r = Math.round(x); if (!key.scale.has(((r % 12) + 12) % 12) && Math.abs(x - r) > .3) { const alt = r + (x > r ? 1 : -1); if (key.scale.has(((alt % 12) + 12) % 12)) return alt; } return r; };
   let mel = [], cur = null;
   steps.forEach((x, i) => { if (x === null) { if (cur) { mel.push(cur); cur = null; } return; } const p = snap(x); if (cur && p === cur.p && !ons.has(i)) cur.len++; else { if (cur) mel.push(cur); cur = { step: i, len: 1, p }; } });
   if (cur) mel.push(cur);
-  mel = mel.filter(m => m.len >= 2 || ons.has(m.step));
+  /* короткие (в 1/16) оставляем, если это слог (начало звука) или проходящая нота рядом с соседними, не дальше терции */
+  mel = mel.filter((m, i) => { if (m.len >= +(globalThis.__MINLEN ?? 2) || ons.has(m.step)) return true; if (!+(globalThis.__PASS ?? 1)) return false; const a = mel[i - 1], b = mel[i + 1];
+    return !!((a && a.step + a.len === m.step && Math.abs(a.p - m.p) <= 3) && (b && b.step === m.step + 1 && Math.abs(b.p - m.p) <= 3)); });
   const melody = []; for (const m of mel) { const l = melody[melody.length - 1]; if (l && m.len === 1 && l.step + l.len === m.step && Math.abs(m.p - l.p) <= 2) { l.len++; continue; } melody.push(m); }
   progress(.97); await sleep();
-  const an = { grid, ph, chords, energyBar, melody, nbars };
+  /* такты без голоса (не меньше двух подряд) — там слушаем музыку нейросетью нот и берём верхнюю партию */
+  const bass8 = bassLine(mus, sr, grid, key); let lead = [];
+  if (opts.transcribe) {
+    const vb = new Set(melody.map(m => Math.floor((m.step / 4 - ph) / 4))), regions = []; let a = null;
+    for (let bar = 0; bar <= nbars; bar++) { const free = bar < nbars && !vb.has(bar) && (energyBar[bar] || 0) > .08; if (free && a === null) a = bar; if (!free && a !== null) { if (bar - a >= 2) regions.push([a, bar]); a = null; } }
+    const tot = regions.reduce((s, [x, y]) => s + y - x, 0); let done = 0;
+    for (const [b0, b1] of regions) {
+      const s0 = Math.max(0, ph + 4 * b0), s1 = Math.min(grid.length - 1, ph + 4 * b1), t0 = Math.max(0, grid[s0] - .3), t1 = Math.min(dur, grid[s1] + .3);
+      let ns = []; try { ns = await opts.transcribe(mus.subarray(Math.floor(t0 * sr), Math.floor(t1 * sr)), sr, t0, p => progress(.9 + .06 * (done + p * (b1 - b0)) / tot, 'Слушаю мелодию инструментов без голоса: ' + Math.round(100 * (done + p * (b1 - b0)) / tot) + '%')); }
+      catch (e) { if (e && e.message === 'cancel') throw e; console.warn('lead', e); } /* без ведущей партии — тоже можно */
+      done += b1 - b0;
+      /* на каждую шестнадцатую — самое заметное новое звучание в верхнем регистре */
+      const st = [], sTime = i => { const b = Math.floor(i / 4), f = (i % 4) / 4; return grid[b] + f * (grid[b + 1] - grid[b]); };
+      for (const n of ns) { if (n.p < 55 || n.a < .3) continue; const t = n.t; if (t < grid[s0] - .06 || t >= grid[s1]) continue; let b = s0; while (b + 1 < s1 && grid[b + 1] <= t + .03) b++; const i = b * 4 + clamp(Math.round((t - grid[b]) / ((grid[b + 1] - grid[b]) / 4)), 0, 3); const sc = n.a * (1 + .02 * (n.p - 60)); if (!st[i] || sc > st[i].sc) st[i] = { step: i, p: n.p, a: n.a, sc, end: t + n.d }; }
+      const idx = Object.keys(st).map(Number).sort((x, y) => x - y);
+      idx.forEach((i, k) => { const m = st[i], nx = idx[k + 1]; let len = 1; while (len < 8 && i + len < (nx ?? Infinity) && sTime(i + len) < m.end - .02) len++; lead.push({ step: i, len, p: m.p, a: m.a }); });
+    }
+  }
+  const an = { grid, ph, chords, energyBar, melody, nbars, lead, bass8 };
   const notes = arrange(an);
   const per = median(grid.slice(1).map((t, i) => t - grid[i]));
   const NAMES = ['до', 'до♯', 'ре', 'ми♭', 'ми', 'фа', 'фа♯', 'соль', 'ля♭', 'ля', 'си♭', 'си'];
@@ -356,9 +408,10 @@ async function analyzeStems(mix44, voc44, dur, progress = () => {}) {
   let vs = 0, ms = 0; for (let i = 0; i < nb; i++) if (vloud[i] > pct(vloud, .6)) { vs += vloud[i]; ms += loud[i]; }
   const vocRatio = ms > 0 ? vs / ms : 0;
   const band = bandOf(mus, sr, grid, reg);
+  band.bass8 = bass8.map(p => p == null ? -1 : p); /* басовая линия для синтезатора группы */
   return { notes, band, meta: { bpm: +(60 / per).toFixed(3), meter: 4, t0: grid[0], off: ph, beats: grid.map(t => +t.toFixed(4)) },
-    info: { vocRatio: +vocRatio.toFixed(3), melody: melody.length, key: NAMES[key.tonic] + (key.minor ? ' минор' : ' мажор'), bpm: Math.round(60 / per), chords: chords.length },
-    debug: { melody, grid, chords, key: { tonic: key.tonic, minor: key.minor, c: key.c }, ph } };
+    info: { lead: lead.length, vocRatio: +vocRatio.toFixed(3), melody: melody.length, key: NAMES[key.tonic] + (key.minor ? ' минор' : ' мажор'), bpm: Math.round(60 / per), chords: chords.length },
+    debug: { bass8, lead, melody, grid, chords, key: { tonic: key.tonic, minor: key.minor, c: key.c }, ph } };
 }
 window.DEEP = { run, analyzeStems, separate, loadSeparator, makeFFT, makeFFT3, yin, beatTrack, beatChroma, keyOf, chordsOf, onsetEnv, half };
 })();

@@ -69,15 +69,41 @@ async function loadBacking(id) {
   BAND[id] = b; return b;
 }
 /* с группой пианист не дублирует бас: левая рука без нот ниже до малой октавы и тише, мелодия чуть громче */
-const bandOn = () => !!(PL.song && PL.song.band && BAND[PL.song.id] && ST.bandVol > 3 && (mode === 'concert' || mode === 'study') && rate() === 1);
+const MIDIB = {};
+/* что играет с пианистом: 'rec' — музыка песни без голоса, 'orig' — исходная запись, 'synth' — синтезатор, null — никто */
+function bandMode() {
+  if (!PL.song || (ST.bandVol ?? 70) <= 3) return null; const pref = ST.bandSrc || 'auto', id = PL.song.id;
+  if (pref === 'off') return null;
+  if (mode === 'game' || mode === 'keys') return PL.band ? 'synth' : null; /* в игре и «Клавишах» — синтезатор: он может ждать и замедляться */
+  if (pref === 'orig' && ORIG[id] && rate() === 1) return 'orig';
+  if ((pref === 'auto' || pref === 'rec') && PL.song.band && BAND[id] && rate() === 1) return 'rec';
+  return PL.band ? 'synth' : null;
+}
+const bandOn = () => !!bandMode();
 const audible = (n, band) => !(band && !n[4] && n[2] < 48);
 const bandVel = (n, band) => band ? (n[4] ? Math.min(1, n[3] * 1.15) : n[3] * .7) : n[3];
+
+/* нейросеть нот Basic Pitch: загрузка (общая для быстрого и точного разбора) */
+async function ensureBP(status) {
+  if (!window.BP) { status('Загружаю нейросеть нот…'); await loadScript('lib/bp.js'); }
+  if (!window.BP_MODEL) await loadScript('lib/model.js');
+  if (!bp) { try { await BP.tf.setBackend('webgl'); } catch (e) { await BP.tf.setBackend('cpu'); } await BP.tf.ready();
+    const bin = atob(BP_WEIGHTS), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); bp = new BP.BasicPitch(BP.tf.loadGraphModel(BP.tf.io.fromMemory(Object.assign({}, BP_MODEL, { weightData: buf.buffer })))); }
+}
+/* ноты куска музыки (Float32Array, 22 050 Гц): [{t, d, p, a}], t — от начала песни */
+async function bpSegment(f32, sr, t0, progress) {
+  await ensureBP(() => {});
+  const ab = new AudioBuffer({ numberOfChannels: 1, length: f32.length, sampleRate: sr }); ab.copyToChannel(f32, 0);
+  const frames = [], onsets = [], contours = [];
+  await bp.evaluateModel(ab, (f, o, c) => { frames.push(...f); onsets.push(...o); contours.push(...c); }, p => { if (cancelProc) throw new Error('cancel'); progress && progress(p); });
+  return BP.noteFramesToTime(BP.outputToNotesPoly(frames, onsets, .5, .3, 11)).map(n => ({ t: t0 + n.startTimeSeconds, d: n.durationSeconds, p: n.pitchMidi, a: n.amplitude }));
+}
 
 /* Точный разбор: голос отдельно (js/deep.js). Долго, зато мелодия чистая даже в танцевальной музыке. */
 async function deepParse(file, dec) {
   const P = $('#proc'), bar = $('#procBar'), txt = $('#procText'); P.hidden = false;
   let res;
-  try { res = window.__lastDeep = await DEEP.run(dec, { status: t => { txt.textContent = t; }, progress: (p, t) => { bar.style.width = (p * 100).toFixed(1) + '%'; if (t) txt.textContent = t; }, cancelled: () => cancelProc }); }
+  try { res = window.__lastDeep = await DEEP.run(dec, { status: t => { txt.textContent = t; }, progress: (p, t) => { bar.style.width = (p * 100).toFixed(1) + '%'; if (t) txt.textContent = t; }, cancelled: () => cancelProc, transcribe: bpSegment }); }
   catch (e) { if (e && e.message === 'cancel') throw e; console.error(e); toast('Точный разбор на этом устройстве не запустился — делаю быстрый'); return false; } /* старый WebView, нет WebAssembly и т. п. */
   if (res.info.vocRatio < .08 || res.info.melody < 12) return false; /* голоса нет (фортепиано, инструментал) — дальше быстрый разбор */
   const id = 'u' + Date.now().toString(36), name = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').slice(0, 80);
@@ -113,10 +139,7 @@ async function transcribe(file) {
     txt.textContent = 'Готовлю звук (' + fmt(dec.duration) + ')…'; bar.style.width = '5%';
     const off = new OfflineAudioContext(1, Math.ceil(dec.duration * 22050), 22050), src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
     const mono = await off.startRendering();
-    if (!window.BP) { txt.textContent = 'Загружаю нейросеть…'; await loadScript('lib/bp.js'); }
-    if (!window.BP_MODEL) await loadScript('lib/model.js');
-    try { await BP.tf.setBackend('webgl'); } catch (e) { await BP.tf.setBackend('cpu'); } await BP.tf.ready();
-    if (!bp) { const bin = atob(BP_WEIGHTS), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); bp = new BP.BasicPitch(BP.tf.loadGraphModel(BP.tf.io.fromMemory(Object.assign({}, BP_MODEL, { weightData: buf.buffer })))); }
+    await ensureBP(t => { txt.textContent = t; });
     const frames = [], onsets = [], contours = [], t0 = performance.now();
     await bp.evaluateModel(mono, (f, o, c) => { frames.push(...f); onsets.push(...o); contours.push(...c); }, p => { if (cancelProc) throw new Error('cancel'); bar.style.width = (8 + p * 86).toFixed(1) + '%'; const el = (performance.now() - t0) / 1000, left = p > .03 ? el / p - el : 0; txt.textContent = 'Слушаю и записываю ноты: ' + Math.round(p * 100) + '%' + (left > 2 ? ' · осталось около ' + Math.ceil(left) + ' с' : ''); });
     txt.textContent = 'Ищу темп, аккорды и мелодию…'; bar.style.width = '96%'; await new Promise(r => setTimeout(r, 30));
@@ -139,7 +162,7 @@ function parseMidi(buf) {
   if (d.byteLength < 14 || str(4) !== 'MThd') throw new Error('это не MIDI-файл');
   const hl = u32(); u16(); const ntr = u16(), div = u16(); p += hl - 6;
   if (div & 0x8000) throw new Error('MIDI со временем SMPTE не поддерживается');
-  const tempos = [[0, 500000]], sigs = [], evs = []; let title = '';
+  const tempos = [[0, 500000]], sigs = [], evs = [], prog = new Array(16).fill(0); let title = '';
   for (let tr = 0; tr < ntr && p + 8 <= d.byteLength; tr++) {
     const id = str(4), len = u32(), end = Math.min(p + len, d.byteLength); if (id !== 'MTrk') { p = end; continue; }
     let tick = 0, run = 0; const on = new Map();
@@ -150,14 +173,22 @@ function parseMidi(buf) {
       if (st === 0xf0 || st === 0xf7) { p += vlq(); continue; }
       if (!(st & 128)) throw new Error('файл MIDI повреждён');
       run = st; const ty = st & 0xf0, ch = st & 15, a = d.getUint8(p++), b = ty === 0xc0 || ty === 0xd0 ? 0 : d.getUint8(p++);
-      if (ch === 9 || (ty !== 0x80 && ty !== 0x90)) continue; /* 10-й канал — ударные, роялю они не нужны */
+      if (ty === 0xc0) { prog[ch] = a; continue; }
+      if (ty !== 0x80 && ty !== 0x90) continue;
       const k = ch * 128 + a;
       if (ty === 0x90 && b > 0) { if (!on.has(k)) on.set(k, []); on.get(k).push([tick, b]); }
-      else { const q = on.get(k); if (q && q.length) { const [t0, v] = q.shift(); evs.push([t0, tick, a, v, tr]); } }
+      else { const q = on.get(k); if (q && q.length) { const [t0, v] = q.shift(); evs.push([t0, tick, a, v, tr, ch, prog[ch] || 0]); } }
     }
     p = end;
   }
-  if (!evs.length) throw new Error('в файле нет нот (или только ударные)');
+  if (!evs.some(e => e[5] !== 9)) throw new Error('в файле нет нот (или только ударные)');
+  /* кому что: пианисту — фортепианные партии; если их мало — партия мелодии; остальное (и ударные) — группе на синтезаторе */
+  const mel = evs.filter(e => e[5] !== 9), pianoEv = mel.filter(e => e[6] < 8), chans = [...new Set(mel.map(e => e[5]))];
+  let toPiano;
+  if (pianoEv.length >= mel.length * .2) toPiano = e => e[5] !== 9 && e[6] < 8;
+  else { const score = ch => { const q = mel.filter(e => e[5] === ch).sort((x, y) => x[0] - y[0]); if (q.length < 8) return -1; const mp = q.reduce((a, e) => a + e[2], 0) / q.length; let mono = 0; for (let i = 1; i < q.length; i++) if (q[i][0] >= q[i - 1][1] - 10) mono++; return mp >= 55 ? mp * (mono / q.length) : -1; };
+    const best = chans.reduce((a, c) => score(c) > score(a) ? c : a, chans[0]); toPiano = e => e[5] === best; }
+  const bandEv = evs.filter(e => !toPiano(e)); evs.splice(0, evs.length, ...evs.filter(toPiano));
   tempos.sort((a, b) => a[0] - b[0]);
   const sec = t => { let s = 0, lt = 0, us = 500000; for (const [tk, u] of tempos) { if (tk > t) break; s += (tk - lt) * us / div / 1e6; lt = tk; us = u; } return s + (t - lt) * us / div / 1e6; };
   evs.sort((a, b) => a[0] - b[0] || a[2] - b[2]);
@@ -168,16 +199,18 @@ function parseMidi(buf) {
   const rightTr = trs.length === 2 ? (mean(trs[0]) > mean(trs[1]) ? trs[0] : trs[1]) : -1;
   const bar = 60 / bpm * meter, first = sec(evs[0][0]), shift = .5 - (first > bar * 2 ? Math.floor(first / bar) * bar : 0);
   const notes = evs.map(([a, b, pt, v, tr]) => { const t = sec(a); return [+(t + shift).toFixed(3), +Math.max(.05, sec(b) - t).toFixed(3), pt, +clamp(v / 127, .15, 1).toFixed(2), 0, rightTr >= 0 ? (tr === rightTr ? 1 : 0) : (pt >= 60 ? 1 : 0)]; });
-  return { notes, title, meta: { bpm: +clamp(bpm, 30, 260).toFixed(4), meter, t0: .5 } };
+  const band = bandEv.map(([a, b, pt, v, tr, ch, pg]) => { const t = sec(a); return [+(t + shift).toFixed(3), +Math.max(.05, sec(b) - t).toFixed(3), pt, +clamp(v / 127, .15, 1).toFixed(2), ch, pg]; }).sort((x, y) => x[0] - y[0]);
+  return { notes, band, title, meta: { bpm: +clamp(bpm, 30, 260).toFixed(4), meter, t0: .5 } };
 }
 async function loadMidi(file) {
   stopAll();
   try {
     const m = parseMidi(await file.arrayBuffer());
     const id = 'm' + Date.now().toString(36), name = (file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ') || m.title || 'MIDI').slice(0, 80);
-    ST.songs.unshift({ id, name, notes: m.notes, meta: m.meta, midi: 1, dur: +(MU.songEnd(m.notes) + 1.5).toFixed(2) }); save();
+    if (m.band.length) { MIDIB[id] = m.band; try { await IDB.put('mb-' + id, m.band); } catch (e) {} }
+    ST.songs.unshift({ id, name, notes: m.notes, meta: m.meta, midi: 1, midiBand: m.band.length, dur: +(Math.max(MU.songEnd(m.notes), MU.songEnd(m.band)) + 1.5).toFixed(2) }); save();
     selectSong(id); const A = MU.analyze(PL.song);
-    toast(`MIDI загружен: ${m.notes.length} нот, темп ${Math.round(m.meta.bpm)}, ${A.key.name}. Нажмите ▶`);
+    toast(`MIDI загружен: у пианиста ${m.notes.length} нот${m.band.length ? `, у группы ${m.band.length}` : ''}, темп ${Math.round(m.meta.bpm)}, ${A.key.name}. Нажмите ▶`);
   } catch (e) { console.error(e); toast('Не получилось открыть MIDI: ' + (e && e.message ? e.message : 'неизвестная ошибка')); }
 }
 const isMidi = f => /\.(mid|midi|kar)$/i.test(f.name) || /midi/i.test(f.type);
@@ -187,13 +220,21 @@ const openFile = f => isMidi(f) ? loadMidi(f) : transcribe(f);
 function midiBytes() {
   const A = PL.A, N = PL.arr.notes, B = A.beats, TPB = 480;
   const toBeat = t => { const i = MU.beatIdx(A, t), a = B[i], b = B[i + 1] || a + A.period; return i + (t - a) / (b - a); };
-  const minB = Math.min(...N.map(n => toBeat(n[0]))), origin = A.barOff + Math.floor((minB - A.barOff) / A.meter) * A.meter, tick = t => Math.max(0, Math.round((toBeat(t) - origin) * TPB));
+  const minB = Math.min(...N.map(n => toBeat(n[0])), ...(PL.band ? PL.band.ev.slice(0, 50).map(e => toBeat(e[1])) : [])), origin = A.barOff + Math.floor((minB - A.barOff) / A.meter) * A.meter, tick = t => Math.max(0, Math.round((toBeat(t) - origin) * TPB));
   const vlq = v => { const o = [v & 127]; while ((v >>= 7)) o.unshift((v & 127) | 128); return o; }, txt = s => Array.from(unescape(encodeURIComponent(s))).map(c => c.charCodeAt(0));
   const track = evs => { evs.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const d = []; let last = 0; for (const [t, , bytes] of evs) { d.push(...vlq(t - last), ...bytes); last = t; } d.push(0, 0xff, 0x2f, 0); return [0x4d, 0x54, 0x72, 0x6b, (d.length >>> 24) & 255, (d.length >>> 16) & 255, (d.length >>> 8) & 255, d.length & 255, ...d]; };
   const us = Math.round(60e6 / (60 / A.period)), name = txt(PL.song.name.slice(0, 60));
   const t0 = track([[0, 0, [0xff, 0x03, ...vlq(name.length), ...name]], [0, 1, [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255]], [0, 2, [0xff, 0x58, 4, A.meter, 2, 24, 8]]]);
   const hand = h => { const ev = []; for (const n of N) { if ((n[4] ? 1 : 0) !== h) continue; const a = tick(n[0]), b = Math.max(a + 10, tick(n[0] + n[1])), v = clamp(Math.round(n[3] * 127), 1, 127); ev.push([a, 1, [0x90 | h, n[2], v]], [b, 0, [0x80 | h, n[2], 0]]); } return track(ev); };
-  const body = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 3, TPB >> 8, TPB & 255, ...t0, ...hand(1), ...hand(0)];
+  /* группа: ударные на 10-м канале, остальные голоса — своими инструментами General MIDI */
+  const extra = []; if (PL.band && (ST.bandSrc || 'auto') !== 'off') {
+    const DR = { kick: 36, snare: 38, clap: 39, hat: 42, ohat: 46, crash: 49, ride: 51, tom: 45 }, PROG = { bass: 33, pad: 89, strings: 48, flute: 73, lead: 81, brass: 61, pluck: 25, piano: 0 }, E = PL.band.ev;
+    const dr = []; for (const e of E) if (e[0] === 'd' && DR[e[2]]) { const a = tick(e[1]), v = clamp(Math.round(e[3] * 127), 1, 127); dr.push([a, 1, [0x99, DR[e[2]], v]], [a + 60, 0, [0x89, DR[e[2]], 0]]); }
+    if (dr.length) extra.push(track(dr));
+    let ch = 2; for (const voice of Object.keys(PROG)) { const ns = E.filter(e => e[0] === 'n' && e[5] === voice); if (!ns.length || ch > 15) continue; if (ch === 9) ch++; const ev = [[0, -1, [0xc0 | ch, PROG[voice]]]];
+      for (const e of ns) { const a = tick(e[1]), b = Math.max(a + 10, tick(e[1] + e[2])), v = clamp(Math.round(e[4] * 127), 1, 127); ev.push([a, 1, [0x90 | ch, e[3], v]], [b, 0, [0x80 | ch, e[3], 0]]); } extra.push(track(ev)); ch++; }
+  }
+  const nTr = 3 + extra.length, body = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, nTr, TPB >> 8, TPB & 255, ...t0, ...hand(1), ...hand(0), ...extra.flat()];
   return new Uint8Array(body);
 }
 function saveMidi() {
@@ -214,9 +255,15 @@ const songTime = () => {
 };
 const songDur = () => PL.song ? (PL.song.dur || MU.songEnd(PL.song.notes) + 1) : 0;
 function firstIdx(notes, t) { let lo = 0, hi = notes.length; while (lo < hi) { const m = (lo + hi) >> 1; if (notes[m][0] < t) lo = m + 1; else hi = m; } return lo; }
-function rearrange() { if (!PL.song) return; PL.arr = MU.arrange(PL.song, ST.style, ST.voice); PL.A = PL.arr.A; }
-function selectSong(id) { stopAll(); PL.song = songById(id); ST.cur = PL.song.id; save(); rearrange(); PL.t0 = 0; PL.listened = 0; PL.loopA = PL.loopB = null; ui(); if (PL.song.band && !BAND[id]) loadBacking(id).then(b => { if (b && PL.song && PL.song.id === id) ui(); }); }
+function rearrange() { if (!PL.song) return; PL.arr = MU.arrange(PL.song, ST.style, ST.voice); PL.A = PL.arr.A; try { PL.band = MU.bandParts(PL.song, PL.A, MIDIB[PL.song.id]); } catch (e) { console.error(e); PL.band = null; } }
+function selectSong(id) { stopAll(); PL.song = songById(id); ST.cur = PL.song.id; save(); rearrange(); PL.t0 = 0; PL.listened = 0; PL.loopA = PL.loopB = null; ui(); if (PL.song.band && !BAND[id]) loadBacking(id).then(b => { if (b && PL.song && PL.song.id === id) ui(); }); if (PL.song.midiBand && !MIDIB[id]) IDB.get('mb-' + id).then(v => { if (v) { MIDIB[id] = v; if (PL.song && PL.song.id === id) { rearrange(); ui(); } } }).catch(() => {}); }
 let schedTimer = null;
+/* группа на синтезаторе: события до горизонта hz (время песни) */
+function bandTick(hz, r) {
+  if (!PL.band || bandMode() !== 'synth' || !AU.ctx) return; const E = PL.band.ev, ctx = AU.ctx;
+  while (PL.bNext < E.length && E[PL.bNext][1] < hz) { const e = E[PL.bNext], when = PL.t0ctx + (e[1] - PL.t0) / r; if (when >= ctx.currentTime - LATE) { if (e[0] === 'd') AU.drum(e[2], Math.max(when, ctx.currentTime), e[3]); else AU.syn(e[5], e[3], Math.max(when, ctx.currentTime), e[2] / r, e[4]); } PL.bNext++; }
+}
+const bandStart = t => { PL.bNext = 0; if (!PL.band) return; const E = PL.band.ev; let lo = 0, hi = E.length; while (lo < hi) { const m = (lo + hi) >> 1; if (E[m][1] < t - .02) lo = m + 1; else hi = m; } PL.bNext = lo; setOrigVol(); };
 /* Метроном: щелчок на каждую долю, на сильную — выше. */
 function metroTick(hz) {
   if (!ST.metro || !PL.A || !AU.ctx) return; const B = PL.A.beats, ctx = AU.ctx, A = PL.A;
@@ -229,12 +276,12 @@ const rate = () => PL.tempo * (PL.arr ? PL.arr.tempoK : 1);
 async function startPlayback() {
   const ctx = AU.ensure(); try { await AU.load(); } catch (e) { toast('Не загрузились звуки рояля: ' + e.message); return false; }
   if (PL.t0 >= songDur() - .05) PL.t0 = 0;
-  PL.playing = true; PL.t0ctx = ctx.currentTime + .06; PL.next = firstIdx(PL.arr.notes, PL.t0); PL.mNext = MU.beatIdx(PL.A, Math.max(0, PL.t0 - .01)) + (PL.t0 > PL.A.beats[0] + .02 ? 1 : 0);
+  PL.playing = true; PL.t0ctx = ctx.currentTime + .06; PL.next = firstIdx(PL.arr.notes, PL.t0); PL.mNext = MU.beatIdx(PL.A, Math.max(0, PL.t0 - .01)) + (PL.t0 > PL.A.beats[0] + .02 ? 1 : 0); bandStart(PL.t0);
   startOrig(); clearInterval(schedTimer); schedTimer = setInterval(schedule, 25); schedule(); ui(); return true;
 }
-function startOrig() { stopOrig(); const band = bandOn(), buf = band ? BAND[PL.song.id] : ORIG[PL.song.id]; if (!buf || (!band && mode !== 'concert') || rate() !== 1) return; const s = AU.ctx.createBufferSource(); s.buffer = buf; s.connect(AU.origGain()); s.start(PL.t0ctx, Math.min(Math.max(0, PL.t0), buf.duration - .01)); PL.origSrc = s; setOrigVol(); }
+function startOrig() { stopOrig(); const bm = bandMode(), buf = bm === 'rec' ? BAND[PL.song.id] : bm === 'orig' ? ORIG[PL.song.id] : null; if (!buf || rate() !== 1) return; const s = AU.ctx.createBufferSource(); s.buffer = buf; s.connect(AU.origGain()); s.start(PL.t0ctx, Math.min(Math.max(0, PL.t0), buf.duration - .01)); PL.origSrc = s; setOrigVol(); }
 function stopOrig() { if (PL.origSrc) { try { PL.origSrc.stop(); } catch (e) {} PL.origSrc = null; } }
-function setOrigVol() { if (AU.ctx) AU.origGain().gain.value = (+$('#orig').value / 100) ** 2 * (PL.song && PL.song.band ? .9 : 1); }
+function setOrigVol() { if (!AU.ctx) return; const v = (+$('#orig').value / 100) ** 2; AU.origGain().gain.value = v * (PL.song && PL.song.band ? .9 : 1); AU.synthVol(v * .9); }
 const hasBand = () => !!(PL.song && PL.song.band && BAND[PL.song.id]);
 function schedule() {
   if (!PL.playing) return; const now = songTime(), r = rate(), hz = now + LOOK * r, N = PL.arr.notes, ctx = AU.ctx, band = bandOn();
@@ -245,6 +292,7 @@ function schedule() {
     PL.next++;
   }
   metroTick(hz);
+  bandTick(hz, r);
   PL.listened = Math.max(PL.listened, now);
   if (PL.loopB !== null && now >= PL.loopB) { seek(PL.loopA || 0); return; }
   if (now > songDur()) { if (mode === 'concert') beginFinale(); else { pausePlayback(); PL.t0 = 0; ui(); } }
@@ -328,12 +376,13 @@ async function startGame() {
   try { await AU.load(); } catch (e) { toast('Не загрузились звуки рояля: ' + e.message); return; }
   const ch = chart($('#diff').value); if (ch.notes.length < 3) { toast('В этой пьесе слишком мало нот для игры'); return; }
   game = Object.assign(ch, { score: 0, combo: 0, maxc: 0, judged: 0, good: 0, perfect: 0, bnext: 0, down: new Array(ch.L).fill(0), flash: new Array(ch.L).fill(0), fx: [] });
-  PL.t0 = -2.2; PL.tempo = 1; PL.playing = true; PL.t0ctx = AU.ctx.currentTime + .05; stopOrig(); phase = 'play';
+  PL.t0 = -2.2; PL.tempo = 1; PL.playing = true; PL.t0ctx = AU.ctx.currentTime + .05; bandStart(PL.t0); stopOrig(); phase = 'play';
   clearInterval(schedTimer); schedTimer = setInterval(gameTick, 25); $('#ghud').hidden = false; ui();
 }
 function gameTick() {
   if (!game || !PL.playing) return; const now = songTime(), hz = now + LOOK, ctx = AU.ctx;
-  while (game.bnext < game.backing.length && game.backing[game.bnext][0] < hz) { const n = game.backing[game.bnext], when = PL.t0ctx + (n[0] - PL.t0) / rate(); if (when >= ctx.currentTime - LATE) AU.note(n[2], Math.max(when, ctx.currentTime), n[1], n[3], 0, .55); game.bnext++; }
+  const bnd = bandOn(); while (game.bnext < game.backing.length && game.backing[game.bnext][0] < hz) { const n = game.backing[game.bnext], when = PL.t0ctx + (n[0] - PL.t0) / rate(); if (when >= ctx.currentTime - LATE && audible(n, bnd)) AU.note(n[2], Math.max(when, ctx.currentTime), n[1], n[3], 0, .55); game.bnext++; }
+  bandTick(hz, rate());
   for (const n of game.notes) {
     if (!n.hit && now - n.t > .16) { n.hit = -1; game.combo = 0; game.judged++; game.fx.push({ lane: n.lane, txt: 'мимо', col: '#ff8a7a', t: 0 }); face.sad = 1; }
     if (n.hit > 0 && n.hold && n.holding) { if (!game.down[n.lane]) { n.holding = false; } else if (now >= n.t + n.d) { n.holding = false; n.held = 1; game.score += 200; game.fx.push({ lane: n.lane, txt: 'удержано', col: '#c8ffcf', t: 0 }); } }
@@ -371,7 +420,7 @@ function startKeys() {
     const notes = out.map(n => { let p = n[2]; while (p < base) p += 12; while (p > base + 17) p -= 12; return { t: n[0], d: n[1], p, orig: n[2], v: n[3], hit: 0 }; });
     const backing = PL.arr.notes.filter(n => !mel.some(m => Math.abs(m[0] - n[0]) < .03 && m[2] === n[2]));
     keysG = { notes, backing, base, fall: D.fall + .3, score: 0, combo: 0, maxc: 0, judged: 0, good: 0, perfect: 0, bnext: 0, flash: {}, fx: [], wait: !!ST.wait, waiting: null };
-    PL.t0 = -2.2; PL.tempo = +$('#tempo').value || 1; PL.playing = true; PL.t0ctx = AU.ctx.currentTime + .05; PL.mNext = 0; stopOrig(); phase = 'play';
+    PL.t0 = -2.2; PL.tempo = +$('#tempo').value || 1; PL.playing = true; PL.t0ctx = AU.ctx.currentTime + .05; PL.mNext = 0; bandStart(PL.t0); stopOrig(); phase = 'play';
     clearInterval(schedTimer); schedTimer = setInterval(keysTick, 25); $('#ghud').hidden = false; initMIDI(); ui();
   }).catch(e => toast('Не загрузились звуки рояля: ' + e.message));
 }
@@ -381,8 +430,8 @@ function keysTick() {
     const nx = g.notes.find(n => !n.hit); g.waiting = null;
     if (nx) { if (now >= nx.t) { PL.t0ctx = ctx.currentTime - (nx.t - PL.t0) / r; now = nx.t; g.waiting = nx; } hz = Math.min(hz, nx.t); }
   }
-  while (g.bnext < g.backing.length && g.backing[g.bnext][0] < hz) { const n = g.backing[g.bnext], when = PL.t0ctx + (n[0] - PL.t0) / r; if (when >= ctx.currentTime - LATE) AU.note(n[2], Math.max(when, ctx.currentTime), n[1] / r, n[3], 0, .5); g.bnext++; }
-  metroTick(hz);
+  const bnd = bandOn(); while (g.bnext < g.backing.length && g.backing[g.bnext][0] < hz) { const n = g.backing[g.bnext], when = PL.t0ctx + (n[0] - PL.t0) / r; if (when >= ctx.currentTime - LATE && audible(n, bnd)) AU.note(n[2], Math.max(when, ctx.currentTime), n[1] / r, n[3], 0, .5); g.bnext++; }
+  metroTick(hz); bandTick(hz, r);
   if (!g.wait) for (const n of g.notes) if (!n.hit && now - n.t > .2) { n.hit = -1; g.combo = 0; g.judged++; face.sad = 1; }
   if (now > songDur() + .5 && g.notes.every(n => n.hit)) endKeys(false);
   hudGame();
@@ -408,10 +457,10 @@ function activeNotes(now) { if (!PL.arr || mode === 'game' || mode === 'keys') r
 /* что делает группа сейчас: громкость партий в этой доле, ближайшие удары бочки и малого барабана, бас аккорда */
 const nearHit = (arr, t) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= t) lo = m + 1; else hi = m; } return { prev: lo > 0 ? arr[lo - 1] : -9, next: lo < arr.length ? arr[lo] : 1e9 }; };
 function bandCtl(now) {
-  const s = PL.song; if (!s || !s.band || !hasBand() || (ST.bandVol ?? 70) <= 3 || !(mode === 'concert' || mode === 'study') || !PL.A) return null;
-  const A = PL.A, B = A.beats, bi = MU.beatIdx(A, now), nb = B[bi + 1] || B[bi] + A.period, playing = PL.playing && phase === 'play' && rate() === 1, a = s.band.act, g = k => playing ? (a[k][bi] || 0) : 0;
+  const s = PL.song, bm = bandMode(); if (!s || !bm || !PL.A) return null; const src = bm === 'rec' ? s.band : PL.band && PL.band.vis; if (!src) return null;
+  const A = PL.A, B = A.beats, bi = MU.beatIdx(A, now), nb = B[bi + 1] || B[bi] + A.period, playing = PL.playing && phase === 'play', a = src.act, g = k => playing ? (a[k][bi] || 0) : 0;
   return { on: true, playing, drums: g('drums'), bass: g('bass'), keys: g('keys'), lead: g('lead'), ph: clamp((now - B[bi]) / (nb - B[bi]), 0, 1), period: A.period, root: (MU.chordAt(A, now) || {}).root || 0,
-    kick: playing ? nearHit(s.band.hits.kick, now) : { prev: -9, next: 1e9 }, snare: playing ? nearHit(s.band.hits.snare, now) : { prev: -9, next: 1e9 } };
+    has: src.has, kick: playing ? nearHit(src.hits.kick, now) : { prev: -9, next: 1e9 }, snare: playing ? nearHit(src.hits.snare, now) : { prev: -9, next: 1e9 } };
 }
 let bandShown = null;
 function sceneCtl(dt) {
@@ -429,7 +478,7 @@ function sceneCtl(dt) {
   face.joy = Math.max(0, face.joy - dt * 1.5); face.sad = Math.max(0, face.sad - dt * 1.5); show.clap = Math.max(0, show.clap - dt);
   const pedal = playingMusic && PL.arr && PL.arr.pedal.some(([a, b]) => now >= a && now < b) ? 1 : 0;
   const slow = A && (A.bpm < 88 || ST.style === 'lullaby');
-  const bc = bandCtl(now), key = bc ? PL.song.id : null; if (key !== bandShown) { bandShown = key; SC3.setBand(bc ? PL.song.band.has : null); }
+  const bc = bandCtl(now), key = bc ? PL.song.id + bandMode() + JSON.stringify(bc.has) : null; if (key !== bandShown) { bandShown = key; SC3.setBand(bc ? bc.has : null); }
   return { band: bc, t: T, dt, lit, hands: HAND, pedal, int: intS, climax, climaxStart, mood: A && A.key.minor ? 'minor' : 'major', beat, phase, sit: show.sit, walk: show.walk, bow: show.bow, pos: show.pos, face: show.face, look: 0, eyesClosed: intS > .45 || climax || face.joy > .3, joy: face.joy, sad: face.sad, nod, stand: show.stand, clap: show.clap, phones: playingMusic && mode === 'concert' && slow && !climax, curtain: show.curtain, auto: camMode === 'auto' && mode !== 'study', venue: ST.venue, lean: clamp(((HAND.L.x + HAND.R.x) / 2) * .9, -.25, .25) };
 }
 let camMode = 'auto';
@@ -521,13 +570,15 @@ function ui() {
   $('#playBtn').textContent = (PL.playing || phase === 'intro') ? '❚❚' : '▶'; $('#playBtn').setAttribute('aria-label', PL.playing ? 'Пауза' : 'Играть');
   $('#tDur').textContent = fmt(songDur());
   for (const el of $$('[data-for]')) el.hidden = !el.dataset.for.split(' ').includes(mode);
-  const hb = hasBand(); $('#origWrap').hidden = hb ? !(mode === 'concert' || mode === 'study') : (mode !== 'concert' || !ORIG[s && s.id]);
-  $('#origWrap .lbl').textContent = hb ? 'Группа' : 'Оригинал'; $('#origWrap').title = hb ? 'Громкость музыки песни без голоса: барабаны, бас, флейта и всё остальное' : 'Громкость исходной записи';
-  const ov = hb ? (ST.bandVol ?? 70) : (ST.origVol ?? 0); if (+$('#orig').value !== ov) { $('#orig').value = ov; setOrigVol(); }
+  const bandOk = mode === 'concert' || mode === 'study'; $('#origWrap').hidden = !bandOk; $('#bandWrap').hidden = !bandOk;
+  $('#origWrap .lbl').textContent = 'Группа'; $('#origWrap').title = 'Громкость группы';
+  const bs = $('#bandSrc'), hb = hasBand(), ho = !!(s && ORIG[s.id]); bs.querySelector('[value="rec"]').hidden = !hb; bs.querySelector('[value="orig"]').hidden = !ho;
+  bs.value = ST.bandSrc || 'auto'; if ((bs.value === 'rec' && !hb) || (bs.value === 'orig' && !ho)) bs.value = 'auto';
+  const ov = ST.bandVol ?? 70; if (+$('#orig').value !== ov) { $('#orig').value = ov; setOrigVol(); }
   $('#seek').disabled = mode === 'game' || mode === 'keys';
   for (const b of $$('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
-  $('#fame').textContent = ST.fame; $('#money').textContent = ST.money; $('#style').value = ST.style; $('#voice').checked = ST.voice;
-  $('#recBtn').textContent = rec ? '■ Стоп' : '● Запись'; $('#loopInfo').textContent = PL.loopA !== null || PL.loopB !== null ? fmt(PL.loopA || 0) + '–' + (PL.loopB !== null ? fmt(PL.loopB) : '…') : '';
+  $('#fame').textContent = ST.fame; $('#money').textContent = ST.money; $('#style').value = ST.style;
+  $('#recBtn').innerHTML = rec ? '■<span class="bt"> Стоп</span>' : '●<span class="bt"> Запись</span>'; $('#recBtn').title = rec ? 'Остановить запись' : 'Записать видео'; $('#loopInfo').textContent = PL.loopA !== null || PL.loopB !== null ? fmt(PL.loopA || 0) + '–' + (PL.loopB !== null ? fmt(PL.loopB) : '…') : '';
 }
 function tickUI() { if (!PL.song) return; const t = songTime(), d = songDur(); $('#tCur').textContent = fmt(t); if (!seeking) $('#seek').value = Math.round(clamp(t / d, 0, 1) * 1000); }
 let seeking = false;
@@ -536,7 +587,7 @@ function libModal() {
   showModal(`<h2>Пьесы</h2><p class="muted">Загрузите любой MP3 — нейросеть запишет ноты, найдёт темп и аккорды, а пианист сыграет их на рояле в выбранном стиле. Или откройте готовый MIDI-файл (.mid): его ноты играются точно, без распознавания. Ноты сохраняются на этом устройстве, сам файл — нет.</p><div class="list">${items}</div><div class="row"><button class="btn" data-act="load">Загрузить MP3 или MIDI</button><button class="btn ghost" data-close="1">Закрыть</button></div><p class="muted small">Звук рояля — Salamander Grand Piano (Alexander Holm, CC BY 3.0). Распознавание нот — Basic Pitch (Spotify, Apache 2.0). 3D — three.js (MIT). Шрифты — SIL OFL 1.1.</p>`);
 }
 function setModal() {
-  showModal(`<h2>Настройки</h2><div class="list"><label class="item"><span class="grow"><b>Графика</b><small>экономная — без теней и с меньшим разрешением, если телефон греется</small></span><select id="qSel"><option value="high"${ST.quality === 'high' ? ' selected' : ''}>высокая</option><option value="low"${ST.quality === 'low' ? ' selected' : ''}>экономная</option></select></label><label class="item"><span class="grow"><b>Разбор MP3</b><small>точный — голос отдельно, дольше; быстрый — всё сразу</small></span><select id="parseSel"><option value="ask"${(ST.parse || 'ask') === 'ask' ? ' selected' : ''}>спрашивать</option><option value="deep"${ST.parse === 'deep' ? ' selected' : ''}>точный</option><option value="fast"${ST.parse === 'fast' ? ' selected' : ''}>быстрый</option></select></label><label class="item"><span class="grow"><b>Выход артиста</b><small>занавес, выход, поклон перед концертом</small></span><input type="checkbox" id="introChk"${ST.intro ? ' checked' : ''}></label></div><div class="row"><button class="btn ghost" data-act="reset">Сбросить прогресс</button><button class="btn" data-close="1">Готово</button></div>`);
+  showModal(`<h2>Настройки</h2><div class="list"><label class="item"><span class="grow"><b>Графика</b><small>экономная — без теней и с меньшим разрешением, если телефон греется</small></span><select id="qSel"><option value="high"${ST.quality === 'high' ? ' selected' : ''}>высокая</option><option value="low"${ST.quality === 'low' ? ' selected' : ''}>экономная</option></select></label><label class="item"><span class="grow"><b>Мелодия по голосу</b><small>для быстрого разбора: искать мелодию по поющему голосу</small></span><input type="checkbox" id="voice"${ST.voice ? ' checked' : ''}></label><label class="item"><span class="grow"><b>Разбор MP3</b><small>точный — голос отдельно, дольше; быстрый — всё сразу</small></span><select id="parseSel"><option value="ask"${(ST.parse || 'ask') === 'ask' ? ' selected' : ''}>спрашивать</option><option value="deep"${ST.parse === 'deep' ? ' selected' : ''}>точный</option><option value="fast"${ST.parse === 'fast' ? ' selected' : ''}>быстрый</option></select></label><label class="item"><span class="grow"><b>Выход артиста</b><small>занавес, выход, поклон перед концертом</small></span><input type="checkbox" id="introChk"${ST.intro ? ' checked' : ''}></label></div><div class="row"><button class="btn ghost" data-act="reset">Сбросить прогресс</button><button class="btn" data-close="1">Готово</button></div>`);
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -558,7 +609,7 @@ document.addEventListener('click', e => {
   if (d.act === 'reset') { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Точно сбросить?'; return; } localStorage.removeItem(KEY); IDB.clear().catch(() => {}).finally(() => location.reload()); return; }
   if (d.mode) { stopAll(); mode = d.mode; PL.t0 = 0; if (mode === 'study') SC3.cut('study', 999); else SC3.cut('mid', 6); ui(); return; }
   if (d.pick) { $('#modal').hidden = true; selectSong(d.pick); return; }
-  if (d.del) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Удалить?'; return; } ST.songs = ST.songs.filter(s => s.id !== d.del); delete ORIG[d.del]; delete BAND[d.del]; IDB.del(d.del).catch(() => {}); if (ST.cur === d.del) selectSong(DEMOS[0].id); save(); libModal(); return; }
+  if (d.del) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Удалить?'; return; } ST.songs = ST.songs.filter(s => s.id !== d.del); delete ORIG[d.del]; delete BAND[d.del]; delete MIDIB[d.del]; IDB.del(d.del).catch(() => {}); IDB.del('mb-' + d.del).catch(() => {}); if (ST.cur === d.del) selectSong(DEMOS[0].id); save(); libModal(); return; }
   if (d.venue) { ST.venue = +d.venue; save(); SC3.setVenue(ST.venue); tourModal(); return; }
   if (d.instr) { const i = +d.instr; if (!ST.owned.instr.includes(i)) { if (ST.money < SHOP.instr[i].price) return; ST.money -= SHOP.instr[i].price; ST.owned.instr.push(i); } ST.instr = i; AU.setInstrument(i); SC3.setInstrument(i); save(); tourModal(); ui(); return; }
   if (d.char) { const k = d.char; if (!ST.owned.chars.includes(k)) { if (ST.money < SHOP.chars[k]) return; ST.money -= SHOP.chars[k]; ST.owned.chars.push(k); } ST.char = k; SC3.setCharacter(k); save(); tourModal(); ui(); return; }
@@ -570,7 +621,8 @@ document.addEventListener('change', e => {
   if (t.id === 'parseSel') { ST.parse = t.value; save(); }
   if (t.id === 'metro') { ST.metro = t.checked; save(); if (PL.A) PL.mNext = MU.beatIdx(PL.A, songTime()); }
   if (t.id === 'waitChk') { ST.wait = t.checked; save(); if (keysG) keysG.wait = t.checked; }
-  if (t.id === 'style' || t.id === 'voice') { const now = songTime(), was = PL.playing && phase === 'play'; pausePlayback(); ST.style = $('#style').value; ST.voice = $('#voice').checked; save(); rearrange(); PL.t0 = now; if (was) startPlayback(); ui(); }
+  if (t.id === 'bandSrc') { ST.bandSrc = t.value; save(); if (PL.playing) seek(songTime()); ui(); }
+  if (t.id === 'style' || t.id === 'voice') { const now = songTime(), was = PL.playing && phase === 'play'; pausePlayback(); if (t.id === 'style') ST.style = t.value; else ST.voice = t.checked; save(); rearrange(); PL.t0 = now; if (was) startPlayback(); ui(); }
   if (t.id === 'tempo') { const now = songTime(), was = PL.playing; pausePlayback(); PL.tempo = +t.value; PL.t0 = now; if (was) startPlayback(); }
   if (t.id === 'hands') { PL.hands = t.value; }
   if (t.id === 'cam') { camMode = t.value; if (camMode !== 'auto') SC3.cut(camMode, 999, true); else SC3.cut('mid', 5, true); }
@@ -578,7 +630,7 @@ document.addEventListener('change', e => {
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); });
 $('#seek').addEventListener('input', e => { seeking = true; $('#tCur').textContent = fmt(+e.target.value / 1000 * songDur()); });
 $('#seek').addEventListener('change', e => { seeking = false; seek(+e.target.value / 1000 * songDur()); });
-$('#orig').addEventListener('input', () => { const v = +$('#orig').value, wasOn = bandOn(); if (hasBand()) ST.bandVol = v; else ST.origVol = v; save(); setOrigVol(); if (PL.playing && wasOn !== bandOn()) seek(songTime()); });
+$('#orig').addEventListener('input', () => { const v = +$('#orig').value, was = bandMode(); ST.bandVol = v; save(); setOrigVol(); if (PL.playing && was !== bandMode()) seek(songTime()); });
 const stage = $('#stage');
 ['dragenter', 'dragover'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('#drop').hidden = false; }));
 ['dragleave', 'drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('#drop').hidden = true; }));

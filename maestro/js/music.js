@@ -170,5 +170,49 @@ function arrange(song, style, voice) {
 }
 function pedalUp(pedal, t) { for (const [a, b] of pedal) { if (t >= a && t < b) return b; if (a > t) break; } return t; }
 
-window.MU = { analyze, arrange, STYLES, pedalUp, chordAt, beatIdx, NAMES, LAT, songEnd };
+/* ---------- Группа на синтезаторе ----------
+   Возвращает события по времени: ['d', t, вид, сила] — барабаны, ['n', t, длина, высота, сила, голос] — ноты,
+   и для сцены: кто когда играет (act по долям) и удары бочки/малого барабана. */
+const GM_DRUM = { 35: 'kick', 36: 'kick', 37: 'snare', 38: 'snare', 39: 'clap', 40: 'snare', 41: 'tom', 43: 'tom', 45: 'tom', 47: 'tom', 48: 'tom', 50: 'tom', 42: 'hat', 44: 'hat', 46: 'ohat', 49: 'crash', 52: 'crash', 55: 'crash', 57: 'crash', 51: 'ride', 53: 'ride', 59: 'ride' };
+const gmVoice = prog => prog < 8 ? 'piano' : prog < 16 ? 'pluck' : prog < 24 ? 'pad' : prog < 32 ? 'pluck' : prog < 40 ? 'bass' : prog < 52 ? 'strings' : prog < 56 ? 'pad' : prog < 64 ? 'brass' : prog < 72 ? 'lead' : prog < 80 ? 'flute' : prog < 88 ? 'lead' : prog < 104 ? 'pad' : 'pluck';
+const PART_OF = { bass: 'bass', pad: 'keys', strings: 'keys', pluck: 'keys', piano: 'keys', flute: 'lead', lead: 'lead', brass: 'lead' };
+function bandParts(song, A, midiBand) {
+  const ev = [], B = A.beats, nb = B.length - 1, P = A.period, meter = A.meter, off = A.barOff || 0, sb = song.band;
+  const beatT = x => { const i = clamp(Math.floor(x), 0, nb - 1), f = x - i; return B[i] + f * (B[i + 1] - B[i]); };
+  const posOf = i => ((i - off) % meter + meter) % meter, bpm = 60 / P, dance = bpm >= 110 && bpm <= 140;
+  const drum = (t, k, v) => ev.push(['d', +t.toFixed(3), k, +v.toFixed(2)]), note = (t, d, p, v, voice) => { if (p >= 24 && p <= 100 && d > .03) ev.push(['n', +t.toFixed(3), +d.toFixed(3), p, +clamp(v, .1, 1).toFixed(2), voice]); };
+  if (midiBand && midiBand.length) {   /* из MIDI-файла: все не фортепианные партии как есть */
+    for (const n of midiBand) { if (n[4] === 9) { const k = GM_DRUM[n[2]]; if (k) drum(n[0], k, n[3]); } else note(n[0], n[1], n[2], n[3], gmVoice(n[5])); }
+  } else {
+    const loud = i => sb ? null : (A.loud[i] || 0), act = (k, i) => sb ? (sb.act[k][i] || 0) : null;
+    const eDr = i => sb ? act('drums', i) : (meter === 3 ? 0 : loud(i)), eBs = i => sb ? act('bass', i) : loud(i), eKs = i => sb ? Math.max(act('keys', i), .25) : loud(i);
+    /* барабаны */
+    if (meter !== 3) {
+      if (sb) { for (const t of sb.hits.kick) { const i = beatIdx(A, t); if (eDr(i) > .3) drum(t, 'kick', .9); } for (const t of sb.hits.snare) { const i = beatIdx(A, t); if (eDr(i) > .3) drum(t, 'clap', .75); } }
+      for (let i = 0; i < nb; i++) { const e = eDr(i), pos = posOf(i), b = B[i], h = (B[i + 1] - b) / 2;
+        if (e > .3) { drum(b + h, dance ? 'ohat' : 'hat', .45 + .3 * e); if (!dance) drum(b, 'hat', .35 + .2 * e); }
+        if (pos === 0 && e > .5 && i >= meter && eDr(i - meter) < .3) drum(b, 'crash', .8);
+        if (!sb) { if (e > .55) { if (dance || pos % 2 === 0) drum(b, 'kick', .9); if (pos % 2 === 1) drum(b, 'clap', .8); if (!dance && pos === 2) drum(b + h, 'kick', .6); }
+          else if (e > .28) { if (pos % 2 === 0) drum(b, 'kick', .75); if (pos % 2 === 1) drum(b, 'snare', .55); } } } }
+    /* бас и аккорды */
+    for (let i = 0; i < nb; i++) {
+      const b = B[i], len = B[i + 1] - b, c = chordAt(A, b + .01) || { root: 0, iv: [0, 4, 7] }, tones = c.iv.map(x => (c.root + x) % 12), pos = posOf(i), e = eBs(i);
+      const bpc = k => { const q = sb && sb.bass8 ? sb.bass8[i * 2 + k] : -1; return q >= 0 && tones.includes(q % 12) ? q % 12 : c.root; }, low = pc => 28 + ((pc - 28) % 12 + 12) % 12;
+      if (meter === 3) { if (pos === 0 && e > .1) note(b, len * .9, low(c.root) + 12, .6, 'bass'); }
+      else if (e > .55) { for (let k = 0; k < 2; k++) note(b + k * len / 2, len * .45, low(bpc(k)), .8 - k * .1, 'bass'); }
+      else if (e > .28) note(b, len * .9, low(bpc(0)), .65, 'bass');
+      else if (e > .12 && pos % 2 === 0) note(b, len * 1.8, low(bpc(0)), .5, 'bass');
+    }
+    for (const c of A.chords) { const i = beatIdx(A, c.t0 + .01), e = eKs(i); if (e < .15) continue; const pcs = c.iv.slice(0, 3).map(x => (c.root + x) % 12), voice = meter === 3 || bpm < 90 ? 'strings' : 'pad';
+      for (const pc of pcs) note(c.t0 + .01, Math.max(.2, c.t1 - c.t0 - .03), 55 + ((pc - 55) % 12 + 12) % 12, .45 + .35 * e, voice); }
+  }
+  ev.sort((a, b) => a[1] - b[1]);
+  /* для сцены: кто когда играет */
+  const actA = { drums: new Array(nb).fill(0), bass: new Array(nb).fill(0), keys: new Array(nb).fill(0), lead: new Array(nb).fill(0) }, hits = { kick: [], snare: [] };
+  for (const e of ev) { const i = beatIdx(A, e[1]); if (e[0] === 'd') { actA.drums[i] = 1; if (e[2] === 'kick') hits.kick.push(e[1]); if (e[2] === 'snare' || e[2] === 'clap') hits.snare.push(e[1]); } else { const pt = PART_OF[e[5]] || 'keys'; for (let k = i; k <= beatIdx(A, e[1] + e[2] - .01); k++) actA[pt][k] = Math.max(actA[pt][k], e[4]); } }
+  const has = {}; for (const k in actA) has[k] = actA[k].filter(v => v > .3).length > nb * .1;
+  return { ev, vis: { act: actA, has, hits } };
+}
+
+window.MU = { analyze, arrange, STYLES, pedalUp, chordAt, beatIdx, NAMES, LAT, songEnd, bandParts, gmVoice, GM_DRUM };
 })();
