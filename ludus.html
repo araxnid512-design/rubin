@@ -879,7 +879,7 @@ function renderYard(dt){
  yardT+=dt;
  const gl=S.glads,n=gl.length;yardHit=[];
  if(!n){c.font='700 26px "Alegreya Sans",sans-serif';c.fillStyle=INK;c.textAlign='center';c.fillText('Двор пуст. Купите бойцов на рынке.',480,330);c.textAlign='left';return}
- const span=Math.min(VW-120,980),x0=480-span/2;
+ const gp=$('#gpanel'),pw=gp&&!gp.hidden&&innerWidth>700?(gp.offsetWidth+16)*(W/cv.clientWidth)/s:0,AW=VW-pw,span=Math.min(AW-120,980),x0=X0+AW/2-span/2;
  const items=gl.map((g,i)=>{const z=n===1?.6:(i%2?.78:.38);return {g,i,z,bx:x0+span*(i+.5)/n}}).sort((a,b)=>a.z-b.z);
  for(const it of items){
   const {g,i,z}=it;const bx=it.bx;
