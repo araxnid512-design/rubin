@@ -1,0 +1,91 @@
+<title>Песок и слава</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Alegreya+Sans:wght@400;700;800&display=swap">
+<style>
+/* VOICE occasion: a game's download page, loud and warm
+   IDEA a Pompeian fresco wall advertising the games: red ground, marble tablet, bronze
+   PICTURE a real frame from the game's arena, full width under the title
+   COLOUR Pompeian red ground, marble, brown ink, bronze accent
+   TYPE Forum + Alegreya Sans
+   LAYOUT title and download on a red band, the arena frame beneath; then steps, features and two more frames */
+:root{color-scheme:light;--red:#8b2b1c;--red2:#5f180e;--marble:#f7f2e8;--marble2:#ece3d3;--ink:#2a1a12;--muted:#6c5747;--bronze:#e9c063}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--red);color:var(--marble);font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Forum,Georgia,serif;font-weight:400;margin:0;line-height:1.05;letter-spacing:-.01em}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1100px;margin:0 auto}
+.top{background:var(--red2);border-bottom:3px solid var(--ink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + clamp(24px,4vw,44px))}
+.head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center}
+.head img{width:clamp(64px,9vw,96px);height:auto;border-radius:20px}
+h1{font-size:clamp(40px,6vw,68px)}
+.lead{margin:6px 0 0;color:#ecd3b0;font-size:clamp(16px,1.8vw,19px);max-width:36em}
+.dl{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.btn{display:inline-flex;align-items:center;gap:10px;background:var(--bronze);color:var(--ink);border:2px solid var(--ink);border-radius:10px;padding:12px 22px;font-weight:800;font-size:19px;text-decoration:none;box-shadow:0 4px 0 var(--ink);white-space:nowrap}
+.btn:active{transform:translateY(2px);box-shadow:0 2px 0 var(--ink)}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.meta{font-size:14px;color:#ecd3b0;white-space:nowrap}
+.hero{margin-top:22px;border:3px solid var(--ink);border-radius:12px;overflow:hidden;box-shadow:0 6px 0 rgba(0,0,0,.35);background:#c99d62}
+.hero img{display:block;width:100%;height:auto}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;align-items:start}
+.card{background:var(--marble);color:var(--ink);border-radius:12px;padding:16px 18px;box-shadow:0 3px 0 rgba(0,0,0,.28)}
+.card h2{font-size:30px;margin-bottom:8px}
+ol{margin:0;padding-left:22px}
+ol li{margin:6px 0}
+.feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.feat div{display:flex;gap:10px;align-items:flex-start}
+.feat img{width:46px;height:46px;flex:none}
+.feat b{display:block;font-size:17px}
+.feat span{font-size:15px;color:var(--muted)}
+.note{border-left:4px solid var(--bronze);padding:6px 0 6px 12px;margin:14px 0 0;color:var(--ink);font-size:15px}
+.shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.shots figure{margin:0}
+.shots img{display:block;width:100%;height:auto;border:3px solid var(--ink);border-radius:10px}
+.shots figcaption{font-size:15px;color:#ecd3b0;margin-top:6px}
+.sum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere;color:var(--muted)}
+footer{font-size:14px;color:#ecd3b0}
+footer a,.card a{color:inherit}
+@media (max-width:760px){.head{grid-template-columns:auto minmax(0,1fr)}.dl{grid-column:1/-1;align-items:stretch}.btn{justify-content:center}.grid,.shots,.feat{grid-template-columns:1fr}}
+</style>
+
+<header class="band top"><div class="wrap">
+ <div class="head">
+  <img src="{{APPICON}}" alt="">
+  <div><h1>Песок и слава</h1><p class="lead">Своя школа гладиаторов на телефоне. Нанимайте и тренируйте бойцов, подбирайте им оружие и доспехи, а бои на арене разыгрываются сами, как мультфильм.</p></div>
+  <div class="dl"><a class="btn" href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/pesok-i-slava/dist/pesok-i-slava.apk">Скачать APK</a><span class="meta">версия 1.0 · {{SIZE}} · Android 7 и новее</span></div>
+ </div>
+ <div class="hero"><img src="{{FIGHT}}" alt="Бой в Великом амфитеатре: два гладиатора со щитами, распорядитель в ложе, полные трибуны" width="960" height="540"></div>
+</div></header>
+
+<section class="band"><div class="wrap grid">
+ <article class="card">
+  <h2>Как установить</h2>
+  <ol>
+   <li>Нажмите «Скачать APK» на телефоне и откройте скачанный файл.</li>
+   <li>Если телефон спросит, разрешите установку из этого источника: браузер или «Файлы» → «Разрешить».</li>
+   <li>Запустите «Песок и слава». Игра сама откроется горизонтально.</li>
+  </ol>
+  <p class="note">Интернет нужен только для скачивания. Игра работает в авиарежиме: у неё нет разрешения на доступ к сети, рекламы и покупок тоже нет. Сохранения хранятся на телефоне.</p>
+  <p class="note">{{VERIFIED}}</p>
+ </article>
+ <article class="card">
+  <h2>Что в игре</h2>
+  <div class="feat">
+   <div><img src="{{I_skl}}" alt=""><p><b>Бои сами по себе</b><span>Удары, блоки, перекаты, прыжки, сеть ретиария. Исход решают характеристики, опыт и снаряжение.</span></p></div>
+   <div><img src="{{I_gladius}}" alt=""><p><b>8 видов оружия</b><span>Гладиус, сика, кинжал, копьё, трезубец, секира, булава и учебный рудис.</span></p></div>
+   <div><img src="{{I_visor}}" alt=""><p><b>Шлемы, щиты, доспехи</b><span>Тяжёлое защищает, но снижает ловкость. У каждой вещи свой рисунок.</span></p></div>
+   <div><img src="{{I_nav_arena}}" alt=""><p><b>Четыре арены</b><span>От двора таверны до Великого амфитеатра. Каждую седьмую неделю — Великие игры.</span></p></div>
+   <div><img src="{{I_laurel}}" alt=""><p><b>Толпа и распорядитель</b><span>Зрелищный бой приносит славу. Проигравшего щадят или нет — решает ложа.</span></p></div>
+   <div><img src="{{I_barracks}}" alt=""><p><b>Школа и постройки</b><span>Тренировки, лазарет, казарма, рынок невольников и оружейня.</span></p></div>
+  </div>
+ </article>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap shots">
+ <figure><img src="{{YARD}}" alt="Двор школы: бойцы тренируются у столба, бегают и поднимают камни" width="960" height="540"><figcaption>Двор школы: каждый боец занят своей тренировкой</figcaption></figure>
+ <figure><img src="{{INTRO}}" alt="Выход бойцов: гладиаторы приветствуют распорядителя, надпись «Аве!»" width="960" height="540"><figcaption>Перед боем бойцы приветствуют распорядителя</figcaption></figure>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap">
+ <p class="sum">SHA-256 файла: {{SHA}}</p>
+ <p>Исходники: <a href="https://github.com/araxnid512-design/rubin/tree/ccr-abdf4b07-key8n6/pesok-i-slava">папка pesok-i-slava</a> и файл игры <a href="https://github.com/araxnid512-design/rubin/blob/ccr-abdf4b07-key8n6/ludus.html">ludus.html</a>. Шрифты Forum и Alegreya Sans — лицензия SIL Open Font License 1.1.</p>
+</div></footer>
