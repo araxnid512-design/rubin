@@ -1197,6 +1197,7 @@ function start(data){
  render();requestAnimationFrame(frame);
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{for(const k in ICON)delete ICON[k];for(const im of $$('img[data-ico]'))im.dataset.done='';fillIcons();drawPortraits();yardKey=''});
  window.addEventListener('resize',()=>{yardKey='';drawPortraits()});
+ if(/diag=1/.test(location.search)){let fr=0;const cnt=()=>{fr++;requestAnimationFrame(cnt)};requestAnimationFrame(cnt);console.info('diag start',innerWidth+'x'+innerHeight,devicePixelRatio);setInterval(()=>{const m=performance.memory;console.info('diag frames',fr,'heap',m?Math.round(m.usedJSHeapSize/1048576)+'MB':'-','view',view,'fight',!!fight)},5000)}
  window.__game={get S(){return S},simulate,odds,Fight,startFight,nextDay,skipFight,get fight(){return fight},render,iconURL};
 }
 if(window.claude&&window.claude.hot){window.claude.hot.snapshot&&window.claude.hot.snapshot(()=>S);window.claude.hot.ready?window.claude.hot.ready(start):start(window.claude.hot.data||{})}else start({});

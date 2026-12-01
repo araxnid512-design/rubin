@@ -11,6 +11,8 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
+import android.webkit.RenderProcessGoneDetail;
+import android.widget.FrameLayout;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -21,13 +23,30 @@ import android.widget.Toast;
 /** Вся игра — страница index.html из assets; приложение только показывает её во весь экран, горизонтально и без сети. */
 public class MainActivity extends Activity {
     private WebView web;
+    private FrameLayout root;
     private long backAt;
+    private int restarts;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        setContentView(root);
+        createWeb();
+        hideBars();
+        if (state != null) web.restoreState(state);
+        else load();
+    }
+
+    private void load() {
+        boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        web.loadUrl("file:///android_asset/index.html" + (debug ? "?diag=1" : ""));
+    }
+
+    private void createWeb() {
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         WebSettings s = web.getSettings();
@@ -43,6 +62,17 @@ public class MainActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setWebViewClient(new WebViewClient() {
+            /** Если движок страницы упал, приложение не закрывается: создаём новую страницу, сохранение остаётся в localStorage. */
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                Log.e("PesokSlava", "renderer gone, crashed=" + d.didCrash() + " priority=" + d.rendererPriorityAtExit());
+                root.removeView(v);
+                v.destroy();
+                if (restarts++ < 5) { createWeb(); load(); }
+                else finish();
+                return true;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return !r.getUrl().toString().startsWith("file:///android_asset/");
@@ -55,10 +85,8 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        setContentView(web);
-        hideBars();
-        if (state != null) web.restoreState(state);
-        else web.loadUrl("file:///android_asset/index.html");
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
     }
 
     private void hideBars() {
