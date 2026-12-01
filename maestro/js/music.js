@@ -91,13 +91,16 @@ function analyze(song) {
   if (cache.has(song.id)) return cache.get(song.id);
   const raw = song.notes, dur = song.dur || songEnd(raw) + 1;
   let period, t0, meter, off;
-  if (song.meta) { period = 60 / song.meta.bpm; t0 = song.meta.t0; meter = song.meta.meter; off = 0; }
+  if (song.meta) { period = 60 / song.meta.bpm; t0 = song.meta.t0; meter = song.meta.meter; off = song.meta.off || 0; }
   else { const tp = tempo(raw, dur); period = tp.period; t0 = tp.t0; while (t0 - period > -1e-6) t0 -= period; }
-  const beats = []; for (let t = t0; t < dur + period; t += period) beats.push(+t.toFixed(4));
+  /* у «точного разбора» доли свои (темп в записи плывёт), у остальных — ровная сетка */
+  const beats = song.meta && song.meta.beats ? song.meta.beats.slice() : [];
+  if (!beats.length) for (let t = t0; t < dur + period; t += period) beats.push(+t.toFixed(4));
+  else { while (beats[beats.length - 1] < dur + period) beats.push(+(beats[beats.length - 1] + period).toFixed(4)); }
   if (!song.meta) { const m = meterOf(raw, beats); meter = m.m; off = m.o; }
   const bars = beats.filter((_, i) => (i - off) % meter === 0 && i >= off);
   const grid = period / 4;
-  const notes = raw.map(n => { const g = Math.round((n[0] - t0) / grid) * grid + t0, d = g - n[0], t = !song.midi && Math.abs(d) < grid * .4 ? n[0] + d * .6 : n[0], q = [+t.toFixed(3), n[1], n[2], n[3], n[4] || 0]; if (n[5] !== undefined) q.push(n[5]); return q; }).sort((a, b) => a[0] - b[0]);
+  const notes = raw.map(n => { const g = Math.round((n[0] - t0) / grid) * grid + t0, d = g - n[0], t = !song.midi && !song.deep && Math.abs(d) < grid * .4 ? n[0] + d * .6 : n[0], q = [+t.toFixed(3), n[1], n[2], n[3], n[4] || 0]; if (n[5] !== undefined) q.push(n[5]); return q; }).sort((a, b) => a[0] - b[0]);
   const loud = beats.map((b, i) => { const e = beats[i + 1] || b + period; let s = 0, c = 0; for (const n of notes) if (n[0] >= b - .02 && n[0] < e - .02) { s += n[3]; c++; } return s + c * .15; });
   const sorted = [...loud].sort((a, b) => a - b), q = p => sorted[Math.floor(p * (sorted.length - 1))] || 0, lo = q(.1), hi = q(.9) || 1;
   const loudN = loud.map(v => clamp((v - lo) / (hi - lo + 1e-6), 0, 1));
@@ -109,7 +112,8 @@ function analyze(song) {
   A.melody = melodyOf(notes, false); A.voice = melodyOf(notes, true);
   cache.set(song.id, A); return A;
 }
-const beatIdx = (A, t) => clamp(Math.floor((t - A.t0) / A.period), 0, A.beats.length - 1);
+const beatIdx = (A, t) => { const B = A.beats; let lo = 0, hi = B.length - 1; if (t <= B[0]) return 0; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (B[m] <= t + 1e-6) lo = m; else hi = m - 1; } return lo; };
+const beatPhase = (A, t) => { const i = beatIdx(A, t), a = A.beats[i], b = A.beats[i + 1] || a + A.period; return clamp((t - a) / (b - a), 0, .9999); };
 const chordAt = (A, t) => { for (const c of A.chords) if (t >= c.t0 - .01 && t < c.t1) return c; return A.chords[A.chords.length - 1]; };
 function inRange(p, lo, hi) { while (p < lo) p += 12; while (p > hi) p -= 12; return p; }
 const pcIn = (pc, lo) => { let p = lo + ((pc - lo % 12) + 12) % 12; return p; };
@@ -129,10 +133,10 @@ function arrange(song, style, voice) {
     for (const n of mel) {
       let p = n[2], t = n[0], v = n[3] * .85 * dyn(n[0]);
       if (style === 'lullaby') { p = inRange(p, 67, 91); v *= .62; }
-      if (style === 'jazz') { const ph = ((t - A.t0) / P) % 1; if (Math.abs(ph - .5) < .12) t += P * .16; }
+      if (style === 'jazz') { const ph = beatPhase(A, t); if (Math.abs(ph - .5) < .12) t += P * .16; }
       p = inRange(p, 55, 96);
       add(t, n[1], p, v, 1);
-      const bi = beatIdx(A, n[0]), onBeat = Math.abs(((n[0] - A.t0) / P) % 1) < .1;
+      const bi = beatIdx(A, n[0]), bp = beatPhase(A, n[0]), onBeat = bp < .1 || bp > .9;
       if (style === 'romantic' && A.climax[bi] && p - 12 >= 55) add(t, n[1], p - 12, v * .7, 1);
       if (style === 'classic' && onBeat && (bi - A.barOff) % A.meter === 0) { const c = chordAt(A, n[0]); const pcs = c.iv.map(iv => (c.root + iv) % 12); let h = p - 3; while (h > p - 10 && !pcs.includes(h % 12)) h--; if (h > p - 10 && h >= 55) add(t, n[1] * .9, h, v * .55, 1); }
       if (style === 'jazz' && n[1] > P * .9 && Math.random() < .35) add(t - .05, .05, p - 1, v * .45, 1);

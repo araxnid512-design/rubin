@@ -6,6 +6,8 @@
 | Модель и код распознавания нот `model/`, `lib/bp.js`, `lib/model.js` — Basic Pitch | Spotify AB | Apache 2.0 |
 | TensorFlow.js (внутри `lib/bp.js`) | Google | Apache 2.0 |
 | three.js (`lib/three.js`) | авторы three.js | MIT |
+| Модель отделения голоса `lib/sep.onnx` — MDX-Net, вариант «kuielab_a_vocals» (Music Demixing Challenge 2021; ONNX-файл из набора моделей Ultimate Vocal Remover) | KUIELab (Minseok Kim и др.) | MIT |
+| ONNX Runtime Web 1.20.1 (`lib/ort/`) | Microsoft | MIT |
 | Шрифты Cormorant Garamond и Alegreya Sans (встроены в `index.html`) | Christian Thalmann; Juan Pablo del Peral, Huerta Tipográfica | SIL Open Font License 1.1 |
 
 Встроенные пьесы — «Ода к радости» и «К Элизе» Л. ван Бетховена, Менуэт соль мажор из нотной тетради Анны Магдалены Бах —

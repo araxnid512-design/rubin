@@ -85,6 +85,10 @@ public class MainActivity extends Activity {
                     InputStream in = getAssets().open(path.substring(1));
                     Map<String, String> h = new HashMap<>();
                     h.put("Access-Control-Allow-Origin", "*");
+                    /* изоляция страницы: тогда нейросеть для голоса может работать в несколько потоков */
+                    h.put("Cross-Origin-Opener-Policy", "same-origin");
+                    h.put("Cross-Origin-Embedder-Policy", "require-corp");
+                    h.put("Cross-Origin-Resource-Policy", "same-origin");
                     h.put("Cache-Control", "no-cache");
                     return new WebResourceResponse(mime(path), mime(path).startsWith("text") || path.endsWith(".js") ? "utf-8" : null, 200, "OK", h, in);
                 } catch (Exception e) {
@@ -127,6 +131,8 @@ public class MainActivity extends Activity {
         if (p.endsWith(".html")) return "text/html";
         if (p.endsWith(".js")) return "application/javascript";
         if (p.endsWith(".mp3")) return "audio/mpeg";
+        if (p.endsWith(".mjs")) return "application/javascript";
+        if (p.endsWith(".wasm")) return "application/wasm";
         if (p.endsWith(".json")) return "application/json";
         if (p.endsWith(".png")) return "image/png";
         return "application/octet-stream";
@@ -185,6 +191,29 @@ public class MainActivity extends Activity {
                 uri = null;
                 return true;
             } catch (Exception e) { Log.e("Maestro", "end video", e); close(); return false; }
+        }
+
+        /** Небольшие файлы (MIDI) — в «Загрузки/Маэстро». */
+        @JavascriptInterface
+        public boolean saveFile(String name, String mime, String b64) {
+            try {
+                byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                    cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Маэстро");
+                    Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (u == null) return false;
+                    try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(data); }
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir == null) return false;
+                    dir.mkdirs();
+                    try (OutputStream o = new FileOutputStream(new File(dir, name))) { o.write(data); }
+                }
+                return true;
+            } catch (Exception e) { Log.e("Maestro", "save file", e); return false; }
         }
 
         private void close() {

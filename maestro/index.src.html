@@ -60,6 +60,8 @@ select option{color:#111}
 .item .grow{flex:1;min-width:0}
 .item .grow b,.item .grow small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .item small{color:#6d6254}
+.item.wrap .grow small{white-space:normal;overflow:visible}
+.panel .chk{color:#5a4a38;font-size:14px;margin:8px 2px}
 .item[aria-current=true]{border-color:#c99a3c;box-shadow:inset 0 0 0 1px #c99a3c}
 .hud{position:absolute;top:10px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;text-shadow:0 2px 6px #000}
 .hud b{font-size:28px;font-family:"Cormorant Garamond",Georgia,serif;color:var(--gold)}
@@ -117,10 +119,13 @@ label.item{cursor:pointer}
    <span class="time" id="tDur">0:00</span>
    <label class="opt" data-for="concert study"><span class="lbl">Стиль</span><select id="style"><option value="orig">как в записи</option><option value="classic">классика</option><option value="romantic">романтика</option><option value="jazz">джаз</option><option value="lullaby">колыбельная</option></select></label>
    <label class="chk" data-for="concert study game keys" title="Строить мелодию по поющему голосу"><input type="checkbox" id="voice">по голосу</label>
-   <label class="opt" data-for="concert study"><span class="lbl">Темп</span><select id="tempo"><option value=".5">×0.5</option><option value=".75">×0.75</option><option value="1" selected>×1</option><option value="1.25">×1.25</option></select></label>
+   <label class="opt" data-for="concert study keys"><span class="lbl">Темп</span><select id="tempo"><option value=".5">×0.5</option><option value=".75">×0.75</option><option value="1" selected>×1</option><option value="1.25">×1.25</option></select></label>
    <label class="opt" id="origWrap" title="Громкость исходной записи"><span class="lbl">Оригинал</span><input type="range" id="orig" min="0" max="100" value="0" aria-label="Громкость оригинала"></label>
    <label class="opt" data-for="concert"><span class="lbl">Камера</span><select id="cam"><option value="auto">режиссёр</option><option value="wide">из зала</option><option value="mid">сцена</option><option value="hands">руки</option><option value="top">сверху</option><option value="face">лицо</option><option value="profile">профиль</option></select></label>
    <button class="btn ghost mini-btn" id="recBtn" data-for="concert">● Запись</button>
+   <button class="btn ghost mini-btn" id="midiBtn" data-for="concert study" title="Сохранить партию в MIDI">MIDI</button>
+   <label class="chk" data-for="study keys" title="Щелчок на каждую долю"><input type="checkbox" id="metro">метроном</label>
+   <label class="chk" data-for="keys" title="Песня ждёт, пока вы нажмёте нужную клавишу"><input type="checkbox" id="waitChk">ждать нажатия</label>
    <label class="opt" data-for="study"><span class="lbl">Руки</span><select id="hands"><option value="both">обе</option><option value="R">правая</option><option value="L">левая</option></select></label>
    <span data-for="study" class="opt"><button class="btn ghost mini-btn" id="loopA">A</button><button class="btn ghost mini-btn" id="loopB">B</button><button class="btn ghost mini-btn" id="loopX" aria-label="Убрать петлю">✕</button><span id="loopInfo"></span></span>
    <label class="opt" data-for="game keys"><span class="lbl">Сложность</span><select id="diff"><option value="easy">лёгкая</option><option value="normal" selected>средняя</option><option value="hard">трудная</option></select></label>
@@ -138,4 +143,5 @@ label.item{cursor:pointer}
 <script src="js/scene3d.js"></script>
 <script src="js/music.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/deep.js"></script>
 <script src="js/app.js"></script>

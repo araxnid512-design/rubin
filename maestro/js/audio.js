@@ -55,6 +55,8 @@ AU.note = (m, when, dur, vel, rel, gainK = 1) => {
   AU.voices.push({ src, g, end: off + 1.4 }); if (AU.voices.length > 160) AU.voices.splice(0, AU.voices.length - 160);
 };
 AU.hush = () => { const ctx = AU.ctx; if (!ctx) return; const t = ctx.currentTime; for (const v of AU.voices) { try { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, .04); v.src.stop(t + .3); } catch (e) {} } AU.voices.length = 0; };
+/* щелчок метронома */
+AU.click = (when, accent) => { const ctx = AU.ctx; if (!ctx) return; const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = accent ? 1760 : 1175; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(accent ? .5 : .32, when + .002); g.gain.exponentialRampToValueAtTime(.001, when + .07); o.connect(g); g.connect(comp); o.start(when); o.stop(when + .09); AU.voices.push({ src: o, g, end: when + .1 }); };
 AU.origGain = () => origGain;
 AU.recordStream = () => { const ctx = AU.ensure(); if (!AU.rec) { AU.rec = ctx.createMediaStreamDestination(); comp.connect(AU.rec); } return AU.rec.stream; };
 AU.INSTR = INSTR;
