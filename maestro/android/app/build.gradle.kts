@@ -14,7 +14,7 @@ tasks.named("preBuild") { dependsOn(copyWeb) }
 android {
     namespace = "ru.maestro.piano"
     compileSdk = 35
-    defaultConfig { applicationId = "ru.maestro.piano"; minSdk = 24; targetSdk = 35; versionCode = 5; versionName = "3.2" }
+    defaultConfig { applicationId = "ru.maestro.piano"; minSdk = 24; targetSdk = 35; versionCode = 6; versionName = "3.3" }
     signingConfigs { create("project") { storeFile = rootProject.file("keystore/maestro.jks"); storePassword = "maestro"; keyAlias = "maestro"; keyPassword = "maestro" } }
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("project") }

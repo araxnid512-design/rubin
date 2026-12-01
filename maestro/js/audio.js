@@ -27,6 +27,7 @@ AU.ensure = () => {
     master = ctx.createGain(); master.gain.value = .8;
     comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = .005; comp.release.value = .2;
     master.connect(comp); comp.connect(ctx.destination);
+    AU.analyser = ctx.createAnalyser(); AU.analyser.fftSize = 256; AU.analyser.smoothingTimeConstant = .7; comp.connect(AU.analyser); AU.spec = new Uint8Array(AU.analyser.frequencyBinCount);
     conv = ctx.createConvolver(); wet = ctx.createGain(); conv.connect(wet); wet.connect(master);
     bus = ctx.createGain(); bus.connect(master); bus.connect(conv);
     origGain = ctx.createGain(); origGain.gain.value = 0; origGain.connect(comp);
@@ -36,9 +37,10 @@ AU.ensure = () => {
   return AU.ctx;
 };
 AU.setInstrument = i => { AU.instr = clamp(i, 0, 2); if (!AU.ctx) return; const I = INSTR[AU.instr]; conv.buffer = impulse(AU.ctx, I.decay); wet.gain.value = I.wet; };
+AU.loaded = 0; AU.total = SLIST.length;
 AU.load = () => {
   if (AU.ready) return AU.ready; const ctx = AU.ensure();
-  AU.ready = Promise.all(SLIST.map(async m => { const name = SNAME[m % 12] + (Math.floor(m / 12) - 1), r = await fetch('samples/' + name + '.mp3'); if (!r.ok) throw new Error('нет файла ' + name); AU.samples[m] = await ctx.decodeAudioData(await r.arrayBuffer()); })).catch(e => { AU.ready = null; throw e; });
+  AU.ready = Promise.all(SLIST.map(async m => { const name = SNAME[m % 12] + (Math.floor(m / 12) - 1), r = await fetch('samples/' + name + '.mp3'); if (!r.ok) throw new Error('нет файла ' + name); AU.samples[m] = await ctx.decodeAudioData(await r.arrayBuffer()); AU.loaded++; })).catch(e => { AU.ready = null; throw e; });
   return AU.ready;
 };
 /* Нота: m — высота, when — время контекста, dur — длина нажатия, rel — когда отпускается (с педалью позже), vel — сила 0..1. */
@@ -64,23 +66,54 @@ const hz = m => 440 * Math.pow(2, (m - 69) / 12);
 function env(g, when, a, peak, hold, rel) { g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(peak, when + a); g.gain.setValueAtTime(peak, when + a + hold); g.gain.setTargetAtTime(0, when + a + hold, rel / 3); }
 function track(nodes, end) { for (const n of nodes) { if (n.stop) n.stop(end); } AU.voices.push({ src: nodes[0], g: nodes[nodes.length - 1], end }); if (AU.voices.length > 220) AU.voices.splice(0, AU.voices.length - 220); }
 AU.synthVol = v => { if (AU.ctx) synOut().gain.value = v; };
+/* барабаны: бочка с ударом колотушки, малый (шум + два тона), хай-хэты и тарелки из шести «металлических» генераторов, как у драм-машин */
+let shaper = null; const METAL = [205.3, 304.4, 369.6, 522.7, 540, 800];
+function metal(when, len, hp, amp, out) { const ctx = AU.ctx, g = ctx.createGain(), bp = ctx.createBiquadFilter(), h = ctx.createBiquadFilter(), oscs = []; bp.type = 'bandpass'; bp.frequency.value = 10000; bp.Q.value = .8; h.type = 'highpass'; h.frequency.value = hp;
+  for (const f of METAL) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f * 1.75; o.connect(bp); o.start(when); oscs.push(o); }
+  bp.connect(h); h.connect(g); g.connect(out); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(amp, when + .002); g.gain.exponentialRampToValueAtTime(.0008, when + len); track([...oscs, g], when + len + .05); }
 AU.drum = (kind, when, vel = .8) => {
   const ctx = AU.ctx; if (!ctx) return; const out = synOut(), v = .25 + .75 * vel;
-  if (kind === 'kick') { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(150, when); o.frequency.exponentialRampToValueAtTime(44, when + .12); env(g, when, .002, .95 * v, .02, .32); o.connect(g); g.connect(out); o.start(when);
-    const c = noise(), cf = ctx.createBiquadFilter(), cg = ctx.createGain(); cf.type = 'highpass'; cf.frequency.value = 3000; env(cg, when, .001, .25 * v, 0, .012); c.connect(cf); cf.connect(cg); cg.connect(out); c.start(when); track([o, c, g], when + .5); return; }
-  if (kind === 'snare' || kind === 'clap') { const n = noise(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.frequency.value = kind === 'clap' ? 1400 : 1900; f.Q.value = .8; n.connect(f); f.connect(g); g.connect(out);
-    if (kind === 'clap') { g.gain.setValueAtTime(0, when); for (const d of [0, .011, .022]) { g.gain.setValueAtTime(.55 * v, when + d); g.gain.setTargetAtTime(0, when + d + .002, .004); } g.gain.setValueAtTime(.45 * v, when + .033); g.gain.setTargetAtTime(0, when + .035, .05); }
-    else env(g, when, .001, .6 * v, .01, .17);
-    n.start(when); const nodes = [n, g];
-    if (kind === 'snare') { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(200, when); o.frequency.exponentialRampToValueAtTime(150, when + .08); env(og, when, .001, .45 * v, 0, .09); o.connect(og); og.connect(out); o.start(when); nodes.unshift(o); }
-    track(nodes, when + .45); return; }
-  if (kind === 'hat' || kind === 'ohat' || kind === 'crash' || kind === 'ride') { const n = noise(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'highpass'; f.frequency.value = kind === 'crash' ? 4500 : kind === 'ride' ? 6000 : 7500;
-    const len = { hat: .045, ohat: .28, crash: 1.3, ride: .5 }[kind], amp = { hat: .32, ohat: .3, crash: .38, ride: .22 }[kind]; env(g, when, .001, amp * v, 0, len); n.connect(f); f.connect(g); g.connect(out); n.start(when); track([n, g], when + len * 1.6 + .05); return; }
+  if (kind === 'kick') {
+    if (!shaper) { shaper = ctx.createWaveShaper(); const c = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; c[i] = Math.tanh(2.2 * x); } shaper.curve = c; shaper.connect(out); }
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(120, when); o.frequency.exponentialRampToValueAtTime(47, when + .09); g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(.9 * v, when + .003); g.gain.setTargetAtTime(0, when + .06, .13); o.connect(g); g.connect(shaper); o.start(when);
+    const c = noise(), cf = ctx.createBiquadFilter(), cg = ctx.createGain(); cf.type = 'bandpass'; cf.frequency.value = 4000; cf.Q.value = .9; cg.gain.setValueAtTime(.35 * v, when); cg.gain.exponentialRampToValueAtTime(.001, when + .02); c.connect(cf); cf.connect(cg); cg.connect(out); c.start(when);
+    track([o, c, g], when + .7); return; }
+  if (kind === 'snare') { const n = noise(), hp = ctx.createBiquadFilter(), bp = ctx.createBiquadFilter(), g = ctx.createGain(); hp.type = 'highpass'; hp.frequency.value = 900; bp.type = 'peaking'; bp.frequency.value = 3500; bp.gain.value = 6; n.connect(hp); hp.connect(bp); bp.connect(g); g.connect(out);
+    g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(.55 * v, when + .002); g.gain.exponentialRampToValueAtTime(.001, when + .22); n.start(when); const nodes = [n, g];
+    for (const [f, a] of [[185, .5], [330, .3]]) { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(f, when); o.frequency.exponentialRampToValueAtTime(f * .8, when + .05); og.gain.setValueAtTime(a * v, when); og.gain.exponentialRampToValueAtTime(.001, when + .11); o.connect(og); og.connect(out); o.start(when); nodes.unshift(o); }
+    track(nodes, when + .3); return; }
+  if (kind === 'clap') { const n = noise(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = .8; n.connect(f); f.connect(g); g.connect(out);
+    g.gain.setValueAtTime(0, when); for (const d of [0, .011, .022]) { g.gain.setValueAtTime(.55 * v, when + d); g.gain.setTargetAtTime(0, when + d + .002, .004); } g.gain.setValueAtTime(.45 * v, when + .033); g.gain.setTargetAtTime(0, when + .035, .05); n.start(when); track([n, g], when + .45); return; }
+  if (kind === 'hat') { metal(when, .055, 7000, .28 * v, out); return; }
+  if (kind === 'ohat') { metal(when, .3, 7000, .22 * v, out); return; }
+  if (kind === 'ride') { metal(when, .6, 5000, .14 * v, out); return; }
+  if (kind === 'crash') { metal(when, 1.6, 4000, .2 * v, out); const n = noise(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'highpass'; f.frequency.value = 5000; g.gain.setValueAtTime(.25 * v, when); g.gain.exponentialRampToValueAtTime(.001, when + 1.6); n.connect(f); f.connect(g); g.connect(out); n.start(when); track([n, g], when + 1.7); return; }
   if (kind === 'tom') { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(230, when); o.frequency.exponentialRampToValueAtTime(110, when + .2); env(g, when, .002, .7 * v, 0, .28); o.connect(g); g.connect(out); o.start(when); track([o, g], when + .5); }
 };
+/* записанные инструменты группы (FluidR3 GM, каждая третья нота): грузятся по мере надобности, пока грузятся — играет синтезатор */
+const BANDS = {}; let bandMan = null;
+const VP = { bass: { gain: .95, att: .004, rel: .12, pan: 0 }, strings: { gain: .5, att: .09, rel: .45, pan: -.35, loop: 1 }, pad: { gain: .42, att: .2, rel: .6, pan: .3, loop: 1 }, flute: { gain: .62, att: .03, rel: .15, pan: .4, loop: 1 },
+  brass: { gain: .5, att: .02, rel: .16, pan: -.3, loop: 1 }, lead: { gain: .32, att: .004, rel: .1, pan: .2, loop: 1 }, pluck: { gain: .55, att: .002, rel: .5, pan: -.45, ring: 1 } };
+AU.loadBandVoice = v => {
+  if (BANDS[v] !== undefined) return Promise.resolve(BANDS[v]); const ctx = AU.ensure();
+  BANDS[v] = null; if (!bandMan) bandMan = fetch('samples/band/manifest.json').then(r => r.json());
+  return bandMan.then(man => Promise.all((man[v] || []).map(m => fetch('samples/band/' + v + '/' + m + '.mp3').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => ctx.decodeAudioData(b)).then(buf => [m, buf]))))
+    .then(list => { BANDS[v] = list.length ? Object.fromEntries(list) : null; return BANDS[v]; }).catch(() => { BANDS[v] = null; return null; });
+};
+AU.bandsLoaded = () => Object.keys(BANDS).filter(k => BANDS[k]); /* для проверок */
+function sampled(voice, S, m, when, dur, vel) {
+  const ctx = AU.ctx, P = VP[voice], keys = Object.keys(S).map(Number), base = keys.reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a), buf = S[base];
+  const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = Math.pow(2, (m - base) / 12);
+  if (P.loop && dur > 2.1) { src.loop = true; src.loopStart = 1.1; src.loopEnd = 2.3; }
+  const g = ctx.createGain(), v = Math.pow(.15 + .85 * vel, 1.3) * P.gain, off = when + Math.max(dur, .06); let last = g;
+  g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(v, when + P.att);
+  const end = P.ring ? off + .8 : off + P.rel * 1.5; if (P.ring) g.gain.setTargetAtTime(0, off + .3, .15); else g.gain.setTargetAtTime(0, off, P.rel / 3);
+  if (ctx.createStereoPanner && P.pan) { const pn = ctx.createStereoPanner(); pn.pan.value = P.pan; g.connect(pn); last = pn; }
+  src.connect(g); last.connect(synOut()); src.start(when); src.stop(end + .05); track([src, g], end + .05);
+}
 /* мелодические голоса: m — высота, dur — длина, vel — сила 0..1 */
 AU.syn = (voice, m, when, dur, vel = .7) => {
-  const ctx = AU.ctx; if (!ctx) return; const out = synOut(), f0 = hz(m), v = (.2 + .8 * vel), end = when + dur;
+  const ctx = AU.ctx; if (!ctx) return; const S = BANDS[voice]; if (S) { sampled(voice, S, m, when, dur, vel); return; } if (S === undefined && VP[voice]) AU.loadBandVoice(voice); const out = synOut(), f0 = hz(m), v = (.2 + .8 * vel), end = when + dur;
   const g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.connect(g); g.connect(out); const oscs = [];
   const osc = (type, freq, det = 0, gain = 1) => { const o = ctx.createOscillator(), og = ctx.createGain(); o.type = type; o.frequency.value = freq; o.detune.value = det; og.gain.value = gain; o.connect(og); og.connect(f); o.start(when); oscs.push(o); return o; };
   let rel = .1;

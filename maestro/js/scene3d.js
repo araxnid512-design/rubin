@@ -4,6 +4,7 @@
 const T3 = window.THREE, V3 = T3.Vector3, clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k;
 const ease = k => k * k * (3 - 2 * k);
 const S = { ready: false };
+let composer = null, bloom = null;
 let renderer, scene, camera, overlayGlow, keys = [], keyMat = [], pianist, piano, venue, aud, rims = [], key, beam, dust, parts, curtain = null, flowers = [], quality = 'high';
 const BLK = [1, 3, 6, 8, 10], isBlack = m => BLK.includes(m % 12), WW = .0235;
 const KX = {}; { let wi = 0; for (let m = 21; m <= 108; m++) { if (isBlack(m)) KX[m] = (wi - 26) * WW; else { KX[m] = (wi - 26) * WW + WW / 2; wi++; } } }
@@ -251,6 +252,11 @@ function musician(look, sit) {
   mesh(new T3.CylinderGeometry(.045, .05, .1, 10), skin, F.body, [0, 1.55, 0]);
   F.head = new T3.Group(); F.head.position.set(0, 1.68, 0); F.body.add(F.head);
   mesh(new T3.SphereGeometry(.115, 20, 16), skin, F.head); const hc = mesh(new T3.SphereGeometry(.123, 20, 12, 0, 6.29, 0, 1.75), hairM, F.head, [0, .02, .015]); hc.rotation.x = -.3;
+  /* лицо: глаза, брови, нос, улыбка */
+  const eyeM = std(0x1a120e, { roughness: .3 }), browM = std(look.hair, { roughness: .8 }), lipM = std(0x8a3a3a, { roughness: .6 });
+  for (const x of [-.04, .04]) { mesh(new T3.SphereGeometry(.014, 10, 8), eyeM, F.head, [x, .02, -.106], false); const br = mesh(new T3.BoxGeometry(.034, .008, .01), browM, F.head, [x, .052, -.104], false); br.rotation.z = x > 0 ? -.12 : .12; }
+  mesh(new T3.SphereGeometry(.016, 10, 8), skin, F.head, [0, -.006, -.118], false);
+  const mouth = mesh(new T3.TorusGeometry(.024, .0055, 6, 14, Math.PI), lipM, F.head, [0, -.042, -.104], false); mouth.rotation.z = Math.PI;
   F.arm = {}; for (const sd of ['L', 'R']) F.arm[sd] = { up: limb(.045, .22, cloth, F.body), lo: limb(.04, .2, skin, F.body), hand: mesh(new T3.SphereGeometry(.046, 10, 8), skin, F.body) };
   F.leg = {}; for (const sd of ['L', 'R']) F.leg[sd] = { up: limb(.065, .32, pants, F.body), lo: limb(.055, .32, pants, F.body), foot: mesh(new T3.BoxGeometry(.1, .07, .22), shoe, F.body) };
   return F;
@@ -301,6 +307,55 @@ function buildBand() {
   const light = new T3.SpotLight(0xffd8b0, 0, 18, .78, .6, 1); light.position.set(3.2, 6.5, 0); light.target.position.set(-.4, .9, 0); g.add(light, light.target);
   const fill = new T3.PointLight(0x9fb4ff, 0, 7, 1.4); fill.position.set(.4, 2.6, 0); g.add(fill);
   g.visible = false; return { g, M, light, fill, hits: { drumsL: 0, drumsR: 0 } };
+}
+/* ---------- Светодиодный экран и лучи (только на больших сценах) ---------- */
+let led = null, beams = null;
+function buildLED() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 192; const t = new T3.CanvasTexture(c); t.colorSpace = T3.SRGBColorSpace;
+  const m = new T3.Mesh(new T3.PlaneGeometry(6.6, 2.5), new T3.MeshBasicMaterial({ map: t, toneMapped: false })); m.position.set(-1.96, 3.05, 0); m.rotation.y = Math.PI / 2;
+  const frame = mesh(new T3.BoxGeometry(.06, 2.64, 6.74), std(0x0c0c10, { roughness: .4, metalness: .5 }), null, [-1.99, 3.05, 0], false);
+  const g = new T3.Group(); g.add(m, frame); return { g, c, x: c.getContext('2d'), t, peaks: new Float32Array(32), n: 0 };
+}
+function drawLED(ctl) {
+  const L = led, x = L.x, W = L.c.width, H = L.c.height, warm = ctl.mood !== 'minor', sp = ctl.spectrum; L.n++;
+  x.fillStyle = '#05040a'; x.fillRect(0, 0, W, H);
+  const hue0 = warm ? 18 : 230, hue1 = warm ? 330 : 290;
+  if (sp && ctl.phase === 'play') {
+    const N = 32, bw = W / N;
+    for (let i = 0; i < N; i++) { const k = Math.floor(Math.pow(i / N, 1.6) * (sp.length * .7)) + 1, v = sp[k] / 255, h = v * (H - 18); L.peaks[i] = Math.max(L.peaks[i] - 1.6, h);
+      const hue = hue0 + (hue1 - hue0 + (hue1 < hue0 ? 360 : 0)) * i / N, gr = x.createLinearGradient(0, H, 0, H - h); gr.addColorStop(0, `hsl(${hue},90%,45%)`); gr.addColorStop(1, `hsl(${hue + 20},100%,70%)`);
+      x.fillStyle = gr; for (let y = H - 6; y > H - 6 - h; y -= 7) x.fillRect(i * bw + 2, y - 5, bw - 4, 5);
+      x.fillStyle = `hsl(${hue},100%,85%)`; x.fillRect(i * bw + 2, H - 8 - L.peaks[i], bw - 4, 3); }
+  } else {
+    const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, `hsl(${hue0},80%,40%)`); g.addColorStop(1, `hsl(${hue1},80%,45%)`); x.fillStyle = g; x.globalAlpha = .25 + .1 * Math.sin(L.n * .03); x.fillRect(0, 0, W, H); x.globalAlpha = 1;
+    x.fillStyle = '#ffe7a8'; x.font = '600 56px "Cormorant Garamond", Georgia, serif'; x.textAlign = 'center'; x.fillText('Маэстро', W / 2, H / 2 - 4);
+    x.fillStyle = '#ffffff'; x.font = '22px "Alegreya Sans", sans-serif'; x.fillText((ctl.title || '').slice(0, 44), W / 2, H / 2 + 38);
+  }
+  /* «пиксели» экрана */
+  x.fillStyle = 'rgba(0,0,0,.35)'; for (let y = 0; y < H; y += 4) x.fillRect(0, y, W, 1);
+  L.t.needsUpdate = true;
+}
+function buildBeams() {
+  const g = new T3.Group(), list = [], cone = new T3.ConeGeometry(.5, 6, 24, 1, true); cone.translate(0, -3, 0);
+  for (const z of [-3.2, -1.1, 1.1, 3.2]) {
+    const pivot = new T3.Group(); pivot.position.set(1.2, 5.9, z); g.add(pivot);
+    const mat = new T3.MeshBasicMaterial({ color: 0xff8040, transparent: true, opacity: .0, blending: T3.AdditiveBlending, depthWrite: false, side: T3.DoubleSide, toneMapped: false });
+    const c = new T3.Mesh(cone, mat); pivot.add(c);
+    mesh(new T3.CylinderGeometry(.14, .18, .3, 14), std(0x111114, { metalness: .6, roughness: .4 }), pivot, [0, .05, 0], false);
+    const spot = new T3.Mesh(new T3.CircleGeometry(.55, 28), new T3.MeshBasicMaterial({ color: 0xff8040, transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false, toneMapped: false })); spot.rotation.x = -Math.PI / 2; g.add(spot);
+    list.push({ pivot, mat, spot, z, ph: list.length * 1.7 });
+  }
+  return { g, list };
+}
+function updateStageFX(t, dt, ctl) {
+  if (led) { if (led.n % 2 === 0 || ctl.phase === 'play') drawLED(ctl); else led.n++; }
+  if (!beams) return; const on = ctl.phase === 'play', e = on ? clamp(.25 + ctl.int * .6 + (ctl.climax ? .3 : 0), 0, 1) * (ctl.band ? 1 : .6) : 0, warm = ctl.mood !== 'minor';
+  beams.list.forEach((b, i) => {
+    const sw = Math.sin(t * .7 + b.ph) * .45 * e + (ctl.beat || 0) * .08 * Math.sin(i * 2.1), tilt = .35 + .15 * Math.sin(t * .5 + b.ph * 1.3);
+    b.pivot.rotation.set(sw, 0, tilt); const hue = ((warm ? .05 : .66) + i * .07 + t * .01) % 1; b.mat.color.setHSL(hue, 1, .55); b.spot.material.color.copy(b.mat.color);
+    const target = (.018 + .04 * e + .03 * (ctl.beat || 0)) * (on ? 1 : .3); b.mat.opacity = lerp(b.mat.opacity, target, 1 - Math.exp(-dt * 8)); b.spot.material.opacity = b.mat.opacity * 3;
+    const dir = new V3(0, -1, 0).applyEuler(b.pivot.rotation), k = -b.pivot.position.y / dir.y; b.spot.position.set(b.pivot.position.x + dir.x * k, .012, b.pivot.position.z + dir.z * k);
+  });
 }
 S.setBand = has => { if (!band) { band = buildBand(); scene.add(band.g); } band.has = has || null; for (const k in band.M) band.M[k].root.visible = !!(has && has[k]); };
 const hitLift = (t, prev, next, up = .15) => up * Math.min(clamp((t - prev) / .16, 0, 1), clamp((next - t) / .09, 0, 1));
@@ -398,12 +453,16 @@ S.init = (canvas, opts = {}) => {
   parts = particles(500, .05); scene.add(parts);
   S.setVenue(opts.venue || 0); S.setInstrument(opts.instrument !== undefined ? opts.instrument : 2); S.setCharacter(opts.character || 'maestro');
   scene.add(buildBench());
+  /* свечение ярких мест (прожекторы, экран, искры) — только на высоком качестве */
+  try { composer = new T3.EffectComposer(renderer); composer.addPass(new T3.RenderPass(scene, camera)); bloom = new T3.UnrealBloomPass(new T3.Vector2(256, 256), +(globalThis.__BS ?? .22), .3, +(globalThis.__BT ?? .95)); composer.addPass(bloom); composer.addPass(new T3.OutputPass()); } catch (e) { composer = null; }
   S.ready = true; S.resize();
 };
-S.setVenue = i => { if (venue) { scene.remove(venue.g); venue.g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } curtain = null; aud = null; venue = buildVenue(i); scene.add(venue.g); S.venue = i; };
+S.setVenue = i => { if (venue) { scene.remove(venue.g); venue.g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); } curtain = null; aud = null; venue = buildVenue(i); scene.add(venue.g); S.venue = i;
+  if (led) { scene.remove(led.g); led = null; } if (beams) { scene.remove(beams.g); beams = null; }
+  if (VENUES[i].stage) { led = buildLED(); scene.add(led.g); beams = buildBeams(); scene.add(beams.g); } };
 S.setInstrument = tier => { if (piano) scene.remove(piano); piano = buildPiano(tier); scene.add(piano); S.instrument = tier; };
 S.setCharacter = id => { if (pianist) scene.remove(pianist.root); pianist = buildPianist(id); scene.add(pianist.root); S.character = id; };
-S.resize = () => { if (!renderer) return; const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+S.resize = () => { if (!renderer) return; const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (composer) { composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); composer.setSize(w, h); } };
 S.setQuality = q => { quality = q; renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : 1.1)); renderer.shadowMap.enabled = q === 'high'; S.resize(); };
 S.pressKeys = lit => { for (let m = 21; m <= 108; m++) { const L = lit.get(m), pv = keys[m]; const target = L ? .065 : 0; pv.rotation.x = lerp(pv.rotation.x, target, .5); const mat = keyMat[m]; if (L) { mat.emissive.setHex(L.h ? 0xff9a20 : 0x3a6aff); mat.emissiveIntensity = .55 + L.v * .6; } else mat.emissiveIntensity = Math.max(0, mat.emissiveIntensity - .12); } };
 S.throwFlowers = n => { for (let i = 0; i < n; i++) { const f = new T3.Group(); const cols = [0xe0486a, 0xf0b33a, 0xffffff, 0xc8283a]; for (let k = 0; k < 5; k++) { const pt = mesh(new T3.SphereGeometry(.03, 6, 5), std(cols[i % 4]), f, [Math.cos(k * 1.26) * .03, 0, Math.sin(k * 1.26) * .03], false); pt.scale.set(1, .5, 1); } mesh(new T3.CylinderGeometry(.005, .005, .25, 4), std(0x3a7a2a), f, [0, -.13, 0], false); f.position.set(4 + Math.random() * 2, 1.6, (Math.random() - .5) * 4); f.userData = { v: new V3(-2.2 - Math.random() * 1.5, 2.5 + Math.random(), (Math.random() - .5) * 1.2), r: new V3(Math.random() * 6, Math.random() * 6, 0), land: VENUES[S.venue].stage ? .03 : .03 }; scene.add(f); flowers.push(f); } };
@@ -416,6 +475,7 @@ S.frame = ctl => {
   pianist.root.position.set(ctl.pos ? ctl.pos[0] : 0, 0, ctl.pos ? ctl.pos[2] : 0); pianist.root.rotation.y = ctl.face || 0;
   posePianist(pianist, t, dt, ctl);
   if (band) updateBand(t, dt, ctl.band);
+  updateStageFX(t, dt, ctl);
   if (piano.userData.pedal) piano.userData.pedal.rotation.x = ctl.pedal ? .12 : 0;
   updateAudience(t, dt, ctl);
   updateParticles(parts, dt, 1.2); updateParticles(dust, dt * .3, 1);
@@ -427,7 +487,7 @@ S.frame = ctl => {
   if (curtain) { curtain.open = lerp(curtain.open, ctl.curtain, 1 - Math.exp(-dt * 1.6)); const w = 4.6 * curtain.open; curtain.L.position.z = -2.5 - w; curtain.R.position.z = 2.5 + w; }
   for (let i = flowers.length - 1; i >= 0; i--) { const f = flowers[i], U = f.userData; if (f.position.y > U.land) { U.v.y -= 9.8 * dt; f.position.addScaledVector(U.v, dt); f.rotation.x += U.r.x * dt; f.rotation.z += U.r.y * dt; } else { f.position.y = U.land; } if (flowers.length > 40) { scene.remove(flowers[0]); flowers.shift(); } }
   directCamera(dt, ctl);
-  renderer.render(scene, camera);
+  if (composer && quality === 'high') composer.render(); else renderer.render(scene, camera);
 };
 S.clearFlowers = () => { for (const f of flowers) scene.remove(f); flowers.length = 0; };
 S.shotName = () => dir.shot;

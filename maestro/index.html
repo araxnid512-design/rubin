@@ -22,6 +22,24 @@
 :root{color-scheme:dark;--bg:#0f1220;--bar:#171a2c;--ink:#f6f0e2;--muted:#b9b1a0;--gold:#e8c26a;--gold2:#b88a2e;--red:#8e2230;--card:#fbf6ec;--cardink:#22191a;--line:rgba(255,255,255,.14);--ok:#7bd88f;--bad:#ff8a7a}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+#splash{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:radial-gradient(120% 90% at 50% 10%,#4a1220 0%,#2a0b13 55%,#0c0608 100%);transition:opacity .6s}
+#splash.out{opacity:0;pointer-events:none}
+.sp-in{text-align:center;color:#f6efe0;width:min(420px,80vw)}
+.sp-piano{width:min(220px,40vw);height:auto;filter:drop-shadow(0 6px 24px rgba(232,194,106,.25));animation:spf 2.4s ease-in-out infinite}
+@keyframes spf{50%{transform:translateY(-6px)}}
+#splash h1{font-family:"Cormorant Garamond",Georgia,serif;font-size:clamp(40px,8vw,64px);color:#e8c26a;margin:6px 0 14px;font-weight:700}
+.sp-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+.sp-bar i{display:block;height:100%;width:3%;background:linear-gradient(90deg,#b8893a,#f3d58c);transition:width .25s}
+#spText{font-size:14px;color:#d9c3a0;margin-top:10px}
+#procSteps{list-style:none;margin:10px 0 4px;padding:0;font-size:14px}
+#procSteps li{padding:3px 0;color:#8a7a66}
+#procSteps li.done{color:#3a6a3a}
+#procSteps li.cur{color:#3a2410;font-weight:700}
+#procSteps li::before{content:'○ ';}
+#procSteps li.done::before{content:'✓ ';}
+#procSteps li.cur::before{content:'● ';}
+@media (prefers-reduced-motion:reduce){.sp-piano{animation:none}}
+@media (max-height:500px){#procSteps{columns:2;column-gap:18px;font-size:13px;margin:6px 0 2px}#procSteps li{padding:1px 0;break-inside:avoid}#proc h2{font-size:24px}#proc{padding:12px 16px}#proc .muted{margin:4px 0;font-size:13px}}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg)}
 body{color:var(--ink);font:15px/1.4 "Alegreya Sans",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
 button,select,input{font:inherit;color:inherit}
@@ -143,12 +161,13 @@ label.item{cursor:pointer}
    <label class="opt" data-for="game keys"><span class="lbl">Сложность</span><select id="diff"><option value="easy">лёгкая</option><option value="normal" selected>средняя</option><option value="hard">трудная</option></select></label>
    <span class="chip" data-for="keys" id="midiChip">MIDI</span>
   </div>
-  <div class="panel" id="proc" hidden><h2>Разбираю музыку на ноты</h2><p class="muted" id="procText">Читаю файл…</p><div class="bigbar"><i id="procBar"></i></div><p class="muted">Нейросеть слушает запись прямо на устройстве, в интернет ничего не уходит. Минута музыки обычно занимает 10–40 секунд.</p><div class="row"><button class="btn ghost" id="procCancel">Отменить</button></div></div>
+  <div class="panel" id="proc" hidden><h2>Разбираю музыку на ноты</h2><p class="muted" id="procText">Читаю файл…</p><div class="bigbar"><i id="procBar"></i></div><ol id="procSteps" hidden></ol><p class="muted" id="procNote">Нейросеть слушает запись прямо на устройстве, в интернет ничего не уходит.</p><div class="row"><button class="btn ghost" id="procCancel">Отменить</button></div></div>
   <div class="panel" id="modal" hidden></div>
   <div id="drop" hidden>Отпустите файл — сыграю его на рояле</div>
  </main>
 </div>
 <input type="file" id="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.mid,.midi,audio/midi,audio/x-midi" hidden>
+<div id="splash"><div class="sp-in"><svg class="sp-piano" viewBox="0 0 200 120" aria-hidden="true"><path d="M20 78 L20 58 C20 52 24 49 30 49 L120 49 C135 49 142 40 150 31 C158 22 168 18 178 21 C189 24 193 35 189 46 C185 58 174 64 171 78 Z" fill="#0b0608" stroke="#e8c26a" stroke-width="3.5" stroke-linejoin="round"/><path d="M30 47 L150 4 L156 10 L48 49 Z" fill="#0b0608" stroke="#e8c26a" stroke-width="3" stroke-linejoin="round"/><rect x="16" y="78" width="160" height="12" rx="3" fill="#e8c26a"/><g fill="#fffaf0"><rect x="21" y="80" width="8" height="8"/><rect x="31" y="80" width="8" height="8"/><rect x="41" y="80" width="8" height="8"/><rect x="51" y="80" width="8" height="8"/></g><rect x="30" y="90" width="7" height="28" rx="2" fill="#e8c26a"/><rect x="152" y="90" width="7" height="28" rx="2" fill="#e8c26a"/></svg><h1>Маэстро</h1><div class="sp-bar"><i id="spBar"></i></div><p id="spText">Готовлю сцену…</p></div></div>
 <div id="rotate"><div class="ph1"></div><h2>Поверните телефон</h2><p>Сцена рассчитана на горизонтальный экран.</p><button class="btn" id="anyori">Играть так</button></div>
 <div id="toast" hidden></div>
 <script src="lib/three.js"></script>

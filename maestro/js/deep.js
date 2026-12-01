@@ -276,6 +276,33 @@ function arrange(an) {
   return notes;
 }
 
+/* ---------- Голосование по повторам ----------
+   Песня режется на фразы по 4 такта. Фразы с теми же аккордами и похожей мелодией — повторы (куплеты, припевы).
+   В каждой шестнадцатой берём ноту большинства повторов: ошибки одного исправляются другими, пропуски заполняются. */
+function voteRepeats(mel, chords, ph, nb, dbg) {
+  const L = 64, nSteps = nb * 4, st = new Array(nSteps).fill(null), on = new Uint8Array(nSteps);
+  for (const m of mel) for (let k = 0; k < m.len && m.step + k < nSteps; k++) { st[m.step + k] = m.p; if (!k) on[m.step] = 1; }
+  const chordAt = beat => { let c = chords[0]; for (const x of chords) { if (x.beat <= beat) c = x; else break; } return c.root * 2 + (c.q === 'm' ? 1 : 0); };
+  const phrases = []; for (let s0 = ph * 4; s0 + L <= nSteps; s0 += L) phrases.push(s0);
+  const chSeq = phrases.map(s0 => Array.from({ length: 8 }, (_, h) => chordAt(s0 / 4 + h * 2)));
+  const sim = (a, b) => { let c = 0; for (let h = 0; h < 8; h++) c += chSeq[a][h] === chSeq[b][h]; const chm = c / 8; let both = 0, eq = 0, any = 0;
+    for (let j = 0; j < L; j++) { const x = st[phrases[a] + j], y = st[phrases[b] + j]; if (x !== null || y !== null) any++; if (x !== null && y !== null) { both++; if ((x - y) % 12 === 0) eq++; } }
+    return { chm, mm: any ? eq / any : 0, both }; };
+  const par = phrases.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
+  for (let a = 0; a < phrases.length; a++) for (let b = a + 1; b < phrases.length; b++) { const r = sim(a, b); if (r.chm >= +(globalThis.__VCH ?? .85) && r.mm >= +(globalThis.__VMM ?? .55) && r.both >= 12) par[find(b)] = find(a); }
+  const groups = {}; phrases.forEach((_, i) => (groups[find(i)] = groups[find(i)] || []).push(i));
+  const out = st.slice(), outOn = on.slice(); let changed = 0, filled = 0;
+  for (const g of Object.values(groups)) { if (g.length < 2) continue;
+    for (let j = 0; j < L; j++) { const votes = {}; let n = 0, onsets = 0; for (const i of g) { const x = st[phrases[i] + j]; if (x !== null) { votes[x] = (votes[x] || 0) + 1; n++; } onsets += on[phrases[i] + j]; }
+      if (n < 1) continue; const fillOnly = n < Math.max(2, Math.ceil(g.length / 2)); /* мало голосов — только заполняем дыры */ let best = null, bv = 0; for (const k in votes) if (votes[k] > bv) { bv = votes[k]; best = +k; } if (bv < n / 2) continue;
+      const strong = !fillOnly && bv >= 3 && bv * 3 >= n * 2, fixAll = !fillOnly && +(globalThis.__VFIX ?? 0);
+      for (const i of g) { const q = phrases[i] + j; if (out[q] === null) { filled++; out[q] = best; outOn[q] = onsets * 2 >= g.length ? 1 : 0; } else if (out[q] !== best && (fixAll || strong)) { changed++; out[q] = best; } } } }
+  if (dbg) console.log('vote: groups', Object.values(groups).filter(g => g.length > 1).map(g => g.length).join(','), 'filled', filled, 'changed', changed);
+  const res = []; let cur = null;
+  for (let i = 0; i < nSteps; i++) { const x = out[i]; if (x === null) { if (cur) { res.push(cur); cur = null; } continue; } if (cur && x === cur.p && !outOn[i]) cur.len++; else { if (cur) res.push(cur); cur = { step: i, len: 1, p: x }; } }
+  if (cur) res.push(cur); return res;
+}
+
 /* ---------- Басовая линия: низ музыки (фильтр до 250 Гц, 5,5 кГц) → YIN → ноты по восьмым ---------- */
 function lowpass(x, sr, fc) { const w = 2 * Math.PI * fc / sr, c = Math.cos(w), al = Math.sin(w) / (2 * .7071), b0 = (1 - c) / 2 / (1 + al), b1 = (1 - c) / (1 + al), a1 = -2 * c / (1 + al), a2 = (1 - al) / (1 + al), y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; } return y; }
 function bassLine(mus, sr, grid, key) {
@@ -323,16 +350,16 @@ function bandOf(x, sr, grid, reg) {
 
 /* ---------- Весь разбор ---------- */
 async function run(dec, ui) {
-  const { status, progress, cancelled } = ui, dur = dec.duration;
-  status('Готовлю звук…');
+  const { status, progress, cancelled } = ui, dur = dec.duration, step = ui.step || (() => {});
+  step(0); status('Готовлю звук…');
   const off = new OfflineAudioContext(2, Math.ceil(dur * 44100), 44100), src = off.createBufferSource(); src.buffer = dec; src.connect(off.destination); src.start();
   const st = await off.startRendering(), L = st.getChannelData(0), R = st.numberOfChannels > 1 ? st.getChannelData(1) : L;
-  await loadSeparator(status);
-  status('Отделяю голос от музыки…');
+  step(1); await loadSeparator(status);
+  step(2); status('Отделяю голос от музыки…');
   const { voc: voc44, musL, musR } = await separate(L, R, (p, left) => progress(.05 + p * .8, 'Отделяю голос от музыки: ' + Math.round(p * 100) + '%' + (left > 3 ? ' · осталось около ' + Math.round(left) + ' с' : '')), cancelled);
-  status('Слушаю мелодию, доли и аккорды…'); progress(.87); await sleep();
+  step(3); status('Слушаю мелодию, доли и аккорды…'); progress(.87); await sleep();
   const mix44 = new Float32Array(L.length); for (let i = 0; i < mix44.length; i++) mix44[i] = (L[i] + R[i]) / 2;
-  const res = await analyzeStems(mix44, voc44, dur, progress, { transcribe: ui.transcribe });
+  const res = await analyzeStems(mix44, voc44, dur, progress, { transcribe: ui.transcribe, step });
   res.backing = { L: musL, R: musR, sr: 44100 };
   return res;
 }
@@ -380,6 +407,7 @@ async function analyzeStems(mix44, voc44, dur, progress = () => {}, opts = {}) {
   /* короткие (в 1/16) оставляем, если это слог (начало звука) или проходящая нота рядом с соседними, не дальше терции */
   mel = mel.filter((m, i) => { if (m.len >= +(globalThis.__MINLEN ?? 2) || ons.has(m.step)) return true; if (!+(globalThis.__PASS ?? 1)) return false; const a = mel[i - 1], b = mel[i + 1];
     return !!((a && a.step + a.len === m.step && Math.abs(a.p - m.p) <= 3) && (b && b.step === m.step + 1 && Math.abs(b.p - m.p) <= 3)); });
+  if (+(globalThis.__VOTE ?? 1)) mel = voteRepeats(mel, chords, ph, nb, globalThis.__VOTEDBG);
   const melody = []; for (const m of mel) { const l = melody[melody.length - 1]; if (l && m.len === 1 && l.step + l.len === m.step && Math.abs(m.p - l.p) <= 2) { l.len++; continue; } melody.push(m); }
   progress(.97); await sleep();
   /* такты без голоса (не меньше двух подряд) — там слушаем музыку нейросетью нот и берём верхнюю партию */
@@ -387,7 +415,7 @@ async function analyzeStems(mix44, voc44, dur, progress = () => {}, opts = {}) {
   if (opts.transcribe) {
     const vb = new Set(melody.map(m => Math.floor((m.step / 4 - ph) / 4))), regions = []; let a = null;
     for (let bar = 0; bar <= nbars; bar++) { const free = bar < nbars && !vb.has(bar) && (energyBar[bar] || 0) > .08; if (free && a === null) a = bar; if (!free && a !== null) { if (bar - a >= 2) regions.push([a, bar]); a = null; } }
-    const tot = regions.reduce((s, [x, y]) => s + y - x, 0); let done = 0;
+    const tot = regions.reduce((s, [x, y]) => s + y - x, 0); let done = 0; if (regions.length && opts.step) opts.step(4);
     for (const [b0, b1] of regions) {
       const s0 = Math.max(0, ph + 4 * b0), s1 = Math.min(grid.length - 1, ph + 4 * b1), t0 = Math.max(0, grid[s0] - .3), t1 = Math.min(dur, grid[s1] + .3);
       let ns = []; try { ns = await opts.transcribe(mus.subarray(Math.floor(t0 * sr), Math.floor(t1 * sr)), sr, t0, p => progress(.9 + .06 * (done + p * (b1 - b0)) / tot, 'Слушаю мелодию инструментов без голоса: ' + Math.round(100 * (done + p * (b1 - b0)) / tot) + '%')); }
