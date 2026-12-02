@@ -289,7 +289,8 @@ static func rig_setup(r: BCCharacter, d: Dictionary) -> bool:
 
 
 ## Подсветка контура: края фигуры чуть светлее (со стороны камеры сверху враг отделяется от земли и пола).
-## Материал модели общий у всех врагов этого вида — меняется один раз; на «Низкой» графике — без подсветки.
+## Материал модели общий у всех врагов этого вида — меняется один раз; на любой графике (несколько действий в
+## шейдере, без лишних вызовов отрисовки).
 static var rim_k := 0.35
 
 
@@ -300,20 +301,39 @@ static var outline_w := 0.0045           ## толщина в единицах �
 static var _outline_mat: ShaderMaterial
 
 
+## Толщина — в точках экрана (outline_px при высоте кадра 720, на большем экране — пропорционально): с игровой камеры
+## (12–15 м) прежний контур в 8 мм модели был тоньше точки. Сетка раздувается в пространстве кадра вдоль
+## проекции нормали. На любой графике (второй вызов — только у тех, кто рядом и движется, set_active).
+static var outline_px := 1.6
+
+
 static func outline(model: Node) -> void:
-	if outline_w <= 0.0 or ULSettings.gfx < 1:
+	if outline_w <= 0.0:
 		return
 	if _outline_mat == null:
 		var sh := Shader.new()
 		sh.code = """shader_type spatial;
 render_mode unshaded, cull_front, shadows_disabled, fog_disabled;
 uniform float w = 0.0045;
-void vertex() { VERTEX += NORMAL * w; }
-void fragment() { ALBEDO = vec3(0.035, 0.03, 0.028); }
+uniform float px = 1.6;
+uniform vec3 col = vec3(0.035, 0.03, 0.028);
+void vertex() {
+	vec4 clip = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX + NORMAL * w * 0.4, 1.0));
+	vec3 nv = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec2 nd = (PROJECTION_MATRIX * vec4(nv, 0.0)).xy;
+	float l = length(nd);
+	if (l > 1e-5) {
+		vec2 off = nd / l * px * (VIEWPORT_SIZE.y / 720.0) * 2.0 / VIEWPORT_SIZE;
+		clip.xy += off * clip.w;
+	}
+	POSITION = clip;
+}
+void fragment() { ALBEDO = col; }
 """
 		_outline_mat = ShaderMaterial.new()
 		_outline_mat.shader = sh
 		_outline_mat.set_shader_parameter("w", outline_w)
+		_outline_mat.set_shader_parameter("px", outline_px)
 	if model == null:
 		return                                 # только завести общий материал контура
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
@@ -333,7 +353,7 @@ var _ol_on := false
 
 
 func _outline_init() -> void:
-	if outline_w <= 0.0 or ULSettings.gfx < 1 or rig == null or rig.model == null:
+	if outline_w <= 0.0 or rig == null or rig.model == null:
 		return
 	if _outline_mat == null:
 		outline(null)
@@ -356,7 +376,7 @@ func _outline_set(on: bool) -> void:
 
 
 static func _rim(model: Node) -> void:
-	if model == null or rim_k <= 0.0 or ULSettings.gfx < 1:
+	if model == null or rim_k <= 0.0:
 		return
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D

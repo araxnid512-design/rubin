@@ -63,6 +63,7 @@ static func setup_rig(rig: BCCharacter, id := "") -> void:
 	rig.height = height(id)
 	rig.setup(model(id), ANIM)
 	ULEnemy.outline(rig.model)             # тёмный контур: герой читается сверху на любой земле
+	ULEnemy._rim(rig.model)                # и подсветка краёв
 
 
 static func _cfg() -> Dictionary:

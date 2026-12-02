@@ -12167,6 +12167,20 @@ func _look_test() -> void:
 		print("[look] свет этажей у корпуса: %d" % bb.light_floors)
 	player.global_position = at
 	_cam_ready = false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-mob="):
+			# живые враги рядом с героем (снимки контура и подсветки): стоят, не видят и не слышат
+			var k := 0
+			for kind in a.substr(9).split(","):
+				var m := spawn_enemy(String(kind), at + [Vector3(-2.2, 0, 0.8), Vector3(1.6, 0, 1.9), Vector3(-1.2, 0, -2.2)][k % 3])
+				m.def = m.def.duplicate()
+				m.def.see = 0.0
+				m.def.hear = 0.0
+				m.def.hear_run = 0.0
+				m.def.hear_walk = 0.0
+				m.def.walk = 0.0
+				m.rotation.y = 0.6 + k
+				k += 1
 	var e := spawn_enemy("infected", at + Vector3(2.5, 0, -1.5))
 	await get_tree().create_timer(0.5).timeout
 	e.damage(9999.0)
