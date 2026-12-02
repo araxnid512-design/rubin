@@ -119,6 +119,10 @@ func _ready() -> void:
 		if a == "--as-noao":
 			ULSunShadow.ao_k = 0.0                                                      # сравнение: без тёмных углов на земле
 			ULBlock.room_ao = false                                                     # и в комнатах
+		if a == "--as-noclutter":
+			ULClutter.on = false                                                        # сравнение: без мусора у стен
+		if a == "--as-nodecals":
+			ULDecals.on = false                                                         # сравнение: без наклеек
 		if a.begins_with("--as-cam="):
 			ULSettings.load_cfg()
 			ULSettings.cam = clampi(int(a.substr(9)), 0, ULSettings.CAMS.size() - 1)   # угол камеры для снимков
@@ -698,6 +702,11 @@ func _cowshed_enter() -> void:
 		_car_spawn()
 	if not vst.is_empty():
 		_cs_restore(vst)
+	ULClutter.populate(self)                     # мусор у стен построек (одна сетка на постройку)
+	ULDecals.populate(self, place, ground_size)  # пятна, грязь, гарь, трещины на земле, подтёки на стенах
+	if test == "aobake" or test == "shbake":
+		for cm in ULClutter.made:
+			_static_geo[(cm as Node).get_instance_id()] = true     # стоит всегда — тень и тёмные углы от него запекаются
 	cs_ready = true
 	sn_ready_ms = Time.get_ticks_msec()
 	_blobs_build()
@@ -6716,8 +6725,8 @@ func _height_image(px: int) -> Image:
 			mat = (gi as MeshInstance3D).mesh.surface_get_material(0)
 		var is_ground: bool = mat is ShaderMaterial and (mat as ShaderMaterial).shader != null and (mat as ShaderMaterial).shader.code.contains("sun_shade(")
 		var small := gi.get_aabb().size.length() < 0.25
-		if is_ground or gi is GPUParticles3D or gi is CPUParticles3D or gi is Label3D or gi is Sprite3D or small:
-			gi.visible = false                           # земля, трава, частицы, надписи и мелочь — не затеняют
+		if is_ground or gi is GPUParticles3D or gi is CPUParticles3D or gi is Label3D or gi is Sprite3D or gi is MultiMeshInstance3D or small:
+			gi.visible = false                           # земля, трава и растения пачками, частицы, надписи и мелочь — не затеняют
 			n_off += 1
 		elif not _static_geo.is_empty() and not _static_geo.has(gi.get_instance_id()):
 			gi.visible = false                           # расставлено случайно в это посещение
