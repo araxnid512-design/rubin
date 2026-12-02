@@ -58,7 +58,7 @@ static func lerp_look(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
 		var x: Array = a.get(k, d0)
 		var y: Array = b.get(k, d0)
 		o[k] = [lerpf(float(x[0]), float(y[0]), t), lerpf(float(x[1]), float(y[1]), t), lerpf(float(x[2]), float(y[2]), t)]
-	for k in ["sat", "curve", "fade", "vig", "grain"]:
+	for k in ["sat", "curve", "fade", "vig", "grain", "olive"]:
 		var dv := 1.0 if k == "sat" else 0.0
 		o[k] = lerpf(float(a.get(k, dv)), float(b.get(k, dv)), t)
 	var ta: Array = a.get("vig_tint", [1.0, 1.0, 1.0])
@@ -80,6 +80,16 @@ static func apply_color(c: Color, l: Dictionary) -> Color:
 	var lv := Vector3(float(lift[0]), float(lift[1]), float(lift[2])) * (1.0 - y0)
 	var gv := Vector3.ONE.lerp(Vector3(float(gain[0]), float(gain[1]), float(gain[2])), y0)
 	v = (v + lv) * gv
+	# оливковый сдвиг (02.12): кислотно-салатовое (зелёный заметно выше красного и синего) уходит к оливковому
+	# и бурому — трава и листва как на снимках выгоревшего лета, а не как в мультфильме
+	var olive := float(l.get("olive", 0.0))
+	if olive > 0.0:
+		var gx := clampf((v.y - maxf(v.x, v.z)) * 5.0, 0.0, 1.0) * olive
+		var yy := v.dot(Vector3(0.2126, 0.7152, 0.0722))
+		v = v.lerp(Vector3(v.x * 1.06 + 0.01, v.y * 0.9, v.z * 0.82), gx)
+		var yo := v.dot(Vector3(0.2126, 0.7152, 0.0722))
+		if yo > 0.0001:
+			v *= lerpf(1.0, yy / yo, 0.9)
 	# насыщенность вокруг яркости точки
 	var y1 := v.dot(Vector3(0.2126, 0.7152, 0.0722))
 	v = Vector3(y1, y1, y1).lerp(v, sat)

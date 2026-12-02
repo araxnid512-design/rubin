@@ -8,10 +8,11 @@ const SHADER := """shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 void fragment() {
 	float r = length(UV - 0.5) * 2.0;
-	float ring = smoothstep(0.55, 0.78, r) * (1.0 - smoothstep(0.82, 1.0, r));
-	float core = (1.0 - smoothstep(0.0, 0.75, r)) * 0.28;
-	float pulse = 0.65 + 0.35 * sin(TIME * 3.2);
-	ALBEDO = vec3(1.0, 0.8, 0.32) * (ring * 0.75 + core) * pulse;
+	// 02.12: тише и тоньше (яркое золотое кольцо выглядело аркадно) — видно, но не светится, как в мультфильме
+	float ring = smoothstep(0.66, 0.8, r) * (1.0 - smoothstep(0.84, 0.98, r));
+	float core = (1.0 - smoothstep(0.0, 0.75, r)) * 0.1;
+	float pulse = 0.75 + 0.25 * sin(TIME * 2.2);
+	ALBEDO = vec3(0.92, 0.84, 0.62) * (ring * 0.42 + core) * pulse;
 }
 """
 

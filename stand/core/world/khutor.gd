@@ -123,6 +123,16 @@ const K_VEHICLES := [
 	["ul_car", Vector3(-31, 0, 37.5), 1.35, 4.2, "Багажник легковушки", "car"],
 	["ul_cart", Vector3(-30, 0, -48), 2.2, 3.0, "", ""],
 ]
+const HAY_TINT := Color(0.86, 0.8, 0.66)
+## Пустое поле внутри кольца улицы (02.12, образец пользователя: «каждый метр чем-то занят») — заброшенное
+## хозяйство: тюки сена и сенная решётка, телега, прицеп, поленница, камни, покрышки, ящики. Место — точка
+## поиска; ставится только туда, где свободно (не дорога, не двор, не грядка, не над погребом).
+const K_FIELD := [
+	["cs_bale", Vector3(16, 0, 14), 1.3, 3], ["cs_bale", Vector3(22, 0, 21), 1.3, 2], ["cs_hayrack", Vector3(10, 0, 20), 2.6, 1],
+	["ul_cart", Vector3(19, 0, 28), 2.4, 1], ["ul_trailer", Vector3(26, 0, 10), 3.6, 1], ["kh_woodpile", Vector3(-9, 0, 13), 2.2, 1],
+	["ph_rock1", Vector3(5, 0, 26), 1.4, 1], ["ph_rock2", Vector3(-14, 0, 22), 1.1, 1], ["ph_tyre", Vector3(25, 0, 13), 0.9, 2],
+	["ul_crate", Vector3(8, 0, 11), 0.9, 2], ["ph_barrel", Vector3(27, 0, 25), 0.9, 2], ["cs_trough", Vector3(13, 0, 5), 1.8, 1],
+]
 const K_GARAGE_CAR := [Vector3(-44, 0, 46), 0.0]
 
 static var _kcfg := {}
@@ -230,6 +240,7 @@ func build(world: Node3D) -> void:
 	_k_gardens(props, rng)
 	_k_greenhouse(props)
 	_k_props(props, rng)
+	_k_field()
 	_k_wall_clutter(props, rng)
 	_k_tripo_props(rng)
 	_flush(props)
@@ -691,8 +702,63 @@ func _k_gardens(g: Node3D, rng: RandomNumberGenerator) -> void:
 				if rng.randf() < 0.82:
 					var pp := c + (Vector3(k - ln * 0.5, 0, 0) if along_x else Vector3(0, 0, k - ln * 0.5))
 					var s := rng.randf_range(0.18, 0.32)
-					_bx(g, "green", Vector3(s, s * rng.randf_range(0.8, 1.4), s), Transform3D(Basis(Vector3.UP, rng.randf() * TAU), pp + Vector3.UP * (0.12 + s * 0.4)))
+					rng.randf_range(0.8, 1.4)
+					rng.randf()
+					_crop_pts.append([pp + Vector3.UP * 0.1, s])
 				k += rng.randf_range(0.35, 0.5)
+	_k_crops(g)
+
+
+var _crop_pts: Array = []                ## ботва на грядках: [где, размер]
+
+
+## Ботва на грядках (02.12): пучки листьев из тех же снимков растений Poly Haven, что и бурьян (ULVegetation), —
+## вместо зелёных кубиков, которые сверху выглядели игрушечно. Одна сетка на весь хутор, цвет — приглушённый
+## тёмно-зелёный, у каждого куста свой оттенок и высота.
+func _k_crops(g: Node3D) -> void:
+	if _crop_pts.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7341
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = ULVegetation.clump_mesh("weed")
+	mm.instance_count = _crop_pts.size()
+	for i in _crop_pts.size():
+		var pp: Vector3 = _crop_pts[i][0]
+		var sz := float(_crop_pts[i][1])
+		var h := 0.32 + sz * 0.9 + rng.randf_range(-0.04, 0.06)
+		var wd := h * rng.randf_range(1.25, 1.6)
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(wd, h, wd)), pp))
+		var v := rng.randf_range(0.72, 0.95)
+		mm.set_instance_color(i, Color(0.62 * v, 0.74 * v, 0.46 * v))
+		mm.set_instance_custom_data(i, Color(0.0 if rng.randf() < 0.5 else 1.0, 0, 0, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "Crops"
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 60.0
+	g.add_child(mi)
+
+
+func _k_field() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90211
+	var placed := 0
+	for f in K_FIELD:
+		for k in int(f[3]):
+			for t in 12:
+				var c: Vector3 = f[1]
+				var q := Vector2(c.x + rng.randf_range(-2.5, 2.5), c.z + rng.randf_range(-2.5, 2.5))
+				if road_dist(q) < 3.5 or track_dist(q) < 2.0 or bld_dist(q) < 3.0 or in_garden(q) or over_cellar(q, 2.0):
+					continue
+				var tint := HAY_TINT if String(f[0]).begins_with("cs_ba") else Color(0.84, 0.82, 0.78)
+				_c_model_box(MODELS + String(f[0]) + ".glb", Vector3(q.x, 0, q.y), rng.randf() * TAU, float(f[2]), tint, String(f[0]), true)
+				placed += 1
+				break
+	print("[khut] поле внутри кольца: предметов %d" % placed)
 
 
 ## теплица: деревянный каркас, стекло (прозрачное), вход с торца; внутри — грядки с рассадой и ящик
@@ -769,19 +835,14 @@ func _k_props(g: Node3D, rng: RandomNumberGenerator) -> void:
 		_c_model_box(MODELS + "kh_outhouse.glb", s[2], float(s[1]), 1.3, Color(0.88, 0.86, 0.82), "kh_outhouse", true, false)
 	for p in [Vector3(-2.5, 0, -14), Vector3(-47, 0, -10), Vector3(43, 0, 11), Vector3(-19, 0, 46.5), Vector3(-41, 0, -44)]:
 		_c_model_box(MODELS + ("kh_cans.glb" if rng.randf() < 0.5 else "kh_sacks.glb"), p, rng.randf() * TAU, 1.0, Color(0.9, 0.88, 0.84), "kh_props", true)
-	# сено у сарая (тюки и стог)
+	# сено у сарая: тюки (модель) вместо жёлтых коробок и шара-«стога» (02.12: выглядели игрушечно)
 	for i in 5:
-		var hp := Vector3(-36.0 + (i % 3) * 1.3, 0.35 + (i / 3) * 0.6, -42.5)
-		_bx(g, "sand", Vector3(1.2, 0.6, 0.8), _at(hp, rng.randf_range(-0.1, 0.1)), i < 3)
-	var stack := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 1.6
-	sm.height = 3.6
-	stack.mesh = sm
-	stack.position = Vector3(-52, 1.2, -42)
-	stack.material_override = _mat("sand")
-	add_child(stack)
-	_cyl_col(Vector3(-52, 0, -42), 1.4, 2.6)
+		var hp := Vector3(-36.0 + (i % 3) * 1.3, 0.0, -42.5 + (i / 3) * 1.0)
+		var yaw := rng.randf_range(-0.1, 0.1)
+		_c_model_box(MODELS + "cs_bale.glb", hp, yaw, 1.2, HAY_TINT, "cs_bale", true)
+	for i in 4:
+		var hp2 := Vector3(-52.0 + [0.0, 1.3, -0.4, 0.8][i], 0.0, -42.0 + [0.0, 0.3, 1.2, 1.5][i])
+		_c_model_box(MODELS + "cs_bale.glb", hp2, rng.randf() * TAU, 1.3, HAY_TINT, "cs_bale", true)
 	# хлам, ящики, бочки, покрышки у сараев и гаража
 	var junk := [Vector3(-49, 0, -44), Vector3(31, 0, -48), Vector3(-41, 0, 51), Vector3(42, 0, -24), Vector3(-61, 0, -30)]
 	for p in junk:
@@ -1011,7 +1072,8 @@ func forest_n() -> int:
 ## деревья хутора: яблони во дворах, берёзы у домов
 func _k_trees(rng: RandomNumberGenerator) -> void:
 	var apple: PackedScene = load(MODELS + "ul_apple.glb") if ResourceLoader.exists(MODELS + "ul_apple.glb") else null
-	var birch: PackedScene = load(MODELS + "ul_birch.glb") if ResourceLoader.exists(MODELS + "ul_birch.glb") else null
+	# во дворах — яблони и дубы (берёза Tripo с редкой листвой сверху выглядела колючим спрайтом; 02.12)
+	var birch: PackedScene = load(MODELS + "ul_oak.glb") if ResourceLoader.exists(MODELS + "ul_oak.glb") else null
 	var placed := 0
 	var tries := 0
 	while placed < 26 and tries < 1500:
@@ -1031,7 +1093,7 @@ func _k_trees(rng: RandomNumberGenerator) -> void:
 		var sc: PackedScene = apple if rng.randf() < 0.7 or birch == null else birch
 		if sc == null:
 			continue
-		_tree(sc, Vector3(q.x, 0, q.y), rng.randf_range(3.2, 4.4) if sc == apple else rng.randf_range(5.0, 6.5), rng.randf() * TAU, "ul_apple" if sc == apple else "ul_birch")
+		_tree(sc, Vector3(q.x, 0, q.y), rng.randf_range(3.2, 4.4) if sc == apple else rng.randf_range(5.0, 6.5), rng.randf() * TAU, "ul_apple" if sc == apple else "ul_oak")
 		_cyl_col(Vector3(q.x, 0, q.y), 0.2, 2.5)
 		placed += 1
 
@@ -1114,6 +1176,9 @@ func tick(hero: Vector3, cam, delta: float) -> void:
 			hero_lamp.global_position = hero + Vector3.UP * 1.7
 	if cur != _cut_on:
 		_cut_on = cur
+		# в погребе окон нет: свет «из окон» (общий для внутренностей корпусов) гаснет — остаются лампы и фонарь героя
+		if w.fill_light != null:
+			w.fill_light.visible = cur < 0
 		for i in cellars.size():
 			var cl: Dictionary = cellars[i]
 			(cl.cover as Node3D).visible = i != cur
@@ -1135,11 +1200,14 @@ func _exit_tree() -> void:
 func _light_pool() -> void:
 	light_n = 4
 	super._light_pool()
+	# в погребе рассеянного света почти нет (ULBlock.CELLAR_AMB): лампы ярче и с мягким спадом — тёплые пятна
+	# света вокруг ламп, углы тёмные (02.12, по образцу пользователя)
 	for l in _lights:
-		l.light_color = Color(1.0, 0.8, 0.55)
-		l.light_energy = 1.45
-		l.omni_range = 8.5
-	lamp_energy = 1.45
+		l.light_color = Color(1.0, 0.78, 0.52)
+		l.light_energy = 2.8
+		l.omni_range = 7.5
+		l.omni_attenuation = 0.85
+	lamp_energy = 2.8
 	hero_lamp = OmniLight3D.new()
 	hero_lamp.name = "HeroLamp"
 	hero_lamp.light_color = Color(1.0, 0.9, 0.75)

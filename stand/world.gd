@@ -1667,6 +1667,7 @@ func _in_house(p: Vector3) -> bool:
 # ---------------- мир ----------------
 
 var sun: DirectionalLight3D
+var fill_light: DirectionalLight3D     ## внутри корпусов — свет «из окон» (слой 2); в погребе выключается (там окон нет)
 var world_env: Environment
 
 
@@ -1789,6 +1790,7 @@ func _env() -> void:
 		e.ambient_light_energy = 0.95
 		# внутри: свет «из окон» под углом (не сверху) — пол, доски и мебель получают рельеф, а не ровную заливку
 		var fill := DirectionalLight3D.new()
+		fill_light = fill
 		fill.rotation_degrees = Vector3(-52, -35, 0)
 		fill.light_energy = 0.72
 		fill.light_color = Color(0.86, 0.9, 0.95)
@@ -2142,8 +2144,9 @@ const GROUND_SETS := {
 		"path": "brown_mud_rocks_01", "path_n": "brown_mud_rocks_01", "path_scale": 3.0, "grass_mul": Vector3(0.84, 0.95, 0.68), "path_mul": Vector3(0.8, 0.76, 0.7)},
 	"convoy": {"soil": "brown_mud_02", "soil_n": "brown_mud_02", "tint": Vector3(0.82, 0.78, 0.7), "wet": 1.0, "dry": 0.35,
 		"path": "brown_mud_rocks_01", "path_n": "brown_mud_rocks_01", "path_scale": 3.0, "grass_mul": Vector3(0.8, 0.92, 0.64), "path_mul": Vector3(0.8, 0.76, 0.7)},
-	"khutor": {"soil": "brown_mud_02", "soil_n": "brown_mud_02", "tint": Vector3(0.86, 0.8, 0.7), "wet": 0.7, "dry": 0.45,
-		"path": "brown_mud_dry", "path_n": "brown_mud_dry", "path_scale": 2.0, "grass_mul": Vector3(0.86, 0.95, 0.66), "path_mul": Vector3(0.86, 0.82, 0.76)},
+	# хутор (02.12, по образцу пользователя): трава темнее и оливковее, меньше выгоревших жёлтых пятен, земля бурее
+	"khutor": {"soil": "brown_mud_02", "soil_n": "brown_mud_02", "tint": Vector3(0.78, 0.72, 0.62), "wet": 0.75, "dry": 0.32,
+		"path": "brown_mud_dry", "path_n": "brown_mud_dry", "path_scale": 2.0, "grass_mul": Vector3(0.7, 0.76, 0.5), "path_mul": Vector3(0.8, 0.76, 0.7)},
 	"lair": {"soil": "brown_mud_rocks_01", "soil_n": "brown_mud_rocks_01", "tint": Vector3(1.0, 0.95, 0.88), "wet": 0.6, "dry": 0.35,
 		"path": "brown_mud_dry", "path_n": "brown_mud_dry", "path_scale": 2.0, "grass_mul": Vector3(0.8, 0.9, 0.62), "path_mul": Vector3(0.84, 0.8, 0.76)},
 	# аэропорт: между покрытиями — луг с жухлой травой, у построек — растрескавшийся бетон
