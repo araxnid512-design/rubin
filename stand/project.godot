@@ -71,6 +71,11 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
 
 [shader_globals]
 
+ground_ao_k={
+"type": "float",
+"value": 0.0
+}
+
 bl_detail={
 "type": "float",
 "value": 1.0
