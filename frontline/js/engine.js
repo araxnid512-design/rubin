@@ -179,7 +179,7 @@ function spawn(side, id, x, noElite) {
 const dirOf = u => u.side ? -1 : 1;
 const kneelDY = u => u.def.kneel ? (u.kneel || 0) * u.def.kneel * (u.def.sc || 1) : 0; // стрельба с колена опускает оружие
 function muzzle(u) {
-  const d = u.def, dir = dirOf(u);
+  const d = u.def, dir = dirOf(u) * (u.face || 1);
   if (!d.piv) return {x: u.x + dir * d.mz[0], y: u.y - u.alt + d.mz[1]};
   const rx = d.mz[0] - d.piv[0], ry = d.mz[1] - d.piv[1], c = Math.cos(u.aim), s = Math.sin(u.aim);
   return {x: u.x + dir * (d.piv[0] + rx * c - ry * s), y: u.y - u.alt + d.piv[1] + kneelDY(u) + rx * s + ry * c};
@@ -429,12 +429,17 @@ function updUnit(u, dt) {
   const tgt = findTarget(u);
   u.tgt = tgt;
   if (d.piv) { // плавное прицеливание оружия
-    let want = d.fire === 'salvo' ? -.35 : u.walking ? .3 : .15;
+    let want = d.fire === 'salvo' ? .04 : u.walking ? .3 : .15;
     if (tgt) {
       const p = tgt.isBase ? {x: tgt.x, y: -60} : {x: tgt.x, y: tgt.y - tgt.alt - tgt.def.h * .55}, px = u.x + dir * d.piv[0], py = u.y - u.alt + d.piv[1] + kneelDY(u);
-      want = d.fire === 'salvo' ? -(.35 + clamp(Math.abs(p.x - px) / 1600, 0, .5)) : clamp(Math.atan2(p.y - py, Math.abs(p.x - px) + 1), d.aimMin != null ? d.aimMin : -1.3, d.aimMax != null ? d.aimMax : .5);
+      want = d.fire === 'salvo' ? (d.turn && u.turn < 1 ? .04 : .35 + clamp(Math.abs(p.x - px) / 1600, 0, .5)) : clamp(Math.atan2(p.y - py, Math.abs(p.x - px) + 1), d.aimMin != null ? d.aimMin : -1.3, d.aimMax != null ? d.aimMax : .5);
     }
     u.aim += (want - u.aim) * Math.min(1, dt * 9);
+  }
+  if (d.turn) { // «Град» разворачивается кормой к цели и обратно
+    const tw = tgt ? 1 : 0, t0 = u.turn || 0;
+    u.turn = clamp(t0 + Math.sign(tw - t0) * dt / 1.1, 0, 1); u.face = u.turn > .5 ? -1 : 1;
+    if (u.turn !== t0 && R() < dt * 10) part(u.x + rnd(-30, 30), u.y - 1, rnd(-30, 30), rnd(-24, -6), rnd(.5, .9), rnd(3, 5), [124, 110, 88], {grow: 10, drag: 2, smoke: 1});
   }
   if (d.kneel) { const kw = !u.walking && (tgt || u.healing) ? 1 : 0; u.kneel = (u.kneel || 0) + (kw - (u.kneel || 0)) * Math.min(1, dt * 6); }
   if (d.w2 && (u.cd2 -= dt) <= 0) { // второе оружие: пулемёт на башне, пушка, ракеты дрона
@@ -446,7 +451,7 @@ function updUnit(u, dt) {
     if (best) { u.cd2 = w.rate; const m = {x: u.x + dir * d.w * .2, y: u.y - u.alt - d.h * .75}; shoot(w.fire, m, best, w.dmg * u.dmg / d.dmg, u.side, u, {splash: w.splash}); sfx(w.snd, u.x); }
     else u.cd2 = .3;
   }
-  let mv = !tgt;
+  let mv = !tgt && !(d.turn && u.turn > 0);
   if (mv && !d.fly) {
     for (const e of B.units) {
       if (e.side === u.side || e.dead || e.def.fly || e.drop > 0 || hidden(e)) continue;
@@ -476,7 +481,7 @@ function updUnit(u, dt) {
     if (d.mech && !d.fly && d.w > 60 && QUAL && R() < dt * 9) part(u.x - dir * d.w * rnd(.2, .45), u.y - 1, -dir * rnd(10, 40), rnd(-26, -6), rnd(.5, .9), rnd(3, 5), [124, 110, 88], {grow: 10, drag: 2, smoke: 1}); // пыль из-под колёс
     if (u.id === 'titan' || u.id === 'brute' || u.id === 'mech' || u.id === 'queen') { u.step += dt; if (u.step > (d.boss ? .9 : .6)) { u.step = 0; B.shake = Math.min(10, B.shake + (d.boss ? 4 : 1.2)); sfx('stomp', u.x); } }
   }
-  if (tgt && u.cd <= 0) { fire(u, tgt); u.cd = d.rate * rnd(.92, 1.08); }
+  if (tgt && u.cd <= 0 && (!d.turn || (u.turn >= 1 && u.aim > .3))) { fire(u, tgt); u.cd = d.rate * rnd(.92, 1.08); }
 }
 
 function turStats(t) {

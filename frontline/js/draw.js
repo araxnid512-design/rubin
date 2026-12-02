@@ -493,7 +493,8 @@ function drawUnit(g, u) {
     if (u.side === 1 && !d.fly && !d.nest) { const br = Math.sin(u.anim * (d.boss ? 1.6 : 3) + u.x * .1) * (d.boss ? .012 : .025); g.scale(1 - br * .5, 1 + br); } // дышит
   }
   const sc = d.sc || 1;
-  g.scale(dir * sc, sc);
+  let fx = 1; if (d.turn && u.turn) { const c = Math.cos(Math.PI * u.turn); fx = (c < 0 ? -1 : 1) * Math.max(.16, Math.abs(c)); } // разворот на месте
+  g.scale(dir * sc * fx, sc);
   HIT = u.hit > 0 && !u.dead; CHAR = !!u.dead && !!d.mech;
   DRAW[u.id](g, u);
   HIT = CHAR = false;

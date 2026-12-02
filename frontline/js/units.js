@@ -328,7 +328,7 @@ function drawAPC(g, u) {
   g.restore(); g.restore();
 }
 function drawMLRS(g, u) {
-  const c = '#5c6442', mv = u.walking && !u.dead, bob = mv ? Math.sin(u.anim * 15) * .5 : 0, roll = u.x / 7.2, n = u.def.salvo || 6;
+  const c = '#5c6442', mv = u.walking && !u.dead, bob = mv ? Math.sin(u.anim * 15) * .5 : 0, roll = (u.x + (u.turn || 0) * 40) / 7.2, n = u.def.salvo || 6;
   [[-28, 0], [-14.4, 1], [27.6, 2]].forEach(([wx, i]) => wheel(g, wx, -7.2 + (mv ? Math.sin(u.anim * 15 + i * 2) * .6 : 0), 7.2, roll, '#505838'));
   g.save(); g.translate(0, bob + u.rec * 1.2);
   boxV(g, -41, -18.6, 82, 6.4, 1.6, '#2a2c26');
@@ -340,16 +340,18 @@ function drawMLRS(g, u) {
   poly(g, [18, -35.4, 24.6, -35.8, 29, -27.2, 18, -27.2], HIT ? '#fff' : CHAR ? '#222' : LG(g, '#7aa0b0', 18, -35, 26, -27, 1.4, .65)); shine(g, 21.4, -33, 2, 1, .35);
   if (!HIT && !CHAR) { g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = .7; g.strokeRect(16, -26, 13, 10.4); g.fillStyle = '#1e201a'; g.fillRect(26.4, -21.4, 2, .9); }
   ln(g, [30.4, -33, 33.4, -33.6, 33.4, -29], .8, C('#1e1f1a'));
-  boxV(g, -40, -23.4, 54, 5, 1, hexMul(c, .78));
-  // подъёмная стрела и пакет из 40 направляющих
-  limb(g, [-22, -19, -12 + u.aim * 6, -27 + u.aim * 4], 2.6, '#3c4032');
-  g.save(); g.translate(-6, -25); g.rotate(u.aim + u.rec * .05);
-  boxV(g, -31, -10.4, 42, 15.6, 2, hexMul(c, .92));
-  if (!HIT && !CHAR) { g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = .8; g.beginPath(); for (let i = 1; i < 4; i++) { g.moveTo(-31, -10.4 + i * 3.9); g.lineTo(11, -10.4 + i * 3.9); } for (const x of [-20, -6]) { g.moveTo(x, -10.4); g.lineTo(x, 5.2); } g.stroke(); }
-  boxV(g, 10, -11.2, 3.4, 17.2, .8, hexMul(c, .7), true);
+  boxV(g, -41, -23.4, 55, 5, 1, hexMul(c, .78));
+  // пакет из 40 направляющих: ось подъёма у кабины, дульные срезы на корме — при стрельбе корма поднимается
+  const e = u.aim + u.rec * .04, ce = Math.cos(e), se = Math.sin(e);
+  limb(g, [-12, -19, 6 - 22 * ce - 7.6 * se, -24 - 22 * se + 7.6 * ce], 2.6, '#3c4032');
+  metal(g, 3.6, -26, 4.8, 5, '#2e3226');
+  g.save(); g.translate(6, -24); g.rotate(e);
+  boxV(g, -46, -8, 50, 15.6, 2, hexMul(c, .92));
+  if (!HIT && !CHAR) { g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = .8; g.beginPath(); for (let i = 1; i < 4; i++) { g.moveTo(-46, -8 + i * 3.9); g.lineTo(4, -8 + i * 3.9); } for (const x of [-30, -12]) { g.moveTo(x, -8); g.lineTo(x, 7.6); } g.stroke(); g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(-45, -7.6, 48, 1); }
+  boxV(g, -49.4, -8.8, 3.6, 17.2, .8, hexMul(c, .7), true);
   const loaded = u.cd < u.def.rate * .55;
-  for (let i = 0; i < 4; i++) { circ(g, 13.4, -8.6 + i * 3.9, 1.5, C('#141512')); if (loaded) polyV(g, [13.4, -9.8 + i * 3.9, 17.4, -8.6 + i * 3.9, 13.4, -7.4 + i * 3.9], '#8a7a50', true); }
-  if (n > 6 && !HIT && !CHAR) { g.fillStyle = '#d8b832'; g.fillRect(-29, -9.4, 4, 1.6); }
+  for (let i = 0; i < 4; i++) { const y = -5.9 + i * 3.9; circ(g, -49.4, y, 1.5, C('#141512')); if (loaded) polyV(g, [-49.4, y - 1.2, -53.6, y, -49.4, y + 1.2], '#8a7a50', true); }
+  if (n > 6 && !HIT && !CHAR) { g.fillStyle = '#d8b832'; g.fillRect(-2, -7, 4, 1.6); }
   g.restore(); g.restore();
 }
 function drawHeli(g, u) {
