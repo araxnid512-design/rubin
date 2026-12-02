@@ -11883,6 +11883,11 @@ func _look_test() -> void:
 		if a.begins_with("--as-at="):
 			var xz := a.substr(8).split(",")
 			at = Vector3(float(xz[0]), 0.05, float(xz[1]))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-near=") and san != null and not san.blds.is_empty():
+			# у фасада: перед k-й постройкой со стороны камеры (стены видны — грязь, подтёки)
+			var bn: ULBlock = san.blds[clampi(int(a.substr(10)), 0, san.blds.size() - 1)]
+			at = Vector3(bn.rect.get_center().x - 2.0, 0.05, bn.rect.end.y + 2.2)
 	if "--as-in=1" in OS.get_cmdline_user_args() and san != null and not san.blds.is_empty():
 		# внутри: самая большая комната первого этажа первого корпуса с окнами
 		var best = null

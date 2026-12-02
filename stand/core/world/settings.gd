@@ -240,6 +240,8 @@ static func apply(vp: Viewport) -> void:
 	var sh := shadows()
 	if sh > 0:
 		RenderingServer.directional_shadow_atlas_set_size([1024, 1024, 2048, 4096][clampi(sh, 0, 3)], true)
+	# мелкие подробности на стенах и моделях (грязь у земли, подтёки, царапины) — со «Средней»
+	RenderingServer.global_shader_parameter_set(&"bl_detail", 1.0 if gfx >= 1 else 0.0)
 	AudioServer.set_bus_mute(0, volume <= 0.005)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.005)))
 

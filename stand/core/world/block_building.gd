@@ -56,6 +56,7 @@ uniform float storey = 3.3;
 uniform float cut_y = 1000.0;
 global uniform vec4 bl_hole;          // окно вокруг героя — общий параметр всех построек (ULBlock.set_hole)
 global uniform float bl_hole_y;
+global uniform float bl_detail;       // 1 — подробности (грязь у земли, подтёки из-под перекрытий; со «Средней»), 0 — без них
 varying vec3 wpos;
 varying vec3 wnrm;
 void vertex() {
@@ -127,6 +128,27 @@ void fragment() {
 		c *= 1.0 - streaks * 0.35 * smoothstep(0.45, 0.85, s);
 	}
 	c = mix(c, c * vec3(0.78, 0.88, 0.66), smoothstep(0.62, 0.84, n) * 0.4 * grime * (1.0 - smoothstep(1.0, 2.6, hy)));
+	if (bl_detail > 0.5 && !paint && an.y < 0.6) {
+		// снаружи у земли: брызги грязи и земли с неровной кромкой (0,3–1 м), по кромке — сырая полоса
+		float along = wpos.x + wpos.z;
+		float nf = texture(noise, vec2(along * 0.9, wpos.y * 0.5)).r;
+		float eh = 0.45 + n * 0.6 + nf * 0.3;
+		float mud = 1.0 - smoothstep(eh - 0.45, eh, hy);
+		// у самой кромки — брызги каплями (мелкий шум), ниже — сплошная грязь
+		mud = max(mud, step(0.7, nf) * (1.0 - smoothstep(eh, eh + 0.25, hy)));
+		c = mix(c, c * vec3(0.52, 0.43, 0.33) + vec3(0.035, 0.026, 0.014), mud * clamp(grime * 1.1, 0.0, 0.9));
+		c *= 1.0 - 0.2 * grime * smoothstep(0.08, 0.0, abs(hy - eh + 0.05));
+		// потёки из-под плит перекрытия и подоконников (0,9 м над полом): тёмные дорожки вниз, у каждой своя длина
+		float ph = storey - mod(wpos.y, storey);           // сколько ниже верха этажа
+		float ps = mod(wpos.y - 0.9, storey);              // сколько ниже подоконника
+		ps = ps > storey - 0.9 ? 100.0 : ps;
+		float lane = texture(noise, vec2(along * 1.25, 0.31)).r;
+		float lane2 = texture(noise, vec2(along * 0.27, 0.77)).r;
+		float len = 0.6 + lane2 * 2.4;
+		float run = 1.0 - smoothstep(len * 0.3, len, min(ph, ps * 1.4));
+		float drip = smoothstep(0.56, 0.74, lane) * smoothstep(0.25, 0.5, lane2) * run;
+		c *= 1.0 - drip * (0.26 + 0.3 * streaks) * grime;
+	}
 	if (rusty > 0.0) {
 		// ржавчина на жести: пятна и полосы, вытянутые вдоль ската
 		float rp = texture(noise, vec2(wpos.x * 0.35, wpos.z * 0.35) + vec2(wpos.y * 0.9, 0.0)).r;

@@ -71,6 +71,11 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
 
 [shader_globals]
 
+bl_detail={
+"type": "float",
+"value": 1.0
+}
+
 sun_shadow_tex={
 "type": "sampler2D",
 "value": ""
