@@ -42,7 +42,7 @@ function buildHud() {
   UNIT_ORDER.filter(id => B.ul.units.includes(id)).forEach((id, i) => {
     const d = UNITS[id], b = document.createElement('button');
     b.className = 'card'; b.dataset.u = id; b.title = `${d.n} — ${d.d}`;
-    const r = rk('u:' + id); b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span>${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}${r ? `<i class="rk">${'★'.repeat(r)}</i>` : ''}<i class="cdv"></i>`;
+    const r = rk('u:' + id); b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span>${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}${r ? `<i class="rk">${'★'.repeat(r)}</i>` : ''}<i class="cdv"></i><i class="lk">🔒<b>БАЗА ${ROMAN_N[d.tier]}</b></i>`;
     cards.appendChild(b); portrait(b.querySelector('canvas'), id, 0);
   });
   cards.classList.toggle('many', cards.children.length > 9);
@@ -65,8 +65,10 @@ function hud() {
   $('#wave').textContent = lvTxt + (D.start > 0 ? `Пришельцы приближаются… ${Math.ceil(D.start)}` : (D.wave ? `ВОЛНА ${D.wave} · следующая через ${Math.max(0, Math.ceil(D.waveT))} с` : `Первая волна через ${Math.max(0, Math.ceil(D.waveT))} с`) + ` · ${fmtT(B.t)}`);
   for (const c of document.querySelectorAll('.card')) {
     const id = c.dataset.u, d = UNITS[id], cd = B.cards[id] || 0, max = d.cd * (1 - .1 * lv('train'));
+    const lock = d.tier > B.tier;
+    c.classList.toggle('lock', lock);
     c.classList.toggle('poor', B.money < d.cost);
-    c.classList.toggle('ready', B.money >= d.cost && cd <= 0);
+    c.classList.toggle('ready', !lock && B.money >= d.cost && cd <= 0);
     c.querySelector('.cdv').style.height = (cd > 0 ? cd / max * 100 : 0) + '%';
   }
   for (const a of document.querySelectorAll('.abil')) {
@@ -79,7 +81,9 @@ function hud() {
   const st = $('#bStance'), hold = B.stance === 'hold';
   st.classList.toggle('hold', hold); st.innerHTML = hold ? '🛡️<small>Оборона</small>' : '⚔️<small>В атаку</small>';
   $('#bSpeed').textContent = '×' + B.speed;
+  techBtn();
   if (ui.pop != null) refreshPop();
+  if (ui.tech) refreshTech();
 }
 function drawMini() {
   const c = $('#mini'), g = c.getContext('2d'), w = c.width, h = c.height, k = w / WORLD;
@@ -103,13 +107,13 @@ function drawMini() {
 
 // ---------- окно турели ----------
 function openPop(i) {
-  ui.pop = i; const p = $('#pop'), t = B.turrets[i];
+  closeTech(); ui.pop = i; const p = $('#pop'), t = B.turrets[i];
   let h = `<div class="ph"><span>${t ? TURRETS[t.id].n : 'Позиция турели'}</span><button data-p="x">✕</button></div>`;
   if (!t) {
     for (const id of TURRET_ORDER) {
       if (!B.ul.turrets.includes(id)) continue;
-      const T = TURRETS[id], c = turCost(id);
-      h += `<button class="topt" data-p="buy" data-id="${id}" data-c="${c}"><canvas width="84" height="64" data-t="${id}"></canvas><span><b>${T.n}</b><small>${T.d}</small></span><em>₵${c}</em></button>`;
+      const T = TURRETS[id], c = turCost(id), lk = T.tier > B.tier;
+      h += `<button class="topt" data-p="buy" data-id="${id}" ${lk ? 'disabled' : `data-c="${c}"`}><canvas width="84" height="64" data-t="${id}"></canvas><span><b>${T.n}</b><small>${lk ? `Нужен уровень базы ${ROMAN_N[T.tier]} (🔬)` : T.d}</small></span><em>${lk ? '🔒' + ROMAN_N[T.tier] : '₵' + c}</em></button>`;
     }
     if (B.ul.turrets.length < TURRET_ORDER.length) h += '<div class="phint">Новые турели покупаются в штабе 🎖</div>';
   } else {
@@ -137,6 +141,53 @@ $('#pop').addEventListener('click', e => {
   if (a === 'up') { if (upgradeTurret(i)) openPop(i); return; }
   if (a === 'sell') { sellTurret(i); closePop(); }
 });
+
+// ---------- развитие базы в бою ----------
+let techHint = null;
+function techBtn() {
+  const b = $('#bTech'), r = B.res, nx = B.tier + 1;
+  const txt = r ? `${Math.ceil(r.t)} с` : `База ${ROMAN_N[B.tier]}`;
+  if (b.dataset.t !== txt) { b.dataset.t = txt; b.querySelector('small').textContent = txt; }
+  b.querySelector('.rb').style.width = (r ? (1 - r.t / r.max) * 100 : 0) + '%';
+  const can = (!r && nx <= 4 && B.money >= tierCost(nx)) || FIELD_ORDER.some(k => B.field[k] < Math.min(3, B.tier) && B.money >= fieldCost(k));
+  b.classList.toggle('ready', can && !ui.tech); b.classList.toggle('on', !!ui.tech);
+  if (techHint !== B && B.tier === 1 && !r && B.money >= tierCost(2) && tierUnlocks(2).length) { techHint = B; toast('🔬 Хватает на уровень базы II — откроются новые войска'); }
+}
+function techKey() { return `${B.tier}|${B.res ? B.res.to : 0}|${FIELD_ORDER.map(k => B.field[k]).join('')}`; }
+function openTech() {
+  closePop(); ui.tech = 1;
+  const t = $('#tech'), nx = B.tier + 1;
+  let h = `<div class="ph"><span>🔬 Развитие базы</span><button data-x="1">✕</button></div>
+    <div class="tiers">${[1, 2, 3, 4].map(n => `<i class="${n <= B.tier ? 'on' : B.res && B.res.to === n ? 'go' : ''}" title="${TIERS[n].n}">${ROMAN_N[n]}</i>`).join('')}</div>`;
+  if (B.res) h += `<div class="tres">Исследуется уровень ${ROMAN_N[B.res.to]} · <b id="tresT"></b><div class="bar"><i id="tresB"></i></div></div>`;
+  else if (nx <= 4) {
+    const un = tierUnlocks(nx), c = tierCost(nx);
+    h += `<button class="topt" data-r="1" data-c="${c}"><span class="em">🔬</span><span><b>Уровень базы ${ROMAN_N[nx]}</b><small>${Math.round(tierTime(nx))} с · база +8% прочности</small></span><em>₵${c}</em></button>
+      <div class="tres"><b>${TIERS[nx].n}.</b> ${un.length ? `Откроет: ${un.join(', ')}` : `Купленных в штабе войск этого уровня пока нет — откроет полевые улучшения ${ROMAN_N[nx]}`}</div>`;
+  } else h += '<div class="tres">Уровень базы максимальный</div>';
+  h += '<div class="tsub">Полевые улучшения · до конца боя</div>';
+  for (const k of FIELD_ORDER) {
+    const F = FIELD[k], l = B.field[k], lk = l < 3 && B.tier < l + 1;
+    h += `<button class="topt" data-f="${k}" ${l >= 3 || lk ? 'disabled' : `data-c="${fieldCost(k)}"`}><span class="em">${F.i}</span><span><b>${F.n} ${pips(l, 3)}</b><small>${F.d}</small></span><em>${l >= 3 ? 'МАКС' : lk ? '🔒' + ROMAN_N[l + 1] : '₵' + fieldCost(k)}</em></button>`;
+  }
+  t.innerHTML = h; t.dataset.k = techKey(); t.classList.remove('hidden');
+  refreshTech();
+}
+function refreshTech() {
+  const t = $('#tech');
+  if (t.dataset.k !== techKey()) return openTech();
+  for (const b of t.querySelectorAll('[data-c]')) b.disabled = B.money < +b.dataset.c;
+  if (B.res) { $('#tresT').textContent = Math.ceil(B.res.t) + ' с'; $('#tresB').style.width = (1 - B.res.t / B.res.max) * 100 + '%'; }
+}
+function closeTech() { ui.tech = 0; $('#tech').classList.add('hidden'); }
+$('#tech').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled || !B) return;
+  audioInit();
+  if (b.dataset.x) { sfx('click'); return closeTech(); }
+  if (b.dataset.r) research(); else if (b.dataset.f) buyField(b.dataset.f);
+  openTech(); hud();
+});
+$('#bTech').addEventListener('click', () => { if (!B || B.mode === 'demo') return; audioInit(); sfx('click'); if (ui.tech) closeTech(); else openTech(); hud(); });
 
 // ---------- общие куски экранов ----------
 const stars = n => [1, 2, 3].map(i => `<span class="${i <= n ? '' : 'off'}">★</span>`).join('');
@@ -239,6 +290,8 @@ const SCREENS = {
   help: () => `<div class="win narrow"><div class="wh"><button class="back" data-a="${B && B.mode !== 'demo' ? 'pause' : 'title'}">← Назад</button><span>Как играть</span></div><div class="wb"><ul class="help">
     <li>Слева — ваша база, справа — <b>улей пришельцев</b>. Разрушьте улей раньше, чем пришельцы разрушат базу.</li>
     <li><b>Кредиты ₵</b> поступают постоянно и за каждого убитого пришельца. Тратьте их на бойцов и технику — карточки внизу.</li>
+    <li><b>Развитие базы 🔬</b>: бой начинается с пехоты (уровень базы I). За кредиты исследуйте уровни II–IV — откроются спецназ и лёгкая броня, тяжёлая техника, авиация и шагоходы, а база станет крепче. Там же <b>полевые улучшения</b> оружия, брони и логистики до конца боя.</li>
+    <li>Улей тоже растёт по ходу боя: на первых волнах идут простые пришельцы, затем он <b>эволюционирует</b> — появляются громилы, бомбардиры, хранители и носители.</li>
     <li><b>Турели</b> ставятся на базе: нажмите на позицию «+». Их можно улучшать до 3 уровня и продавать.</li>
     <li><b>Тактика</b>: «В атаку» — войска идут к улью; «Оборона» — держат позицию у базы, пока вы копите силы.</li>
     <li><b>Способности</b>: авиаудар, ЭМИ и ракетный удар — нажмите кнопку и укажите участок поля; десант срабатывает сразу.</li>
@@ -249,7 +302,7 @@ const SCREENS = {
     <li>За победы дают <b>медали 🎖</b>. В <b>штабе</b> на них покупают новых бойцов, технику, турели, позиции на базе, способности и улучшения.</li>
     <li><b>Звания</b>: каждого бойца, турель и способность можно повысить до ★★★. Звание даёт прибавку и новое умение: подствольник, двойной пуск ракет, полный пакет «Града», напалм, зенитный пулемёт на танке и другие.</li>
     <li><b>Ядерный удар</b> ☢️ — последний довод с 18-го уровня. Заряд копится 5 минут, пуск стоит много кредитов. Испепеляет всё в огромном радиусе и сносит треть улья — свои бойцы рядом с эпицентром тоже пострадают.</li>
-    <li>ПК: <kbd>A</kbd>/<kbd>D</kbd>, стрелки, колесо или перетаскивание — обзор; <kbd>1</kbd>–<kbd>0</kbd> войска; <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> способности; <kbd>T</kbd> тактика; <kbd>F</kbd> скорость; <kbd>Esc</kbd> пауза.</li>
+    <li>ПК: <kbd>A</kbd>/<kbd>D</kbd>, стрелки, колесо или перетаскивание — обзор; <kbd>1</kbd>–<kbd>0</kbd> войска; <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> способности; <kbd>R</kbd> развитие базы; <kbd>T</kbd> тактика; <kbd>F</kbd> скорость; <kbd>Esc</kbd> пауза.</li>
     <li>Телефон: проведите пальцем по полю боя или по полосе карты сверху, чтобы осмотреться.</li></ul></div></div>`,
   pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.endless ? B.M.n : `Уровень ${B.M.L} · ${B.M.n}`} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
     <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">↻ Начать заново</button><button class="btn" data-a="help">❓ Как играть</button>
@@ -262,13 +315,13 @@ const SCREENS = {
     const next = r.win && B.li + 1 < LEVELS.length;
     return `<div class="win narrow"><div class="res ${r.win ? 'win' : 'lose'}"><h1>${r.win ? (B.M.final ? 'ВТОРЖЕНИЕ ОСТАНОВЛЕНО' : 'ПОБЕДА') : 'ПОРАЖЕНИЕ'}</h1>
       ${r.win ? `<div class="stars">${[1, 2, 3].map(i => `<span class="${i <= r.stars ? '' : 'off'}" style="animation-delay:${.2 + i * .25}s">★</span>`).join('')}</div>` : '<p>Пришельцы прорвали оборону. Усильте армию в штабе или смените тактику: турели, оборона, способности.</p>'}
-      <div class="stats"><div>Уровень<b>${B.M.L}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Потери<b>${B.lost}</b></div>${B.M.nests ? `<div>Гнёзда<b>${B.nestKills}/${B.M.nests}</b></div>` : ''}<div>Снабжение<b>${B.supplies}</b></div><div>Медали<b>+${r.medals}</b></div></div>
+      <div class="stats"><div>Уровень<b>${B.M.L}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Потери<b>${B.lost}</b></div><div>База<b>${ROMAN_N[B.tier]}</b></div>${B.M.nests ? `<div>Гнёзда<b>${B.nestKills}/${B.M.nests}</b></div>` : ''}<div>Снабжение<b>${B.supplies}</b></div><div>Медали<b>+${r.medals}</b></div></div>
       ${r.unl.length ? `<div class="unl">🔓 В штабе доступно: ${r.unl.join(', ')}</div>` : ''}
       <div class="btns">${next ? '<button class="btn gold" data-a="next">▶ Следующий уровень</button>' : ''}${hqBtn}<button class="btn ${r.win ? '' : 'gold'}" data-a="restart">↻ ${r.win ? 'Переиграть' : 'Ещё раз'}</button><button class="btn" data-a="map">Карта</button></div></div></div>`;
   },
 };
 function openScreen(name, data) {
-  ui.screen = name; closePop();
+  ui.screen = name; closePop(); closeTech();
   if (B && B.mode !== 'demo') { B.paused = true; B.targeting = null; }
   const s = $('#screen'), sc = s.querySelector('.wb'), keep = sc && s.dataset.n === name + ui.tab ? sc.scrollTop : 0;
   s.className = 'on s-' + name; s.innerHTML = SCREENS[name](data); s.dataset.n = name + ui.tab;
@@ -277,13 +330,13 @@ function openScreen(name, data) {
 }
 function closeScreen() { ui.screen = null; $('#screen').className = ''; $('#screen').innerHTML = ''; if (B) B.paused = false; }
 function startBattle(mode, li) {
-  closeScreen(); closePop();
+  closeScreen(); closePop(); closeTech();
   $('#hud').classList.remove('hidden'); resize();
   newBattle(mode, li); buildHud(); hud(); resize(); clampCam();
   const M = B.M, fresh = M.pool && M.pool.filter(p => ALIENS[p[0]].lvl === M.L && M.L > 1).map(p => ALIENS[p[0]].n);
   toast(mode === 'endless' ? 'Держитесь как можно дольше!' : fresh && fresh.length ? `Новый враг: ${fresh.join(', ')}` : B.nestsAlive ? `Улей под щитом, пока живы гнёзда (${B.nestsAlive})` : 'Вызывайте войска карточками внизу. Турели — позиции «+» на базе');
 }
-function toDemo() { closePop(); $('#hud').classList.add('hidden'); resize(); newBattle('demo'); }
+function toDemo() { closePop(); closeTech(); $('#hud').classList.add('hidden'); resize(); newBattle('demo'); }
 function toMenu() { toDemo(); openScreen('title'); }
 function finishBattle() {
   if (B.M.endless) {
@@ -342,7 +395,7 @@ function tap(sx, sy) {
     const s = SLOTS[i];
     if (Math.hypot(wx - s.x, wy - (s.y - 10)) < 26) { sfx('click'); if (ui.pop === i) closePop(); else openPop(i); return; }
   }
-  closePop();
+  closePop(); closeTech();
 }
 cv.addEventListener('pointerdown', e => {
   audioInit();
@@ -387,12 +440,13 @@ addEventListener('keydown', e => {
   if (!B || B.mode === 'demo' || e.repeat) return;
   audioInit();
   if (ui.screen) { if (e.code === 'Escape' && ui.screen === 'pause') closeScreen(); return; }
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (B.targeting) { B.targeting = null; hud(); } else if (ui.pop != null) closePop(); else if (!B.over) openScreen('pause'); return; }
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (B.targeting) { B.targeting = null; hud(); } else if (ui.pop != null) closePop(); else if (ui.tech) closeTech(); else if (!B.over) openScreen('pause'); return; }
   const n = /^Digit([0-9])$/.exec(e.code);
   if (n) { const c = document.querySelectorAll('.card')[(+n[1] + 9) % 10]; if (c) { deploy(c.dataset.u); hud(); } return; }
   const ai = ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB'].indexOf(e.code);
   if (ai >= 0) { const a = document.querySelectorAll('.abil')[ai]; if (a) useAbil(a.dataset.a); return; }
   if (e.code === 'KeyT') $('#bStance').click();
+  if (e.code === 'KeyR') $('#bTech').click();
   if (e.code === 'KeyF') $('#bSpeed').click();
 });
 addEventListener('keyup', e => { keys[e.code] = 0; });
@@ -437,4 +491,4 @@ toMenu();
 requestAnimationFrame(frame);
 
 // отладочный доступ для автотестов
-window._dbg = {get B() { return B; }, get S() { return S; }, set S(v) { S = v; }, update, deploy, cast, buildTurret, startBattle, spawn, finishBattle, buy, canBuy, defSave};
+window._dbg = {get B() { return B; }, get S() { return S; }, set S(v) { S = v; }, update, deploy, cast, buildTurret, startBattle, spawn, finishBattle, buy, canBuy, defSave, research, buyField};

@@ -4,35 +4,36 @@ const WORLD = 3200, X0 = 205, X1 = WORLD - 215;
 
 // fire: способ стрельбы; w/h — габариты; mz — точка вылета относительно ног
 // lvl — с какого уровня можно купить в штабе, price — цена в медалях (0 — есть с начала)
+// tier — с какого уровня базы боец доступен в бою (базу развивают прямо во время боя)
 const UNITS = {
-  rifle:  {n:'Автоматчик', d:'Основа армии. Стреляет и по воздушным целям', cost:50, cd:1.6, hp:100, dmg:11, rate:.5, range:200, sp:52, air:1, w:14, h:32, mz:[18,-21], fire:'bullet', snd:'rifle', lvl:1, price:0, piv:[0,-24], sc:1.2},
-  rpg:    {n:'Гранатомётчик', d:'Ракета по площади, двойной урон по бронированным', cost:120, cd:3.5, hp:110, dmg:48, rate:2.4, range:270, sp:46, splash:55, anti:2, w:14, h:32, mz:[19,-27], fire:'rocket', snd:'rocket', lvl:1, price:0, piv:[0,-24], sc:1.2},
-  mg:     {n:'Пулемётчик', d:'Шквальный огонь по рою и летающим целям', cost:150, cd:4, hp:180, dmg:7, rate:.11, range:230, sp:40, air:1, w:16, h:32, mz:[23,-19], fire:'bullet', snd:'mg', lvl:2, price:8, piv:[0,-24], sc:1.2},
-  medic:  {n:'Медик', d:'Лечит раненых бойцов поблизости', cost:110, cd:5, hp:110, dmg:7, rate:.7, range:160, sp:50, heal:16, healR:130, w:14, h:32, mz:[14,-21], fire:'bullet', snd:'pistol', lvl:3, price:10, piv:[0,-24], sc:1.2},
-  sniper: {n:'Снайпер', d:'Огромная дальность и урон. Держится за спинами', cost:180, cd:6, hp:80, dmg:130, rate:2.6, range:520, sp:44, air:1, back:1, w:14, h:32, mz:[26,-21], fire:'bullet', snd:'sniper', lvl:4, price:12, piv:[0,-24], sc:1.2},
-  shield: {n:'Штурмовик', d:'Щит и дробовик. Принимает удар на себя', cost:140, cd:4.5, hp:340, armor:.3, dmg:26, rate:1.1, range:80, sp:44, w:18, h:34, mz:[22,-24], fire:'bullet', snd:'shotgun', lvl:5, price:14, piv:[0,-24], sc:1.2},
-  drone:  {n:'Ударный дрон', d:'Летает. Недосягаем для ближнего боя', cost:200, cd:6, hp:120, dmg:20, rate:.45, range:190, sp:80, fly:1, air:1, mech:1, w:30, h:14, mz:[16,5], fire:'bullet', snd:'mg', lvl:6, price:16, piv:[4,3], aimMin:-.4, aimMax:.9},
-  apc:    {n:'БТР', d:'Быстрая броня. Автопушка бьёт и по воздуху', cost:260, cd:8, hp:760, armor:.25, armored:1, mech:1, dmg:16, rate:.2, range:240, sp:62, air:1, w:72, h:34, mz:[46,-31], fire:'bullet', snd:'autocannon', lvl:7, price:18, piv:[8,-34], aimMin:-1.1, aimMax:.1},
-  exo:    {n:'Экзоскелет', d:'Огнемёт и тяжёлая броня. Выжигает рой', cost:320, cd:9, hp:700, armor:.3, armored:1, mech:1, dmg:10, rate:.1, range:115, sp:36, w:30, h:46, mz:[30,-27], fire:'flame', snd:'flame', lvl:10, price:24, piv:[4,-30], aimMin:-.35, aimMax:.3},
-  tank:   {n:'Танк', d:'Мощный снаряд по площади и толстая броня', cost:450, cd:14, hp:1300, armor:.35, armored:1, mech:1, dmg:135, rate:2.8, range:340, sp:28, splash:75, w:84, h:36, mz:[66,-30], fire:'shell', snd:'cannon', lvl:11, price:28, piv:[4,-31], aimMin:-.3, aimMax:.08},
-  mlrs:   {n:'РСЗО «Град»', d:'Реактивная система залпового огня: шесть ракет по площади издалека', cost:420, cd:14, hp:520, armor:.2, armored:1, mech:1, dmg:52, rate:7, range:560, splash:52, salvo:6, sp:32, back:1, w:80, h:40, mz:[6,-27.5], fire:'salvo', snd:'rocket', lvl:13, price:32, piv:[-6,-25]},
-  heli:   {n:'Боевой вертолёт', d:'Летает высоко. Ракеты по земле и воздуху', cost:480, cd:16, hp:700, armor:.15, mech:1, fly:1, air:1, dmg:42, rate:1.5, range:290, splash:42, sp:68, alt:[165,195], w:76, h:26, mz:[26,10], fire:'rocket', snd:'rocket', lvl:15, price:36},
-  mech:   {n:'Шагоход «Молот»', d:'Рельсотрон пробивает всех врагов на линии огня', cost:700, cd:22, hp:2300, armor:.4, armored:1, mech:1, dmg:300, rate:3.2, range:430, sp:22, w:60, h:80, mz:[52,-61], fire:'rail', snd:'rail', lvl:17, price:42, piv:[-2,-61], aimMin:-.5, aimMax:.15},
+  rifle:  {n:'Автоматчик', d:'Основа армии. Стреляет и по воздушным целям', cost:50, cd:1.6, hp:100, dmg:11, rate:.5, range:200, sp:52, air:1, w:14, h:32, mz:[18,-21], fire:'bullet', snd:'rifle', tier:1, lvl:1, price:0, piv:[0,-24], sc:1.2},
+  rpg:    {n:'Гранатомётчик', d:'Ракета по площади, двойной урон по бронированным', cost:120, cd:3.5, hp:110, dmg:48, rate:2.4, range:270, sp:46, splash:55, anti:2, w:14, h:32, mz:[19,-27], fire:'rocket', snd:'rocket', tier:1, lvl:1, price:0, piv:[0,-24], sc:1.2},
+  mg:     {n:'Пулемётчик', d:'Шквальный огонь по рою и летающим целям', cost:150, cd:4, hp:180, dmg:7, rate:.11, range:230, sp:40, air:1, w:16, h:32, mz:[23,-19], fire:'bullet', snd:'mg', tier:1, lvl:2, price:8, piv:[0,-24], sc:1.2},
+  medic:  {n:'Медик', d:'Лечит раненых бойцов поблизости', cost:110, cd:5, hp:110, dmg:7, rate:.7, range:160, sp:50, heal:16, healR:130, w:14, h:32, mz:[14,-21], fire:'bullet', snd:'pistol', tier:1, lvl:3, price:10, piv:[0,-24], sc:1.2},
+  sniper: {n:'Снайпер', d:'Огромная дальность и урон. Держится за спинами', cost:180, cd:6, hp:80, dmg:130, rate:2.6, range:520, sp:44, air:1, back:1, w:14, h:32, mz:[26,-21], fire:'bullet', snd:'sniper', tier:2, lvl:4, price:12, piv:[0,-24], sc:1.2},
+  shield: {n:'Штурмовик', d:'Щит и дробовик. Принимает удар на себя', cost:140, cd:4.5, hp:340, armor:.3, dmg:26, rate:1.1, range:80, sp:44, w:18, h:34, mz:[22,-24], fire:'bullet', snd:'shotgun', tier:2, lvl:5, price:14, piv:[0,-24], sc:1.2},
+  drone:  {n:'Ударный дрон', d:'Летает. Недосягаем для ближнего боя', cost:200, cd:6, hp:120, dmg:20, rate:.45, range:190, sp:80, fly:1, air:1, mech:1, w:30, h:14, mz:[16,5], fire:'bullet', snd:'mg', tier:2, lvl:6, price:16, piv:[4,3], aimMin:-.4, aimMax:.9},
+  apc:    {n:'БТР', d:'Быстрая броня. Автопушка бьёт и по воздуху', cost:260, cd:8, hp:760, armor:.25, armored:1, mech:1, dmg:16, rate:.2, range:240, sp:62, air:1, w:72, h:34, mz:[46,-31], fire:'bullet', snd:'autocannon', tier:2, lvl:7, price:18, piv:[8,-34], aimMin:-1.1, aimMax:.1},
+  exo:    {n:'Экзоскелет', d:'Огнемёт и тяжёлая броня. Выжигает рой', cost:320, cd:9, hp:700, armor:.3, armored:1, mech:1, dmg:10, rate:.1, range:115, sp:36, w:30, h:46, mz:[30,-27], fire:'flame', snd:'flame', tier:3, lvl:10, price:24, piv:[4,-30], aimMin:-.35, aimMax:.3},
+  tank:   {n:'Танк', d:'Мощный снаряд по площади и толстая броня', cost:450, cd:14, hp:1300, armor:.35, armored:1, mech:1, dmg:135, rate:2.8, range:340, sp:28, splash:75, w:84, h:36, mz:[66,-30], fire:'shell', snd:'cannon', tier:3, lvl:11, price:28, piv:[4,-31], aimMin:-.3, aimMax:.08},
+  mlrs:   {n:'РСЗО «Град»', d:'Реактивная система залпового огня: шесть ракет по площади издалека', cost:420, cd:14, hp:520, armor:.2, armored:1, mech:1, dmg:52, rate:7, range:560, splash:52, salvo:6, sp:32, back:1, w:80, h:40, mz:[6,-27.5], fire:'salvo', snd:'rocket', tier:3, lvl:13, price:32, piv:[-6,-25]},
+  heli:   {n:'Боевой вертолёт', d:'Летает высоко. Ракеты по земле и воздуху', cost:480, cd:16, hp:700, armor:.15, mech:1, fly:1, air:1, dmg:42, rate:1.5, range:290, splash:42, sp:68, alt:[165,195], w:76, h:26, mz:[26,10], fire:'rocket', snd:'rocket', tier:4, lvl:15, price:36},
+  mech:   {n:'Шагоход «Молот»', d:'Рельсотрон пробивает всех врагов на линии огня', cost:700, cd:22, hp:2300, armor:.4, armored:1, mech:1, dmg:300, rate:3.2, range:430, sp:22, w:60, h:80, mz:[52,-61], fire:'rail', snd:'rail', tier:4, lvl:17, price:42, piv:[-2,-61], aimMin:-.5, aimMax:.15},
 };
 const UNIT_ORDER = ['rifle', 'rpg', 'mg', 'medic', 'sniper', 'shield', 'drone', 'apc', 'exo', 'tank', 'mlrs', 'heli', 'mech'];
 
-// lvl — с какого уровня появляется в улье, wt — частота
+// lvl — с какого уровня появляется в улье, wt — частота, wv — с какой волны боя улей «дорастает» до этого вида
 const ALIENS = {
-  crawler: {n:'Ползун', d:'Быстрый и слабый. Нападает роем', hp:45, dmg:8, rate:.55, range:20, sp:110, cost:10, reward:10, w:26, h:14, mz:[14,-8], lvl:1, wt:5, sc:1.15},
-  warrior: {n:'Воин', d:'Когти-клинки, ближний бой', hp:140, dmg:17, rate:.95, range:24, sp:55, cost:22, reward:20, w:20, h:36, mz:[14,-24], lvl:1, wt:4, sc:1.15},
-  spitter: {n:'Плевун', d:'Плюётся кислотой издалека', hp:95, dmg:22, rate:1.9, range:230, sp:44, cost:30, reward:26, fire:'acid', splash:34, w:24, h:28, mz:[12,-20], snd:'acid', lvl:2, wt:3, sc:1.15},
-  flyer:   {n:'Скат', d:'Летает, недосягаем для ближнего боя', hp:110, dmg:14, rate:1, range:160, sp:72, fly:1, air:1, cost:34, reward:30, fire:'plasma', w:44, h:12, mz:[16,2], snd:'plasma', lvl:3, wt:3, sc:1.1},
-  brute:   {n:'Громила', d:'Бронированное чудовище', hp:750, armor:.25, armored:1, dmg:48, rate:1.5, range:32, sp:30, cost:90, reward:80, w:46, h:66, mz:[24,-30], lvl:5, wt:1.6},
-  weaver:  {n:'Ткач', d:'Лечит пришельцев рядом. Убивайте первым', hp:170, dmg:10, rate:1.2, range:180, sp:40, heal:18, healR:140, cost:55, reward:45, fire:'plasma', w:26, h:44, mz:[10,-34], snd:'plasma', lvl:6, wt:1.2, sc:1.1},
-  stalker: {n:'Невидимка', d:'Невидим, пока не подберётся вплотную', hp:130, dmg:22, rate:.8, range:24, sp:85, cloak:1, cost:40, reward:36, w:20, h:34, mz:[14,-22], lvl:7, wt:1.2, sc:1.15},
-  bomber:  {n:'Бомбардир', d:'Летает и сбрасывает кислоту на наземные цели', hp:170, dmg:28, rate:2.2, range:120, sp:52, fly:1, noAir:1, cost:46, reward:42, fire:'acid', splash:50, w:52, h:16, mz:[0,10], snd:'acid', lvl:8, wt:1.5, sc:1.1},
-  shielder:{n:'Хранитель', d:'Поле: пришельцы рядом (кроме боссов) получают на 30% меньше урона', hp:280, dmg:12, rate:1.3, range:170, sp:36, aura:130, cost:62, reward:56, fire:'plasma', w:28, h:46, mz:[10,-36], snd:'plasma', lvl:11, wt:1.2, sc:1.1},
-  carrier: {n:'Носитель', d:'Медленный. На ходу выпускает ползунов', hp:950, armor:.2, armored:1, dmg:22, rate:1.4, range:30, sp:22, spawn:'crawler', spawnT:4.5, cost:120, reward:110, w:64, h:54, mz:[30,-20], lvl:13, wt:1},
+  crawler: {n:'Ползун', d:'Быстрый и слабый. Нападает роем', hp:45, dmg:8, rate:.55, range:20, sp:110, cost:10, reward:10, w:26, h:14, mz:[14,-8], wv:0, lvl:1, wt:5, sc:1.15},
+  warrior: {n:'Воин', d:'Когти-клинки, ближний бой', hp:140, dmg:17, rate:.95, range:24, sp:55, cost:22, reward:20, w:20, h:36, mz:[14,-24], wv:0, lvl:1, wt:4, sc:1.15},
+  spitter: {n:'Плевун', d:'Плюётся кислотой издалека', hp:95, dmg:22, rate:1.9, range:230, sp:44, cost:30, reward:26, fire:'acid', splash:34, w:24, h:28, mz:[12,-20], snd:'acid', wv:0, lvl:2, wt:3, sc:1.15},
+  flyer:   {n:'Скат', d:'Летает, недосягаем для ближнего боя', hp:110, dmg:14, rate:1, range:160, sp:72, fly:1, air:1, cost:34, reward:30, fire:'plasma', w:44, h:12, mz:[16,2], snd:'plasma', wv:1, lvl:3, wt:3, sc:1.1},
+  brute:   {n:'Громила', d:'Бронированное чудовище', hp:750, armor:.25, armored:1, dmg:48, rate:1.5, range:32, sp:30, cost:90, reward:80, w:46, h:66, mz:[24,-30], wv:2, lvl:5, wt:1.6},
+  weaver:  {n:'Ткач', d:'Лечит пришельцев рядом. Убивайте первым', hp:170, dmg:10, rate:1.2, range:180, sp:40, heal:18, healR:140, cost:55, reward:45, fire:'plasma', w:26, h:44, mz:[10,-34], snd:'plasma', wv:1, lvl:6, wt:1.2, sc:1.1},
+  stalker: {n:'Невидимка', d:'Невидим, пока не подберётся вплотную', hp:130, dmg:22, rate:.8, range:24, sp:85, cloak:1, cost:40, reward:36, w:20, h:34, mz:[14,-22], wv:2, lvl:7, wt:1.2, sc:1.15},
+  bomber:  {n:'Бомбардир', d:'Летает и сбрасывает кислоту на наземные цели', hp:170, dmg:28, rate:2.2, range:120, sp:52, fly:1, noAir:1, cost:46, reward:42, fire:'acid', splash:50, w:52, h:16, mz:[0,10], snd:'acid', wv:2, lvl:8, wt:1.5, sc:1.1},
+  shielder:{n:'Хранитель', d:'Поле: пришельцы рядом (кроме боссов) получают на 30% меньше урона', hp:280, dmg:12, rate:1.3, range:170, sp:36, aura:130, cost:62, reward:56, fire:'plasma', w:28, h:46, mz:[10,-36], snd:'plasma', wv:3, lvl:11, wt:1.2, sc:1.1},
+  carrier: {n:'Носитель', d:'Медленный. На ходу выпускает ползунов', hp:950, armor:.2, armored:1, dmg:22, rate:1.4, range:30, sp:22, spawn:'crawler', spawnT:4.5, cost:120, reward:110, w:64, h:54, mz:[30,-20], wv:3, lvl:13, wt:1},
   titan:   {n:'Титан', d:'Исполинский шагоход с лучевой пушкой', hp:4500, armor:.35, armored:1, dmg:120, rate:3, range:290, splash:95, sp:15, cost:0, reward:600, fire:'beam', boss:1, w:110, h:150, mz:[62,-118], snd:'beam'},
   queen:   {n:'Королева улья', d:'Повелительница вторжения. Плюётся кислотой и зовёт воинов', hp:15000, armor:.35, armored:1, dmg:80, rate:2.4, range:330, splash:65, salvo:3, sp:11, spawn:'warrior', spawnT:8, cost:0, reward:1500, fire:'acid', boss:1, w:150, h:130, mz:[74,-92], snd:'acid'},
 };
@@ -42,11 +43,11 @@ for (const tbl of [UNITS, ALIENS]) for (const id in tbl) { const d = tbl[id]; if
 const ALIEN_ORDER = ['crawler', 'warrior', 'spitter', 'flyer', 'brute', 'weaver', 'stalker', 'bomber', 'shielder', 'carrier'];
 
 const TURRETS = {
-  mg:     {n:'Пулемётная турель', d:'Скорострельная, по земле и воздуху', cost:200, dmg:9, rate:.13, range:380, air:1, ground:1, fire:'bullet', snd:'mg', len:22, lvl:1, price:0},
-  rocket: {n:'Ракетная установка', d:'Ракеты по площади, только наземные цели', cost:350, dmg:70, rate:2, range:440, splash:60, ground:1, anti:1.5, fire:'rocket', snd:'rocket', len:20, lvl:2, price:10},
-  aa:     {n:'Зенитка', d:'Сбивает летающих пришельцев', cost:260, dmg:42, rate:.5, range:520, air:1, flakR:44, fire:'flak', snd:'flak', len:26, lvl:3, price:10},
-  mortar: {n:'Миномёт', d:'Огромная дальность, урон по площади', cost:450, dmg:110, rate:3.2, range:820, minr:240, splash:85, ground:1, fire:'mortar', snd:'mortar', len:18, lvl:7, price:18},
-  laser:  {n:'Лазерная пушка', d:'Непрерывный луч по любым целям, видит невидимок', cost:600, dmg:7.5, rate:.1, range:470, air:1, ground:1, seeCloak:1, fire:'laser', snd:'laser', len:24, lvl:14, price:30},
+  mg:     {n:'Пулемётная турель', d:'Скорострельная, по земле и воздуху', cost:200, dmg:9, rate:.13, range:380, air:1, ground:1, fire:'bullet', snd:'mg', len:22, tier:1, lvl:1, price:0},
+  rocket: {n:'Ракетная установка', d:'Ракеты по площади, только наземные цели', cost:350, dmg:70, rate:2, range:440, splash:60, ground:1, anti:1.5, fire:'rocket', snd:'rocket', len:20, tier:1, lvl:2, price:10},
+  aa:     {n:'Зенитка', d:'Сбивает летающих пришельцев', cost:260, dmg:42, rate:.5, range:520, air:1, flakR:44, fire:'flak', snd:'flak', len:26, tier:1, lvl:3, price:10},
+  mortar: {n:'Миномёт', d:'Огромная дальность, урон по площади', cost:450, dmg:110, rate:3.2, range:820, minr:240, splash:85, ground:1, fire:'mortar', snd:'mortar', len:18, tier:2, lvl:7, price:18},
+  laser:  {n:'Лазерная пушка', d:'Непрерывный луч по любым целям, видит невидимок', cost:600, dmg:7.5, rate:.1, range:470, air:1, ground:1, seeCloak:1, fire:'laser', snd:'laser', len:24, tier:3, lvl:14, price:30},
 };
 const TURRET_ORDER = ['mg', 'rocket', 'aa', 'mortar', 'laser'];
 const SLOTS = [{x:152, y:-150}, {x:93, y:-222}, {x:186, y:-62}, {x:26, y:-176}, {x:152, y:-100}];
@@ -119,8 +120,20 @@ const UPGRADES = {
   sky:    {n:'Авиаподдержка', i:'🛩️', d:'−15% перезарядки способностей', max:3, c0:5},
   walls:  {n:'Укрепления', i:'🧱', d:'+15% прочности базы', max:6, c0:3},
   eng:    {n:'Инженеры', i:'🔧', d:'+15% урона турелей, −8% их цены', max:6, c0:3},
+  sci:    {n:'НИИ', i:'🔬', d:'Исследования в бою: −20% времени и −10% цены', max:3, c0:4},
 };
-const UPG_TROOPS = ['armor', 'ammo', 'supply', 'budget', 'train', 'sky'], UPG_BASE = ['walls', 'eng'];
+const UPG_TROOPS = ['armor', 'ammo', 'supply', 'budget', 'train', 'sky'], UPG_BASE = ['walls', 'eng', 'sci'];
+
+// ---------- развитие базы в бою ----------
+// бой начинается с уровня базы I (пехота); следующий уровень исследуется за кредиты и время
+const TIERS = [null, {n:'Пехота'}, {n:'Спецназ и лёгкая броня', cost:350, t:18}, {n:'Тяжёлая техника', cost:800, t:26}, {n:'Авиация и шагоходы', cost:1200, t:32}];
+// полевые улучшения: n-й уровень требует уровня базы n, действуют до конца боя
+const FIELD = {
+  wpn: {n:'Оружие', i:'🔫', d:'+12% урона войскам', c:[200, 450, 800]},
+  arm: {n:'Броня', i:'🛡️', d:'+15% прочности войскам', c:[200, 450, 800]},
+  log: {n:'Логистика', i:'🚚', d:'+2 ₵/с к доходу', c:[250, 500, 850]},
+};
+const FIELD_ORDER = ['wpn', 'arm', 'log'];
 
 // ---------- 20 уровней ----------
 const CHAPTERS = ['Первый контакт', 'Огненный пояс', 'Холодный фронт', 'Сердце улья'];
@@ -151,7 +164,7 @@ const LEVELS = LEVELS_RAW.map(([n, theme, night, d], i) => {
   const L = i + 1;
   const pool = ALIEN_ORDER.filter(id => ALIENS[id].lvl <= L).map(id => {
     const a = ALIENS[id], w = id === 'crawler' ? Math.max(2, a.wt - L * .15) : a.wt;
-    return [id, w, a.lvl === L && L > 1 ? 1 : 0];
+    return [id, w, Math.max(a.lvl === L && L > 1 ? 1 : 0, a.wv)];
   });
   return {L, n, theme, night, d, chapter: Math.floor(i / 5),
     ebase: L === 20 ? 15000 : Math.round((3000 + 360 * (L - 1) + 40 * Math.max(0, L - 12) ** 2) / 100) * 100,

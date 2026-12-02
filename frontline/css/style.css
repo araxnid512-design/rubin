@@ -13,7 +13,7 @@ kbd{font-family:inherit}
 /* ================= HUD ================= */
 #hud{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);pointer-events:none}
 #hud>*{position:absolute}
-#hud button,#mini,#pop{pointer-events:auto}
+#hud button,#mini,#pop,#tech{pointer-events:auto}
 
 #top{left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:6px 10px;background:linear-gradient(#000c,#0000)}
 .side{flex:1;min-width:0;max-width:340px}
@@ -52,6 +52,16 @@ kbd{font-family:inherit}
 #bStance{flex:none;width:70px;height:76px;background:linear-gradient(#2a3220f0,#151a10f0);border:1px solid var(--line2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:22px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
 #bStance small{font-size:9.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
 #bStance.hold{border-color:#5aa0e0;background:linear-gradient(#1c2a3af0,#0e1620f0)}
+#bTech{flex:none;width:70px;height:76px;position:relative;overflow:hidden;background:linear-gradient(#1e2c36f0,#0e151bf0);border:1px solid #4a7aa0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:22px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+#bTech small{font-size:9.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+#bTech .rb{position:absolute;left:0;bottom:0;height:5px;width:0;background:linear-gradient(90deg,#3a90d0,#90e0ff)}
+#bTech.ready{border-color:var(--acc);animation:techglow .8s infinite alternate}
+#bTech.on{border-color:#fff;background:linear-gradient(#2c4458f0,#14202af0)}
+@keyframes techglow{to{box-shadow:0 0 16px #f0c04077 inset}}
+.card .lk{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(8,12,16,.74);font-style:normal;font-size:13px;color:#9cc8f0;line-height:1.1}
+.card .lk b{font-size:10px;font-weight:900;letter-spacing:.04em}
+.card.lock .lk{display:flex}
+.card.lock{border-color:#34424e}
 #cards{display:flex;gap:6px;flex:1;overflow-x:auto;scrollbar-width:none;padding-top:4px}
 #cards::-webkit-scrollbar{display:none}
 .card{flex:none;width:74px;height:76px;position:relative;background:linear-gradient(#2c3522f0,#141810f0);border:1px solid var(--line2);display:flex;flex-direction:column;align-items:center;overflow:hidden;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);transition:transform .08s}
@@ -85,7 +95,7 @@ kbd{font-family:inherit}
 .abil.on{border-color:#fff;background:radial-gradient(circle,#7a4a20,#3a2010);animation:pulse .6s infinite alternate}
 @keyframes pulse{to{box-shadow:0 0 18px #ffb050 inset}}
 
-#pop{width:280px;background:linear-gradient(#1e2418f6,#11140df6);border:1px solid var(--line2);padding:6px;box-shadow:0 8px 30px #000a;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
+#pop,#tech{width:280px;background:linear-gradient(#1e2418f6,#11140df6);border:1px solid var(--line2);padding:6px;box-shadow:0 8px 30px #000a;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
 .ph{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:13px;color:var(--acc);padding:2px 4px 6px;text-transform:uppercase;letter-spacing:.06em}
 .ph button{width:24px;height:24px;background:#3a201c;border:1px solid #a04a3a;font-size:12px}
 .topt{display:flex;align-items:center;gap:8px;width:100%;padding:3px 6px 3px 3px;margin-bottom:4px;background:#0b0d09;border:1px solid var(--line);text-align:left}
@@ -99,6 +109,16 @@ kbd{font-family:inherit}
 .tinfo{display:flex;gap:8px;align-items:center;font-size:12px;color:#d0d4c0;line-height:1.5;padding:0 4px 6px}
 .tinfo canvas{width:54px;height:40px}
 .prow{display:flex;gap:6px}
+#tech{left:10px;bottom:96px;width:310px;max-height:calc(100% - 150px);overflow-y:auto}
+.tiers{display:flex;gap:3px;padding:0 4px 6px}
+.tiers i{flex:1;font-style:normal;text-align:center;font-size:10px;font-weight:900;padding:2px 0;background:#0b0d09;border:1px solid var(--line);color:var(--mut)}
+.tiers i.on{background:linear-gradient(#3a6a90,#1c3448);border-color:#6ab0e0;color:#fff}
+.tiers i.go{border-color:#6ab0e0;color:#9cc8f0}
+.topt .em{width:32px;flex:none;text-align:center;font-size:20px}
+.tres{padding:4px 6px 8px;font-size:12px;color:#cfe4f4}
+.tres .bar{height:6px;background:#000a;border:1px solid #2a4458;margin-top:4px}
+.tres .bar i{display:block;height:100%;background:linear-gradient(90deg,#3a90d0,#90e0ff)}
+.tsub{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);padding:2px 4px 4px}
 .prow .btn{flex:1;padding:7px 6px;font-size:12px}
 
 /* ================= экраны ================= */
@@ -205,6 +225,8 @@ kbd{font-family:inherit}
 .pips{display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle}
 .pips i{width:9px;height:9px;background:#000;border:1px solid var(--line2);transform:skew(-15deg)}
 .pips i.on{background:var(--acc);border-color:var(--acc)}
+.topt .pips{display:inline-flex;flex-direction:row;flex:none}
+.topt b{white-space:nowrap}
 .uc .btn{padding:6px 10px;font-size:12px}
 .medals{font-size:15px;color:var(--acc);font-weight:900;letter-spacing:0}
 
@@ -240,7 +262,9 @@ kbd{font-family:inherit}
   #tip{top:54px;font-size:11.5px}
   #banner b{font-size:26px}#banner span{font-size:12px}
   #bottom{padding:5px 6px;gap:5px}
-  #bStance{width:52px;height:58px;font-size:17px}#bStance small{font-size:8px}
+  #bStance,#bTech{width:52px;height:58px;font-size:17px}#bStance small,#bTech small{font-size:8px}
+  #tech{bottom:72px;width:290px;max-height:calc(100% - 110px)}
+  .tres{padding:2px 6px 5px;font-size:11px;line-height:1.3}.tiers{padding-bottom:4px}.tsub{padding:0 4px 3px}
   .card{width:58px;height:58px}
   .card canvas{width:48px;height:32px;margin-top:2px}
   .card .nm{display:none}
@@ -274,7 +298,8 @@ kbd{font-family:inherit}
 }
 @media (max-height:360px){
   .abil{width:42px;height:52px}.abil span{font-size:17px}.abil small{font-size:6.5px}.abil b{font-size:14px}
-  #bStance{width:44px;height:52px;font-size:15px}#bStance small{font-size:7px}
+  #bStance,#bTech{width:44px;height:52px;font-size:15px}#bStance small,#bTech small{font-size:7px}
+  #tech{bottom:64px;max-height:calc(100% - 96px)}
   .card,#cards.many .card{width:50px;height:52px}.card canvas,#cards.many .card canvas{width:42px;height:28px}
   #abils{gap:4px}
   .rank small{font-size:9.5px!important}

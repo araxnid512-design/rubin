@@ -35,6 +35,8 @@ const lv = id => S.upg[id] || 0;
 const upgCost = id => UPGRADES[id].c0 * (lv(id) + 1);
 const reached = () => Math.min(20, S.done + 1);
 const turCost = id => Math.round(TURRETS[id].cost * (1 - .08 * lv('eng')));
+const tierCost = n => Math.round(TIERS[n].cost * (1 - .1 * lv('sci')));
+const tierTime = n => TIERS[n].t * (1 - .2 * lv('sci'));
 const rk = key => (S.rank && S.rank[key]) || 0;
 const KIND_KEY = {unit: 'u:', turret: 't:', abil: 'a:'};
 function rankBase(key) { const id = key.slice(2), tbl = key[0] === 'u' ? UNITS : key[0] === 't' ? TURRETS : ABILS; return Math.max(4, Math.round(tbl[id].price * .35)); }
@@ -129,7 +131,7 @@ function newBattle(mode, li) {
   for (const id of UNIT_ORDER) defs[id] = demo ? UNITS[id] : applyRanks(UNITS[id], 'u:' + id, rk('u:' + id));
   for (const id of TURRET_ORDER) tdefs[id] = demo ? TURRETS[id] : applyRanks(TURRETS[id], 't:' + id, rk('t:' + id));
   for (const id of ABIL_ORDER) { adefs[id] = applyRanks(ABILS[id], 'a:' + id, demo ? 0 : rk('a:' + id)); adefs[id].cd *= 1 - .15 * lv('sky'); }
-  B = {mode, li, M, ul, defs, tdefs, adefs, nukes: [], flash: 0, drops: [], planes: [], pods: [], amb: [], bgJets: [], dropT: 40, ambT: 2, jetT: 12, emitT: 0, nestKills: 0, supplies: 0, t: 0, money: 300 + 100 * lv('budget'), income: 6 + lv('supply'),
+  B = {mode, li, M, ul, defs, tdefs, adefs, nukes: [], flash: 0, drops: [], planes: [], pods: [], amb: [], bgJets: [], dropT: 40, ambT: 2, jetT: 12, emitT: 0, nestKills: 0, supplies: 0, t: 0, tier: mode === 'demo' ? 4 : 1, res: null, tierAt: [], field: {wpn: 0, arm: 0, log: 0}, money: 300 + 100 * lv('budget'), income: 6 + lv('supply'),
     units: [], proj: [], fx: [], parts: [], decals: [], jets: [],
     base: [{hp: bh, max: bh, hit: 0}, {hp: M.ebase || 1, max: M.ebase || 1, hit: 0}],
     slotN: mode === 'demo' ? 5 : S.slots, turrets: [null, null, null, null, null], spire: {cd: 3, ang: Math.PI, flash: 0},
@@ -161,7 +163,7 @@ function spawn(side, id, x, noElite) {
     const bh = def.boss ? 1 + (M.hpm - 1) * .6 : M.hpm, bd = def.boss ? 1 + (M.dmm - 1) * .6 : M.dmm; // боссы растут медленнее
     hm = bh * (M.endless ? 1 + .08 * w + .0025 * w * w : 1 + .025 * w) * (elite ? 1.8 : 1);
     dm = bd * (1 + (M.endless ? .04 : .01) * w) * (elite ? 1.3 : 1);
-  } else { hm = 1 + .1 * lv('armor'); dm = 1 + .1 * lv('ammo'); }
+  } else { hm = (1 + .1 * lv('armor')) * (1 + .15 * B.field.arm); dm = (1 + .1 * lv('ammo')) * (1 + .12 * B.field.wpn); }
   const alt = def.alt ? rnd(def.alt[0], def.alt[1]) : def.fly ? rnd(105, 165) : 0;
   const u = {side, id, def, x: x != null ? x : side ? X1 + 25 : X0 - 15, y: rnd(5, 30), alt, alt0: alt,
     hp: def.hp * hm, max: def.hp * hm, dmg: def.dmg * dm, cd: rnd(.1, .6), anim: R() * 10, walking: false, elite,
@@ -618,8 +620,11 @@ function director(dt) {
     if (M.endless) { if (D.wave % 8 === 0) D.queue.push('titan'); if (D.wave % 20 === 0) D.queue.push('queen'); }
     else for (const [id, w] of M.boss) if (D.wave === w) D.queue.push(id);
     if (B.mode !== 'demo') {
+      const evo = M.pool.filter(p => p[2] === D.wave && D.wave > 0).map(p => ALIENS[p[0]].n);
       if (M.pods && D.wave % (M.endless ? 4 : 3) === 0) { launchPods(2 + ((M.L || 1) >= 14 ? 1 : 0)); banner(`ВОЛНА ${D.wave}`, 'Капсулы пришельцев падают за линией фронта!', 'bad'); }
+      else if (evo.length) banner(`ВОЛНА ${D.wave}`, `Улей эволюционирует: ${evo.join(', ')}`, 'bad');
       else banner(`ВОЛНА ${D.wave}`, 'Пришельцы идут в атаку!');
+      if (evo.length && M.pods && D.wave % (M.endless ? 4 : 3) === 0) toast(`Улей эволюционирует: ${evo.join(', ')}`);
       sfx('siren');
     }
   }
@@ -721,6 +726,7 @@ function updAmbience(dt) {
 function deploy(id) {
   if (!B || B.over || B.paused || !B.ul.units.includes(id)) return false;
   const d = UNITS[id];
+  if (d.tier > B.tier) { sfx('deny'); toast(`${d.n}: нужен уровень базы ${ROMAN_N[d.tier]} — исследуйте в 🔬`); return false; }
   if ((B.cards[id] || 0) > 0) { sfx('deny'); return false; }
   if (B.money < d.cost) { sfx('deny'); flashMoney(); return false; }
   let n = 0; for (const u of B.units) if (u.side === 0 && !u.dead) n++;
@@ -796,6 +802,7 @@ function nukeBlast(n) {
 }
 function buildTurret(i, id) {
   const c = turCost(id);
+  if (TURRETS[id].tier > B.tier) { sfx('deny'); toast(`${TURRETS[id].n}: нужен уровень базы ${ROMAN_N[TURRETS[id].tier]}`); return false; }
   if (i >= B.slotN || B.turrets[i] || B.money < c) { sfx('deny'); flashMoney(); return false; }
   B.money -= c; B.spent += c;
   B.turrets[i] = {id, lvl: 1, cd: .5, ang: 0, rec: 0, paid: c};
@@ -813,6 +820,45 @@ function upgradeTurret(i) {
 function sellTurret(i) {
   const t = B.turrets[i]; if (!t) return;
   B.money += Math.round(t.paid * .5); B.turrets[i] = null; sfx('cash');
+}
+
+// ---------- развитие базы в бою ----------
+const ROMAN_N = ['', 'I', 'II', 'III', 'IV'];
+const tierUnlocks = n => UNIT_ORDER.filter(id => UNITS[id].tier === n && B.ul.units.includes(id)).map(id => UNITS[id].n)
+  .concat(TURRET_ORDER.filter(id => TURRETS[id].tier === n && B.ul.turrets.includes(id)).map(id => TURRETS[id].n));
+function research() {
+  if (!B || B.over || B.res || B.tier >= 4) return false;
+  const n = B.tier + 1, c = tierCost(n);
+  if (B.money < c) { sfx('deny'); flashMoney(); return false; }
+  B.money -= c; B.spent += c;
+  B.res = {to: n, t: tierTime(n), max: tierTime(n)};
+  sfx('build'); toast(`Исследование: уровень базы ${ROMAN_N[n]} · ${Math.round(B.res.max)} с`);
+  return true;
+}
+function updResearch(dt) {
+  if (!B.res || (B.res.t -= dt) > 0) return;
+  const n = B.res.to, b = B.base[0], add = Math.round(b.max * .08);
+  B.tier = n; B.res = null; b.max += add; b.hp += add; B.tierAt.push(Math.round(B.t)); // каждый уровень укрепляет базу
+  const un = tierUnlocks(n);
+  banner(`УРОВЕНЬ БАЗЫ ${ROMAN_N[n]}`, un.length ? `Доступно: ${un.join(', ')}` : `Полевые улучшения ур. ${n} · база +${add}`, 'gold');
+  B.fx.push({k: 'flash', x: X0 - 40, y: -60, r: 90, t: 0, life: .5, c: '#ffe080'});
+  sfx('buy');
+}
+const fieldCost = k => FIELD[k].c[B.field[k]];
+function buyField(k) {
+  if (!B || B.over || B.field[k] >= 3) return false;
+  const l = B.field[k];
+  if (B.tier < l + 1) { sfx('deny'); toast(`Нужен уровень базы ${ROMAN_N[l + 1]}`); return false; }
+  const c = fieldCost(k);
+  if (B.money < c) { sfx('deny'); flashMoney(); return false; }
+  B.money -= c; B.spent += c; B.field[k] = l + 1;
+  if (k === 'log') B.income += 2;
+  if (k === 'wpn' || k === 'arm') { // действует и на тех, кто уже в бою
+    const r = k === 'wpn' ? (1 + .12 * (l + 1)) / (1 + .12 * l) : (1 + .15 * (l + 1)) / (1 + .15 * l);
+    for (const u of B.units) if (u.side === 0 && !u.dead) { if (k === 'wpn') u.dmg *= r; else { u.max *= r; u.hp *= r; } }
+  }
+  sfx('buy'); toast(`${FIELD[k].n} ${ROMAN_N[l + 1]}: ${FIELD[k].d}`);
+  return true;
 }
 
 // ---------- штаб: покупки между боями ----------
@@ -858,8 +904,9 @@ function update(dt) {
   B.shielders = B.units.filter(u => u.def.aura && !u.dead);
   if (!B.over) {
     if (B.mode !== 'demo') {
-      const bonus = Math.min(6, Math.floor(B.t / 120)), inc = 6 + lv('supply') + bonus;
+      const bonus = Math.min(6, Math.floor(B.t / 120)), inc = 6 + lv('supply') + bonus + 2 * B.field.log;
       if (inc > B.income) { B.income = inc; toast(`Тыл усилил снабжение: +${B.income} ₵/с`); }
+      updResearch(dt);
       B.money += B.income * dt;
     }
     for (const k in B.cards) if (B.cards[k] > 0) B.cards[k] -= dt;
