@@ -5239,6 +5239,22 @@
     ],
     "follow": 1.0,
     "twist": 0
+   },
+   "reload": {
+    "anchor": "grip",
+    "pos": [
+     0.22,
+     -0.36,
+     0.1
+    ],
+    "dir": [
+     0.86,
+     0.36,
+     -0.36
+    ],
+    "follow": 1.0,
+    "twist": 6,
+    "pitch_k": 0.3
    }
   },
   "holster": {

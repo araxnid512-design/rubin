@@ -12280,7 +12280,7 @@ func _gun_view() -> void:
 			_atk_cd = 0.0
 			attack()
 			var pv := 0.0
-			for tm in [0.05, 0.12, 0.2, 0.3, 0.45]:
+			for tm in [0.03, 0.07, 0.12, 0.2, 0.3]:
 				await wait.call(float(tm) - pv)
 				pv = tm
 				await shot.call("%s_10_punch_%03d" % [nm, int(float(tm) * 100.0)])
@@ -12291,7 +12291,7 @@ func _gun_view() -> void:
 			_atk_cd = 0.0
 			attack()
 			var pv2 := 0.0
-			for tm in [0.06, 0.15, 0.25, 0.35, 0.5, 0.7]:
+			for tm in [0.03, 0.07, 0.12, 0.18, 0.26, 0.4]:
 				await wait.call(float(tm) - pv2)
 				pv2 = tm
 				await shot.call("%s_10_slash_%03d" % [nm, int(float(tm) * 100.0)])
