@@ -103,3 +103,29 @@ static func run(root: Node3D) -> void:
 			for mi in list:
 				(mi as MeshInstance3D).visible = false
 				hidden += 1
+
+
+const TREES := ["ul_oak", "ul_pine", "ul_birch", "ul_apple", "ul_dead_tree", "ph_bush", "ul_bush", "ph_fern"]
+
+
+## Деревья и кусты (модели и пачки): насколько смело упрощать с расстоянием (lod_bias: 1 — как всё, меньше — смелее)
+static func tree_lod(root: Node, bias: float) -> int:
+	var n := 0
+	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		var m: Mesh = null
+		if gi is MeshInstance3D:
+			m = (gi as MeshInstance3D).mesh
+		elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+			m = (gi as MultiMeshInstance3D).multimesh.mesh
+		if m == null:
+			continue
+		var f := m.resource_path.get_file().get_slice("::", 0).get_basename()
+		if f == "" and gi is MultiMeshInstance3D:
+			f = String(gi.name).trim_prefix("Batch_")
+		for t in TREES:
+			if f.begins_with(t):
+				gi.lod_bias = bias
+				n += 1
+				break
+	return n

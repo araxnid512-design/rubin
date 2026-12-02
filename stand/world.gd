@@ -172,7 +172,7 @@ func _ready() -> void:
 			sc.lottery = [sc.lottery[1], sc.lottery[1]]
 			sc.ruber_chances = [0, 0, 1]                 # и два Рубера — всего 57
 			ULSanatorium._cfg = sc
-	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "deathview" or test == "ambview" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
+	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "deathview" or test == "ambview" or test == "lodview" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
 		# сравнение чёткости (gqview), запекание карты локации (mapbake), проверка карты (pmap): место — --as-place=
 		ULSettings.arena = false
 		for a in OS.get_cmdline_user_args():
@@ -23447,6 +23447,32 @@ func _run_test() -> void:
 			print("[cfx] свет: %s, в дереве %s, видим %s, энергия %.1f, слои %d" % [str(_muzzle_light.global_position), str(_muzzle_light.is_inside_tree()), str(_muzzle_light.is_visible_in_tree()), _muzzle_light.light_energy, _muzzle_light.light_cull_mask])
 		get_tree().quit()
 		return
+	if test == "lodview":
+		# упрощение моделей с расстоянием: тот же кадр — треугольников без упрощения, с упрощением по настройке
+		# и с более смелым упрощением деревьев и кустов; снимки для сравнения
+		DirAccess.make_dir_recursive_absolute(out)
+		var tl0 := Time.get_ticks_msec()
+		while temp() and not cs_ready and Time.get_ticks_msec() - tl0 < 25000:
+			await get_tree().process_frame
+		hp_lock = true
+		hero_unseen = true
+		await get_tree().create_timer(1.5).timeout
+		var vp := get_viewport()
+		var res := {}
+		for mode in ["без упрощения", "как в игре", "деревья смелее"]:
+			vp.mesh_lod_threshold = 0.0 if mode == "без упрощения" else ULSettings.lod_px()
+			ULBatch.tree_lod(self, 1.0 if mode != "деревья смелее" else TREE_LOD_BIAS)
+			for k in 4:
+				await get_tree().process_frame
+			var tri := 0
+			for k in 6:
+				await get_tree().process_frame
+				tri = maxi(tri, int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
+			res[mode] = tri
+			await _snap("lod_%s" % ["0", "1", "2"][res.size() - 1])
+		print("[lod] треугольников в кадре: %s" % str(res))
+		get_tree().quit()
+		return
 	if test == "ambview":
 		# звук по поверхности и обстановка: герой идёт по траве, по дороге, по полу постройки; рядом начинается бой
 		var ta0 := Time.get_ticks_msec()
@@ -25358,6 +25384,7 @@ func _rocket_trail(bl: Dictionary) -> void:
 
 
 ## разрыв снаряда турели (автопушка, ракета): огонь и дым, урон врагам в радиусе (меньше к краю, стены закрывают)
+const TREE_LOD_BIAS := 0.45         ## деревья и кусты упрощаются с расстоянием смелее (крона прощает упрощение)
 var _blast_now := false             ## урон сейчас от взрыва (гибель — отшвыривает от точки разрыва)
 var _blast_from := Vector3.ZERO
 
