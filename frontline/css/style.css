@@ -65,6 +65,7 @@ kbd{font-family:inherit}
 #cards.many .card{width:64px}
 #cards.many .card canvas{width:54px;height:38px}
 #cards.many .card .nm{font-size:8px;max-width:60px}
+.card .rk{position:absolute;right:4px;top:1px;font-style:normal;font-size:9px;color:var(--acc);letter-spacing:-1px}
 .card.poor .cost{color:#ff7a60}
 .card.poor canvas{filter:grayscale(.8) brightness(.7)}
 .card.ready{border-color:var(--acc);box-shadow:0 0 10px #f0c04044 inset}
@@ -76,6 +77,11 @@ kbd{font-family:inherit}
 .abil .cdv{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(0,0,0,.7)}
 .abil b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:900;text-shadow:0 1px 3px #000}
 .abil.ready{border-color:#ffb050;box-shadow:0 0 14px #ff904066 inset}
+.abil.nuke{border-color:#e0c020;background:repeating-linear-gradient(135deg,#3a2a08 0 8px,#1a1408 8px 16px)}
+.abil.nuke small{color:#ffd860}
+.abil.nuke.ready:not(.poor){animation:nukeglow .8s infinite alternate}
+@keyframes nukeglow{to{box-shadow:0 0 18px #ffd020 inset;border-color:#fff}}
+.abil.poor span{filter:grayscale(1) brightness(.7)}
 .abil.on{border-color:#fff;background:radial-gradient(circle,#7a4a20,#3a2010);animation:pulse .6s infinite alternate}
 @keyframes pulse{to{box-shadow:0 0 18px #ffb050 inset}}
 
@@ -184,6 +190,10 @@ kbd{font-family:inherit}
 .si .st{font-size:10.5px;color:#c8d0a8;margin-top:2px}
 .si .btn{padding:6px 10px;font-size:12.5px;flex:none}
 .si .ok{color:var(--grn);font-weight:900;font-size:12px;flex:none}
+.rank{display:flex;align-items:center;gap:6px;margin-top:3px}
+.rank .rs{color:var(--acc);font-size:13px;letter-spacing:1px;flex:none}
+.rank .rs i{font-style:normal;color:#3a3a30}
+.rank small{font-size:10.5px!important;color:#c8e8a0!important}
 .si .lk{color:#b0a080;font-weight:800;font-size:11px;flex:none;text-align:right}
 .note{font-size:12px!important;color:var(--mut)!important;margin-top:10px!important}
 .upg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
@@ -261,6 +271,13 @@ kbd{font-family:inherit}
   .res{padding:10px 14px}.res h1{font-size:28px}.res .stars{font-size:28px;margin:2px 0}
   .stats{margin:4px 0}.stats b{font-size:16px}
   .res .unl{margin:4px 0 8px}
+}
+@media (max-height:360px){
+  .abil{width:42px;height:52px}.abil span{font-size:17px}.abil small{font-size:6.5px}.abil b{font-size:14px}
+  #bStance{width:44px;height:52px;font-size:15px}#bStance small{font-size:7px}
+  .card,#cards.many .card{width:50px;height:52px}.card canvas,#cards.many .card canvas{width:42px;height:28px}
+  #abils{gap:4px}
+  .rank small{font-size:9.5px!important}
 }
 @media (max-width:700px){
   .camp{flex-direction:column}

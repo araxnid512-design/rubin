@@ -36,21 +36,21 @@ function flashMoney() { const m = $('#money'); m.classList.remove('flash'); void
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // ---------- HUD ----------
-const ABIL_KEYS = ['Z', 'X', 'C', 'V'];
+const ABIL_KEYS = ['Z', 'X', 'C', 'V', 'B'];
 function buildHud() {
   const cards = $('#cards'); cards.innerHTML = '';
   UNIT_ORDER.filter(id => B.ul.units.includes(id)).forEach((id, i) => {
     const d = UNITS[id], b = document.createElement('button');
     b.className = 'card'; b.dataset.u = id; b.title = `${d.n} — ${d.d}`;
-    b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span>${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}<i class="cdv"></i>`;
+    const r = rk('u:' + id); b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span>${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}${r ? `<i class="rk">${'★'.repeat(r)}</i>` : ''}<i class="cdv"></i>`;
     cards.appendChild(b); portrait(b.querySelector('canvas'), id, 0);
   });
   cards.classList.toggle('many', cards.children.length > 9);
   const ab = $('#abils'); ab.innerHTML = '';
   ABIL_ORDER.filter(id => B.ul.abils.includes(id)).forEach((id, i) => {
     const A = ABILS[id], b = document.createElement('button');
-    b.className = 'abil'; b.dataset.a = id; b.title = `${A.n} — ${A.d}`;
-    b.innerHTML = `<span>${A.i}</span><small>${A.s}</small><kbd>${ABIL_KEYS[i]}</kbd><i class="cdv"></i><b></b>`;
+    b.className = 'abil' + (id === 'nuke' ? ' nuke' : ''); b.dataset.a = id; b.title = `${A.n} — ${A.d}`;
+    b.innerHTML = `<span>${A.i}</span><small>${id === 'nuke' ? '₵' + Math.round(B.adefs.nuke.cost) : A.s}</small><kbd>${ABIL_KEYS[i]}</kbd><i class="cdv"></i><b></b>`;
     ab.appendChild(b);
   });
 }
@@ -70,9 +70,10 @@ function hud() {
     c.querySelector('.cdv').style.height = (cd > 0 ? cd / max * 100 : 0) + '%';
   }
   for (const a of document.querySelectorAll('.abil')) {
-    const id = a.dataset.a, cd = B.abil[id] || 0, max = ABILS[id].cd * (1 - .15 * lv('sky'));
+    const id = a.dataset.a, cd = B.abil[id] || 0, A = B.adefs[id], max = A.cd;
     a.querySelector('.cdv').style.height = (cd > 0 ? cd / max * 100 : 0) + '%';
-    a.querySelector('b').textContent = cd > 0 ? Math.ceil(cd) : '';
+    a.querySelector('b').textContent = cd > 0 ? (id === 'nuke' ? Math.floor((1 - cd / max) * 100) + '%' : Math.ceil(cd)) : '';
+    a.classList.toggle('poor', !!A.cost && cd <= 0 && B.money < A.cost);
     a.classList.toggle('ready', cd <= 0); a.classList.toggle('on', B.targeting === id);
   }
   const st = $('#bStance'), hold = B.stance === 'hold';
@@ -138,6 +139,7 @@ $('#pop').addEventListener('click', e => {
 const stars = n => [1, 2, 3].map(i => `<span class="${i <= n ? '' : 'off'}">★</span>`).join('');
 const pips = (n, max) => `<span class="pips">${Array.from({length: max}, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 function itemName(kind, id) {
+  if (kind === 'rank') return `${itemName(id[0] === 'u' ? 'unit' : id[0] === 't' ? 'turret' : 'abil', id.slice(2))}: звание ${rk(id)}`;
   if (kind === 'unit') return UNITS[id].n;
   if (kind === 'turret') return TURRETS[id].n;
   if (kind === 'abil') return ABILS[id].n;
@@ -152,7 +154,7 @@ function itemsAtLevel(L) {
   SLOT_SHOP.forEach((s, i) => { if (s && s.lvl === L) out.push(['slot', i]); });
   return out;
 }
-const tabCount = tab => SHOP_TABS[tab].items().filter(([k, id]) => canBuy(k, id)).length;
+const tabCount = tab => SHOP_TABS[tab].items().reduce((n, [k, id]) => n + (canBuy(k, id) ? 1 : 0) + (KIND_KEY[k] && canBuy('rank', KIND_KEY[k] + id) ? 1 : 0), 0);
 const SHOP_TABS = {
   units:  {n: 'Войска и техника', i: '🪖', items: () => UNIT_ORDER.map(id => ['unit', id])},
   def:    {n: 'Оборона базы', i: '🏰', items: () => TURRET_ORDER.map(id => ['turret', id]).concat([['slot', 3], ['slot', 4]], UPG_BASE.map(id => ['upg', id]))},
@@ -162,18 +164,24 @@ const SHOP_TABS = {
 function shopCard(kind, id) {
   const it = shopItem(kind, id), lockLv = reached() < it.lvl, slotWait = kind === 'slot' && !it.owned && S.slots < id;
   let ic, title = itemName(kind, id), desc, stat = '';
-  if (kind === 'unit') { const d = UNITS[id]; ic = `<canvas width="120" height="90" data-u="${id}"></canvas>`; desc = d.d; stat = `❤ ${d.hp} · ⚔ ${d.fire === 'salvo' ? d.salvo + '×' : ''}${d.dmg} · ⌖ ${d.range} · ₵${d.cost}${d.fly ? ' · ✈ летает' : ''}${d.armored ? ' · 🛡 броня' : ''}`; }
-  else if (kind === 'turret') { const T = TURRETS[id]; ic = `<canvas width="120" height="90" data-t="${id}"></canvas>`; desc = T.d; stat = `⚔ ${Math.round(T.dmg / T.rate)}/с · ⌖ ${T.range} · ₵${turCost(id)} в бою`; }
-  else if (kind === 'abil') { const A = ABILS[id]; ic = `<span class="em">${A.i}</span>`; desc = A.d; stat = `перезарядка ${A.cd} с`; }
+  const rkey = KIND_KEY[kind] ? KIND_KEY[kind] + id : null, r = rkey ? rk(rkey) : 0;
+  if (kind === 'unit') { const d = applyRanks(UNITS[id], rkey, r); ic = `<canvas width="120" height="90" data-u="${id}"></canvas>`; desc = d.d; stat = `❤ ${Math.round(d.hp)} · ⚔ ${d.salvo > 1 ? d.salvo + '×' : ''}${Math.round(d.dmg)} · ⌖ ${Math.round(d.range)} · ₵${d.cost}${d.fly ? ' · ✈ летает' : ''}${d.armored ? ' · 🛡 броня' : ''}`; }
+  else if (kind === 'turret') { const T = applyRanks(TURRETS[id], rkey, r); ic = `<canvas width="120" height="90" data-t="${id}"></canvas>`; desc = T.d; stat = `⚔ ${Math.round(T.dmg / T.rate)}/с · ⌖ ${T.range} · ₵${turCost(id)} в бою`; }
+  else if (kind === 'abil') { const A = applyRanks(ABILS[id], rkey, r); ic = `<span class="em">${A.i}</span>`; desc = A.d; stat = `${id === 'nuke' ? 'заряд' : 'перезарядка'} ${Math.round(A.cd)} с${A.cost ? ` · пуск ₵${Math.round(A.cost)}` : ''}`; }
   else if (kind === 'slot') { ic = '<span class="em">🏗️</span>'; desc = 'Ещё одна площадка для турели на базе'; }
   else { const U = UPGRADES[id]; ic = `<span class="em">${U.i}</span>`; desc = U.d; title += pips(lv(id), U.max); }
-  let act;
-  if (it.owned) act = `<span class="ok">${kind === 'upg' ? 'МАКС' : '✓ Есть'}</span>`;
+  let act, rankHtml = '';
+  if (rkey && it.owned) {
+    const nx = RANKS[rkey][r], all = RANKS[rkey].map((x, i) => `${i + 1}: ${x.d}`).join('\n');
+    rankHtml = `<div class="rank" title="${all}"><span class="rs">${'★'.repeat(r)}<i>${'★'.repeat(3 - r)}</i></span>${nx ? `<small>Звание ${r + 1}: ${nx.d}</small>` : '<small>Высшее звание: все умения открыты</small>'}</div>`;
+    act = nx ? `<button class="btn gold" data-a="shop" data-k="rank" data-id="${rkey}" ${S.medals >= rankCost(rkey) ? '' : 'disabled'}>⬆ 🎖 ${rankCost(rkey)}</button>` : '<span class="ok">★★★</span>';
+  }
+  else if (it.owned) act = `<span class="ok">${kind === 'upg' ? 'МАКС' : '✓ Есть'}</span>`;
   else if (lockLv) act = `<span class="lk">🔒 Уровень ${it.lvl}</span>`;
   else if (slotWait) act = `<span class="lk">🔒 Сначала №${id}</span>`;
   else act = `<button class="btn gold" data-a="shop" data-k="${kind}" data-id="${id}" ${S.medals >= it.price ? '' : 'disabled'}>🎖 ${it.price}</button>`;
-  const fresh = !it.owned && !lockLv && !slotWait && kind !== 'upg';
-  return `<div class="si ${it.owned ? 'own' : lockLv || slotWait ? 'lock' : ''} ${fresh ? 'fresh' : ''}"><div class="ic">${ic}</div><div class="in"><b>${title}</b><small>${desc}</small>${stat ? `<div class="st">${stat}</div>` : ''}</div>${act}</div>`;
+  const fresh = (!it.owned && !lockLv && !slotWait && kind !== 'upg') || (rkey && canBuy('rank', rkey));
+  return `<div class="si ${it.owned && !rkey ? 'own' : lockLv || slotWait ? 'lock' : ''} ${fresh ? 'fresh' : ''}"><div class="ic">${ic}</div><div class="in"><b>${title}</b><small>${desc}</small>${stat ? `<div class="st">${stat}</div>` : ''}${rankHtml}</div>${act}</div>`;
 }
 function paintCanvases(root) {
   for (const c of root.querySelectorAll('canvas[data-f]')) portrait(c, c.dataset.f, 1);
@@ -222,7 +230,7 @@ const SCREENS = {
     return `<div class="win"><div class="wh"><button class="back" data-a="${ui.hqBack}">← ${ui.hqBack === 'campaign' ? 'Карта' : 'Меню'}</button><span>Штаб</span><span class="sp"></span><span class="medals">🎖 ${S.medals}</span></div>
       <div class="tabs">${tabs}</div>
       <div class="wb"><div class="shop">${items.map(([k, id]) => shopCard(k, id)).join('')}</div>
-      <p class="note">Медали 🎖 дают за победы и звёзды. Новое снаряжение открывается по мере прохождения уровней — пришельцы тоже не стоят на месте.</p>
+      <p class="note">Медали 🎖 дают за победы и звёзды. Новое снаряжение открывается по мере прохождения уровней, а купленное можно повышать в звании — до трёх звёзд, с новыми умениями. Пришельцы тоже не стоят на месте.</p>
       ${ui.tab === 'upg' ? '<p style="margin-top:10px"><button class="btn red" data-a="reset" style="font-size:11px;padding:5px 10px">Сбросить весь прогресс</button></p>' : ''}</div></div>`;
   },
   help: () => `<div class="win narrow"><div class="wh"><button class="back" data-a="${B && B.mode !== 'demo' ? 'pause' : 'title'}">← Назад</button><span>Как играть</span></div><div class="wb"><ul class="help">
@@ -234,7 +242,9 @@ const SCREENS = {
     <li>Летающих пришельцев бьют стрелки, дроны, БТР, вертолёты и зенитки. Гранатомёты и ракеты сильны против брони. Невидимок видят только лазерные пушки и бойцы вблизи.</li>
     <li>В <b>кампании 20 уровней</b>. С каждым уровнем улей эволюционирует: пришельцы крепче и злее, появляются новые виды и элита.</li>
     <li>За победы дают <b>медали 🎖</b>. В <b>штабе</b> на них покупают новых бойцов, технику, турели, позиции на базе, способности и улучшения.</li>
-    <li>ПК: <kbd>A</kbd>/<kbd>D</kbd>, стрелки, колесо или перетаскивание — обзор; <kbd>1</kbd>–<kbd>0</kbd> войска; <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> способности; <kbd>T</kbd> тактика; <kbd>F</kbd> скорость; <kbd>Esc</kbd> пауза.</li>
+    <li><b>Звания</b>: каждого бойца, турель и способность можно повысить до ★★★. Звание даёт прибавку и новое умение: подствольник, двойной пуск ракет, полный пакет «Града», напалм, зенитный пулемёт на танке и другие.</li>
+    <li><b>Ядерный удар</b> ☢️ — последний довод с 18-го уровня. Заряд копится 5 минут, пуск стоит много кредитов. Испепеляет всё в огромном радиусе и сносит треть улья — свои бойцы рядом с эпицентром тоже пострадают.</li>
+    <li>ПК: <kbd>A</kbd>/<kbd>D</kbd>, стрелки, колесо или перетаскивание — обзор; <kbd>1</kbd>–<kbd>0</kbd> войска; <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> способности; <kbd>T</kbd> тактика; <kbd>F</kbd> скорость; <kbd>Esc</kbd> пауза.</li>
     <li>Телефон: проведите пальцем по полю боя или по полосе карты сверху, чтобы осмотреться.</li></ul></div></div>`,
   pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.endless ? B.M.n : `Уровень ${B.M.L} · ${B.M.n}`} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
     <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">↻ Начать заново</button><button class="btn" data-a="help">❓ Как играть</button>
@@ -354,7 +364,8 @@ $('#cards').addEventListener('click', e => { const c = e.target.closest('.card')
 function useAbil(id) {
   if (!B || ui.screen || B.over) return;
   if ((B.abil[id] || 0) > 0) { sfx('deny'); return; }
-  if (ABILS[id].target) { B.targeting = B.targeting === id ? null : id; sfx('click'); if (B.targeting) toast('Укажите участок поля боя для удара'); }
+  if (B.adefs[id].cost && B.money < B.adefs[id].cost) { sfx('deny'); flashMoney(); toast(`Для пуска нужно ₵${Math.round(B.adefs[id].cost)}`); return; }
+  if (ABILS[id].target) { B.targeting = B.targeting === id ? null : id; sfx('click'); if (B.targeting) toast(id === 'nuke' ? 'Укажите цель ядерного удара. Лучше всего — сам улей' : 'Укажите участок поля боя для удара'); }
   else cast(id, 0);
   hud();
 }
@@ -372,7 +383,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || e.code === 'KeyP') { if (B.targeting) { B.targeting = null; hud(); } else if (ui.pop != null) closePop(); else if (!B.over) openScreen('pause'); return; }
   const n = /^Digit([0-9])$/.exec(e.code);
   if (n) { const c = document.querySelectorAll('.card')[(+n[1] + 9) % 10]; if (c) { deploy(c.dataset.u); hud(); } return; }
-  const ai = ['KeyZ', 'KeyX', 'KeyC', 'KeyV'].indexOf(e.code);
+  const ai = ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB'].indexOf(e.code);
   if (ai >= 0) { const a = document.querySelectorAll('.abil')[ai]; if (a) useAbil(a.dataset.a); return; }
   if (e.code === 'KeyT') $('#bStance').click();
   if (e.code === 'KeyF') $('#bSpeed').click();
