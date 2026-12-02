@@ -520,6 +520,10 @@ function drawUnit(g, u) {
 }
 
 // ---------- снаряды и эффекты ----------
+const DROP_PATHS = {repair: 'M20.8 6.6l-3.3 3.3-2.6-.5-.5-2.6 3.3-3.3a5.6 5.6 0 0 0-7.2 7.2l-7.2 7.2a2 2 0 0 0 2.9 2.9l7.2-7.2a5.6 5.6 0 0 0 7.4-7z',
+  cool: 'M14 1.8L5.4 13.4h5.4l-1.9 8.8 8.7-11.8h-5.4z', squad: 'M2.4 10.2a9.6 7.2 0 0 1 19.2 0c-1.6-1-3.2-1-4.8 0-1.6-1-3.2-1-4.8 0-1.6-1-3.2-1-4.8 0-1.6-1-3.2-1-4.8 0zM10.5 19.6h3l.6 3h-4.2zM12 16.4a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4zM4 11l7 6 .6-.7-7-6zM20 11l-7 6-.6-.7 7-6z'};
+const dropIco = {};
+function dropIcon(k) { return dropIco[k] || (dropIco[k] = new Path2D(DROP_PATHS[k])); }
 function drawProj(g) {
   for (const p of B.proj) {
     switch (p.k) {
@@ -550,9 +554,11 @@ function drawProj(g) {
     const P = .5 + .5 * Math.sin(time * 5);
     if (c.landed) { g.strokeStyle = `rgba(255,220,110,${.35 + .35 * P})`; g.lineWidth = 2; g.beginPath(); g.ellipse(c.x, c.y + 2, 20 + P * 4, 6 + P, 0, 0, 6.28); g.stroke(); }
     g.save(); g.translate(c.x, c.y); boxV(g, -9, -16, 18, 16, 2, '#6c7444'); g.fillStyle = '#d8d0a0'; g.fillRect(-9, -9.5, 18, 2.5); g.fillRect(-1.2, -16, 2.4, 16); g.restore();
-    const ic = {money: '₵', repair: '✚', cool: '⚡', squad: '★'}[c.kind];
-    g.font = '800 13px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#000'; g.fillStyle = '#ffe080';
-    g.strokeText(ic, c.x, c.y - 22 - P * 3); g.fillText(ic, c.x, c.y - 22 - P * 3);
+    const iy = c.y - 27 - P * 3; // значок груза в круглом жетоне
+    circ(g, c.x, iy, 9.5, 'rgba(18,22,12,.88)'); g.strokeStyle = '#e8c050'; g.lineWidth = 1.6; g.beginPath(); g.arc(c.x, iy, 9.5, 0, 6.28); g.stroke();
+    g.fillStyle = '#ffd860';
+    if (c.kind === 'money') { g.font = '900 13px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('₵', c.x, iy + .5); g.textBaseline = 'alphabetic'; }
+    else { g.save(); g.translate(c.x - 7.2, iy - 7.2); g.scale(.6, .6); g.fill(dropIcon(c.kind)); g.restore(); }
   }
   for (const p of B.pods) {
     g.save(); g.translate(p.x, p.y); glow(g, 0, -20, 22, '#90ff50', .9);

@@ -42,7 +42,7 @@ function buildHud() {
   UNIT_ORDER.filter(id => B.ul.units.includes(id)).forEach((id, i) => {
     const d = UNITS[id], b = document.createElement('button');
     b.className = 'card'; b.dataset.u = id; b.title = `${d.n} — ${d.d}`;
-    const r = rk('u:' + id); b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span>${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}${r ? `<i class="rk">${'★'.repeat(r)}</i>` : ''}<i class="cdv"></i><i class="lk">🔒<b>БАЗА ${ROMAN_N[d.tier]}</b></i>`;
+    const r = rk('u:' + id); b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span>${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}${r ? `<i class="rk">${'★'.repeat(r)}</i>` : ''}<i class="cdv"></i><i class="lk">${icon('lock')}<b>БАЗА ${ROMAN_N[d.tier]}</b></i>`;
     cards.appendChild(b); portrait(b.querySelector('canvas'), id, 0);
   });
   cards.classList.toggle('many', cards.children.length > 9);
@@ -50,7 +50,7 @@ function buildHud() {
   ABIL_ORDER.filter(id => B.ul.abils.includes(id)).forEach((id, i) => {
     const A = ABILS[id], b = document.createElement('button');
     b.className = 'abil' + (id === 'nuke' ? ' nuke' : ''); b.dataset.a = id; b.title = `${A.n} — ${A.d}`;
-    b.innerHTML = `<span>${A.i}</span><small>${id === 'nuke' ? '₵' + Math.round(B.adefs.nuke.cost) : A.s}</small><kbd>${ABIL_KEYS[i]}</kbd><i class="cdv"></i><b></b>`;
+    b.innerHTML = `<span>${icon(A.i)}</span><small>${id === 'nuke' ? '₵' + Math.round(B.adefs.nuke.cost) : A.s}</small><kbd>${ABIL_KEYS[i]}</kbd><i class="cdv"></i><b></b>`;
     ab.appendChild(b);
   });
 }
@@ -80,7 +80,7 @@ function hud() {
   }
   $('#abils').classList.toggle('jam', !!B.jam); $('#bTech').classList.toggle('jam', !!B.jam);
   const st = $('#bStance'), hold = B.stance === 'hold';
-  st.classList.toggle('hold', hold); st.innerHTML = hold ? '🛡️<small>Оборона</small>' : '⚔️<small>В атаку</small>';
+  st.classList.toggle('hold', hold); st.innerHTML = hold ? icon('shield') + '<small>Оборона</small>' : icon('attack') + '<small>В атаку</small>';
   $('#bSpeed').textContent = '×' + B.speed;
   techBtn();
   if (ui.pop != null) refreshPop();
@@ -114,9 +114,9 @@ function openPop(i) {
     for (const id of TURRET_ORDER) {
       if (!B.ul.turrets.includes(id)) continue;
       const T = TURRETS[id], c = turCost(id), lk = T.tier > B.tier;
-      h += `<button class="topt" data-p="buy" data-id="${id}" ${lk ? 'disabled' : `data-c="${c}"`}><canvas width="84" height="64" data-t="${id}"></canvas><span><b>${T.n}</b><small>${lk ? `Нужен уровень базы ${ROMAN_N[T.tier]} (🔬)` : T.d}</small></span><em>${lk ? '🔒' + ROMAN_N[T.tier] : '₵' + c}</em></button>`;
+      h += `<button class="topt" data-p="buy" data-id="${id}" ${lk ? 'disabled' : `data-c="${c}"`}><canvas width="84" height="64" data-t="${id}"></canvas><span><b>${T.n}</b><small>${lk ? `Нужен уровень базы ${ROMAN_N[T.tier]} — кнопка «База»` : T.d}</small></span><em>${lk ? icon('lock') + ROMAN_N[T.tier] : '₵' + c}</em></button>`;
     }
-    if (B.ul.turrets.length < TURRET_ORDER.length) h += '<div class="phint">Новые турели покупаются в штабе 🎖</div>';
+    if (B.ul.turrets.length < TURRET_ORDER.length) h += '<div class="phint">Новые турели покупаются в штабе ' + icon('medal') + '</div>';
   } else {
     const st = turStats(t);
     h += `<div class="tinfo"><canvas width="108" height="80" data-t="${t.id}"></canvas><div>Уровень <span class="pips">${[1, 2, 3].map(l => `<i class="${l <= t.lvl ? 'on' : ''}"></i>`).join('')}</span><br>Урон ${Math.round(st.dmg / st.rate)}/с · дальность ${Math.round(st.range)}<br><span style="color:var(--mut)">${TURRETS[t.id].d}</span></div></div>
@@ -152,24 +152,24 @@ function techBtn() {
   b.querySelector('.rb').style.width = (r ? (1 - r.t / r.max) * 100 : 0) + '%';
   const can = (!r && nx <= 4 && B.money >= tierCost(nx)) || FIELD_ORDER.some(k => B.field[k] < Math.min(3, B.tier) && B.money >= fieldCost(k));
   b.classList.toggle('ready', can && !ui.tech); b.classList.toggle('on', !!ui.tech);
-  if (techHint !== B && B.tier === 1 && !r && B.money >= tierCost(2) && tierUnlocks(2).length) { techHint = B; toast('🔬 Хватает на уровень базы II — откроются новые войска'); }
+  if (techHint !== B && B.tier === 1 && !r && B.money >= tierCost(2) && tierUnlocks(2).length) { techHint = B; toast('Хватает на уровень базы II — нажмите «База» слева внизу'); }
 }
 function techKey() { return `${B.tier}|${B.res ? B.res.to : 0}|${FIELD_ORDER.map(k => B.field[k]).join('')}`; }
 function openTech() {
   closePop(); ui.tech = 1;
   const t = $('#tech'), nx = B.tier + 1;
-  let h = `<div class="ph"><span>🔬 Развитие базы</span><button data-x="1">✕</button></div>
+  let h = `<div class="ph"><span>${icon('flask')} Развитие базы</span><button data-x="1">✕</button></div>
     <div class="tiers">${[1, 2, 3, 4].map(n => `<i class="${n <= B.tier ? 'on' : B.res && B.res.to === n ? 'go' : ''}" title="${TIERS[n].n}">${ROMAN_N[n]}</i>`).join('')}</div>`;
   if (B.res) h += `<div class="tres">Исследуется уровень ${ROMAN_N[B.res.to]} · <b id="tresT"></b><div class="bar"><i id="tresB"></i></div></div>`;
   else if (nx <= 4) {
     const un = tierUnlocks(nx), c = tierCost(nx);
-    h += `<button class="topt" data-r="1" data-c="${c}"><span class="em">🔬</span><span><b>Уровень базы ${ROMAN_N[nx]}</b><small>${Math.round(tierTime(nx))} с · база +8% прочности</small></span><em>₵${c}</em></button>
+    h += `<button class="topt" data-r="1" data-c="${c}"><span class="em">${icon('flask')}</span><span><b>Уровень базы ${ROMAN_N[nx]}</b><small>${Math.round(tierTime(nx))} с · база +8% прочности</small></span><em>₵${c}</em></button>
       <div class="tres"><b>${TIERS[nx].n}.</b> ${un.length ? `Откроет: ${un.join(', ')}` : `Купленных в штабе войск этого уровня пока нет — откроет полевые улучшения ${ROMAN_N[nx]}`}</div>`;
   } else h += '<div class="tres">Уровень базы максимальный</div>';
   h += '<div class="tsub">Полевые улучшения · до конца боя</div>';
   for (const k of FIELD_ORDER) {
     const F = FIELD[k], l = B.field[k], lk = l < 3 && B.tier < l + 1;
-    h += `<button class="topt" data-f="${k}" ${l >= 3 || lk ? 'disabled' : `data-c="${fieldCost(k)}"`}><span class="em">${F.i}</span><span><b>${F.n} ${pips(l, 3)}</b><small>${F.d}</small></span><em>${l >= 3 ? 'МАКС' : lk ? '🔒' + ROMAN_N[l + 1] : '₵' + fieldCost(k)}</em></button>`;
+    h += `<button class="topt" data-f="${k}" ${l >= 3 || lk ? 'disabled' : `data-c="${fieldCost(k)}"`}><span class="em">${icon(F.i)}</span><span><b>${F.n} ${pips(l, 3)}</b><small>${F.d}</small></span><em>${l >= 3 ? 'МАКС' : lk ? icon('lock') + ROMAN_N[l + 1] : '₵' + fieldCost(k)}</em></button>`;
   }
   t.innerHTML = h; t.dataset.k = techKey(); t.classList.remove('hidden');
   refreshTech();
@@ -211,30 +211,30 @@ function itemsAtLevel(L) {
 }
 const tabCount = tab => SHOP_TABS[tab].items().reduce((n, [k, id]) => n + (canBuy(k, id) ? 1 : 0) + (KIND_KEY[k] && canBuy('rank', KIND_KEY[k] + id) ? 1 : 0), 0);
 const SHOP_TABS = {
-  units:  {n: 'Войска и техника', i: '🪖', items: () => UNIT_ORDER.map(id => ['unit', id])},
-  def:    {n: 'Оборона базы', i: '🏰', items: () => TURRET_ORDER.map(id => ['turret', id]).concat([['slot', 3], ['slot', 4]], UPG_BASE.map(id => ['upg', id]))},
-  upg:    {n: 'Улучшения', i: '⬆️', items: () => UPG_TROOPS.map(id => ['upg', id])},
-  abils:  {n: 'Поддержка', i: '✈️', items: () => ABIL_ORDER.map(id => ['abil', id])},
+  units:  {n: 'Войска и техника', i: 'helmet', items: () => UNIT_ORDER.map(id => ['unit', id])},
+  def:    {n: 'Оборона базы', i: 'tower', items: () => TURRET_ORDER.map(id => ['turret', id]).concat([['slot', 3], ['slot', 4]], UPG_BASE.map(id => ['upg', id]))},
+  upg:    {n: 'Улучшения', i: 'up', items: () => UPG_TROOPS.map(id => ['upg', id])},
+  abils:  {n: 'Поддержка', i: 'plane', items: () => ABIL_ORDER.map(id => ['abil', id])},
 };
 function shopCard(kind, id) {
   const it = shopItem(kind, id), lockLv = reached() < it.lvl, slotWait = kind === 'slot' && !it.owned && S.slots < id;
   let ic, title = itemName(kind, id), desc, stat = '';
   const rkey = KIND_KEY[kind] ? KIND_KEY[kind] + id : null, r = rkey ? rk(rkey) : 0;
-  if (kind === 'unit') { const d = applyRanks(UNITS[id], rkey, r); ic = `<canvas width="120" height="90" data-u="${id}"></canvas>`; desc = d.d; stat = `❤ ${Math.round(d.hp)} · ⚔ ${d.salvo > 1 ? d.salvo + '×' : ''}${Math.round(d.dmg)} · ⌖ ${Math.round(d.range)} · ₵${d.cost}${d.fly ? ' · ✈ летает' : ''}${d.armored ? ' · 🛡 броня' : ''}`; }
-  else if (kind === 'turret') { const T = applyRanks(TURRETS[id], rkey, r); ic = `<canvas width="120" height="90" data-t="${id}"></canvas>`; desc = T.d; stat = `⚔ ${Math.round(T.dmg / T.rate)}/с · ⌖ ${T.range} · ₵${turCost(id)} в бою`; }
-  else if (kind === 'abil') { const A = applyRanks(ABILS[id], rkey, r); ic = `<span class="em">${A.i}</span>`; desc = A.d; stat = `${id === 'nuke' ? 'заряд' : 'перезарядка'} ${Math.round(A.cd)} с${A.cost ? ` · пуск ₵${Math.round(A.cost)}` : ''}`; }
-  else if (kind === 'slot') { ic = '<span class="em">🏗️</span>'; desc = 'Ещё одна площадка для турели на базе'; }
-  else { const U = UPGRADES[id]; ic = `<span class="em">${U.i}</span>`; desc = U.d; title += pips(lv(id), U.max); }
+  if (kind === 'unit') { const d = applyRanks(UNITS[id], rkey, r); ic = `<canvas width="120" height="90" data-u="${id}"></canvas>`; desc = d.d; stat = `${icon('heart')} ${Math.round(d.hp)} · ${icon('blast')} ${d.salvo > 1 ? d.salvo + '×' : ''}${Math.round(d.dmg)} · ${icon('target')} ${Math.round(d.range)} · ₵${d.cost}${d.fly ? ' · ' + icon('plane') + ' летает' : ''}${d.armored ? ' · ' + icon('shield') + ' броня' : ''}`; }
+  else if (kind === 'turret') { const T = applyRanks(TURRETS[id], rkey, r); ic = `<canvas width="120" height="90" data-t="${id}"></canvas>`; desc = T.d; stat = `${icon('blast')} ${Math.round(T.dmg / T.rate)}/с · ${icon('target')} ${T.range} · ₵${turCost(id)} в бою`; }
+  else if (kind === 'abil') { const A = applyRanks(ABILS[id], rkey, r); ic = `<span class="em">${icon(A.i)}</span>`; desc = A.d; stat = `${id === 'nuke' ? 'заряд' : 'перезарядка'} ${Math.round(A.cd)} с${A.cost ? ` · пуск ₵${Math.round(A.cost)}` : ''}`; }
+  else if (kind === 'slot') { ic = '<span class="em">' + icon('crane') + '</span>'; desc = 'Ещё одна площадка для турели на базе'; }
+  else { const U = UPGRADES[id]; ic = `<span class="em">${icon(U.i)}</span>`; desc = U.d; title += pips(lv(id), U.max); }
   let act, rankHtml = '';
   if (rkey && it.owned) {
     const nx = RANKS[rkey][r], all = RANKS[rkey].map((x, i) => `${i + 1}: ${x.d}`).join('\n');
     rankHtml = `<div class="rank" title="${all}"><span class="rs">${'★'.repeat(r)}<i>${'★'.repeat(3 - r)}</i></span>${nx ? `<small>Звание ${r + 1}: ${nx.d}</small>` : '<small>Высшее звание: все умения открыты</small>'}</div>`;
-    act = nx ? `<button class="btn gold" data-a="shop" data-k="rank" data-id="${rkey}" ${S.medals >= rankCost(rkey) ? '' : 'disabled'}>⬆ 🎖 ${rankCost(rkey)}</button>` : '<span class="ok">★★★</span>';
+    act = nx ? `<button class="btn gold" data-a="shop" data-k="rank" data-id="${rkey}" ${S.medals >= rankCost(rkey) ? '' : 'disabled'}>${icon('up')}${icon('medal')} ${rankCost(rkey)}</button>` : '<span class="ok">★★★</span>';
   }
   else if (it.owned) act = `<span class="ok">${kind === 'upg' ? 'МАКС' : '✓ Есть'}</span>`;
-  else if (lockLv) act = `<span class="lk">🔒 Уровень ${it.lvl}</span>`;
-  else if (slotWait) act = `<span class="lk">🔒 Сначала №${id}</span>`;
-  else act = `<button class="btn gold" data-a="shop" data-k="${kind}" data-id="${id}" ${S.medals >= it.price ? '' : 'disabled'}>🎖 ${it.price}</button>`;
+  else if (lockLv) act = `<span class="lk">${icon('lock')} Уровень ${it.lvl}</span>`;
+  else if (slotWait) act = `<span class="lk">${icon('lock')} Сначала №${id}</span>`;
+  else act = `<button class="btn gold" data-a="shop" data-k="${kind}" data-id="${id}" ${S.medals >= it.price ? '' : 'disabled'}>${icon('medal')} ${it.price}</button>`;
   const fresh = (!it.owned && !lockLv && !slotWait && kind !== 'upg') || (rkey && canBuy('rank', rkey));
   return `<div class="si ${it.owned && !rkey ? 'own' : lockLv || slotWait ? 'lock' : ''} ${fresh ? 'fresh' : ''}"><div class="ic">${ic}</div><div class="in"><b>${title}</b><small>${desc}</small>${stat ? `<div class="st">${stat}</div>` : ''}${rankHtml}</div>${act}</div>`;
 }
@@ -248,12 +248,12 @@ function paintCanvases(root) {
 const SCREENS = {
   title: () => {
     const aff = affordable();
-    return `<div class="title"><div class="logo"><small>ВТОРЖЕНИЕ · 2041</small><h1>ПОСЛЕДНИЙ<br><span>РУБЕЖ</span></h1><p>Удержите базу и уничтожьте улей пришельцев</p></div>
+    return `<div class="title"><div class="logo"><img class="emb" src="icons/icon-192.png" alt=""><small>ВТОРЖЕНИЕ · 2041</small><h1>ПОСЛЕДНИЙ<br><span>РУБЕЖ</span></h1><p>Удержите базу и уничтожьте улей пришельцев</p></div>
     <div class="menu"><button class="btn big gold" data-a="campaign">▶ Кампания <span class="pill">${S.done}/${LEVELS.length}</span></button>
-    <button class="btn" data-a="hq">🎖 Штаб и арсенал <span class="pill">${S.medals}</span>${aff ? `<span class="pill new">+${aff}</span>` : ''}</button>
-    <button class="btn ${S.done >= 5 ? '' : 'lock'}" data-a="endless">♾ Бесконечная оборона ${S.done >= 5 ? (S.best ? `<span class="pill">рекорд ${S.best}</span>` : '') : '🔒 после 5 уровня'}</button>
-    <button class="btn" data-a="help">❓ Как играть</button>${location.protocol.startsWith('http') && /Android/i.test(navigator.userAgent) ? '<a class="btn" href="../apk/">📲 Скачать для Android</a>' : ''}</div></div>
-    <button class="snd" data-a="sound">${S.sound ? '🔊' : '🔇'}</button><button class="snd mus" data-a="music" title="Музыка">${S.music !== 0 ? '🎵' : '<s>🎵</s>'}</button>`;
+    <button class="btn" data-a="hq">${icon('medal')} Штаб и арсенал <span class="pill">${S.medals}</span>${aff ? `<span class="pill new">+${aff}</span>` : ''}</button>
+    <button class="btn ${S.done >= 5 ? '' : 'lock'}" data-a="endless">${icon('infinity')} Бесконечная оборона ${S.done >= 5 ? (S.best ? `<span class="pill">рекорд ${S.best}</span>` : '') : icon('lock') + ' после 5 уровня'}</button>
+    <button class="btn" data-a="help">${icon('help')} Как играть</button>${location.protocol.startsWith('http') && /Android/i.test(navigator.userAgent) ? '<a class="btn" href="../apk/">' + icon('phone') + ' Скачать для Android</a>' : ''}</div></div>
+    <button class="snd" data-a="sound">${icon(S.sound ? 'sound' : 'mute')}</button><button class="snd mus" data-a="music" title="Музыка">${icon(S.music !== 0 ? 'music' : 'musicoff')}</button>`;
   },
   campaign: () => {
     const sel = ui.sel, M = LEVELS[sel], open = sel <= S.done, aff = affordable();
@@ -262,36 +262,36 @@ const SCREENS = {
     LEVELS.forEach((m, i) => {
       const [x, y] = pos(i); path += `${i ? ' L' : 'M'}${x} ${y}`;
       const cls = i < S.done ? 'done' : i === S.done ? 'next' : 'lock';
-      nodes += `<button class="node ${cls} ${i === sel ? 'sel' : ''}" style="left:${x}%;top:${y}%" data-a="msel" data-i="${i}"><i><span>${i <= S.done ? i + 1 : '🔒'}</span></i><em>${i < S.done ? '★'.repeat(S.stars[i] || 0) : '&nbsp;'}</em></button>`;
+      nodes += `<button class="node ${cls} ${i === sel ? 'sel' : ''}" style="left:${x}%;top:${y}%" data-a="msel" data-i="${i}"><i><span>${i <= S.done ? i + 1 : icon('lock')}</span></i><em>${i < S.done ? '★'.repeat(S.stars[i] || 0) : '&nbsp;'}</em></button>`;
     });
     const chaps = CHAPTERS.map((c, r) => `<div class="chap" style="top:${86 - r * 23 - 13}%;${r % 2 ? 'right:1.5%;text-align:right' : 'left:1.5%'}">Глава ${ROMAN[r]} · ${c}</div>`).join('');
     const foes = M.pool.map(p => p[0]).concat(M.boss.map(b => b[0]).filter((v, i, a) => a.indexOf(v) === i));
     const newF = id => ALIENS[id].lvl === M.L && M.L > 1;
     const shopNew = itemsAtLevel(M.L + 1);
-    return `<div class="win"><div class="wh"><button class="back" data-a="title">← Меню</button><span>Кампания</span><span class="sp"></span><span class="medals">🎖 ${S.medals}</span></div>
+    return `<div class="win"><div class="wh"><button class="back" data-a="title">← Меню</button><span>Кампания</span><span class="sp"></span><span class="medals">${icon('medal')} ${S.medals}</span></div>
       <div class="wb" style="display:flex"><div class="camp">
         <div class="cmap"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${path}" fill="none" stroke="#f0c04055" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/></svg>${chaps}${nodes}</div>
         <div class="minfo"><div class="mscroll"><div class="k">Уровень ${M.L} · Глава ${ROMAN[M.chapter]}</div><h3>${M.n}</h3><div class="stars">${stars(S.stars[sel] || 0)}</div><div class="ds">${M.d}</div>
-          <div class="evo">🧬 Эволюция улья: здоровье +${Math.round((M.hpm - 1) * 100)}% · урон +${Math.round((M.dmm - 1) * 100)}%${M.elite ? ` · элита ${Math.round(M.elite * 100)}%` : ''} · улей ${M.ebase}</div>
+          <div class="evo">${icon('dna')} Эволюция улья: здоровье +${Math.round((M.hpm - 1) * 100)}% · урон +${Math.round((M.dmm - 1) * 100)}%${M.elite ? ` · элита ${Math.round(M.elite * 100)}%` : ''} · улей ${M.ebase}</div>
           <div class="foes">${foes.map(f => `<div class="${ALIENS[f].boss ? 'boss' : ''}" title="${ALIENS[f].n} — ${ALIENS[f].d}"><canvas width="92" height="68" data-f="${f}"></canvas><small>${ALIENS[f].n}</small>${newF(f) ? '<i>НОВЫЙ</i>' : ALIENS[f].boss ? '<i>БОСС</i>' : ''}</div>`).join('')}</div>
-          <div class="unl">🎖 Награда: +${M.reward} за первую победу, +${Math.ceil(M.reward * .3)} за повтор, +3 за каждую новую звезду</div>
-          ${shopNew.length ? `<div class="unl">🔓 После победы в штабе: ${shopNew.map(([k, id]) => itemName(k, id)).join(', ')}</div>` : ''}
-          </div><div class="row2"><button class="btn" data-a="hq">🎖 Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button><button class="btn big gold" data-a="play" ${open ? '' : 'disabled'}>${open ? '▶ В бой' : '🔒 Пройдите предыдущий'}</button></div></div>
+          <div class="unl">${icon('medal')} Награда: +${M.reward} за первую победу, +${Math.ceil(M.reward * .3)} за повтор, +3 за каждую новую звезду</div>
+          ${shopNew.length ? `<div class="unl">${icon('unlock')} После победы в штабе: ${shopNew.map(([k, id]) => itemName(k, id)).join(', ')}</div>` : ''}
+          </div><div class="row2"><button class="btn" data-a="hq">${icon('medal')} Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button><button class="btn big gold" data-a="play" ${open ? '' : 'disabled'}>${open ? '▶ В бой' : icon('lock') + ' Пройдите предыдущий'}</button></div></div>
       </div></div></div>`;
   },
   hq: () => {
-    const tabs = Object.keys(SHOP_TABS).map(k => { const n = tabCount(k); return `<button class="${ui.tab === k ? 'on' : ''}" data-a="tab" data-id="${k}">${SHOP_TABS[k].i} ${SHOP_TABS[k].n}${n ? `<i>${n}</i>` : ''}</button>`; }).join('');
+    const tabs = Object.keys(SHOP_TABS).map(k => { const n = tabCount(k); return `<button class="${ui.tab === k ? 'on' : ''}" data-a="tab" data-id="${k}">${icon(SHOP_TABS[k].i)} ${SHOP_TABS[k].n}${n ? `<i>${n}</i>` : ''}</button>`; }).join('');
     const items = SHOP_TABS[ui.tab].items();
-    return `<div class="win"><div class="wh"><button class="back" data-a="${ui.hqBack}">← ${ui.hqBack === 'campaign' ? 'Карта' : 'Меню'}</button><span>Штаб</span><span class="sp"></span><span class="medals">🎖 ${S.medals}</span></div>
+    return `<div class="win"><div class="wh"><button class="back" data-a="${ui.hqBack}">← ${ui.hqBack === 'campaign' ? 'Карта' : 'Меню'}</button><span>Штаб</span><span class="sp"></span><span class="medals">${icon('medal')} ${S.medals}</span></div>
       <div class="tabs">${tabs}</div>
       <div class="wb"><div class="shop">${items.map(([k, id]) => shopCard(k, id)).join('')}</div>
-      <p class="note">Медали 🎖 дают за победы и звёзды. Новое снаряжение открывается по мере прохождения уровней, а купленное можно повышать в звании — до трёх звёзд, с новыми умениями. Пришельцы тоже не стоят на месте.</p>
+      <p class="note">Медали ${icon('medal')} дают за победы и звёзды. Новое снаряжение открывается по мере прохождения уровней, а купленное можно повышать в звании — до трёх звёзд, с новыми умениями. Пришельцы тоже не стоят на месте.</p>
       ${ui.tab === 'upg' ? '<p style="margin-top:10px"><button class="btn red" data-a="reset" style="font-size:11px;padding:5px 10px">Сбросить весь прогресс</button></p>' : ''}</div></div>`;
   },
   help: () => `<div class="win narrow"><div class="wh"><button class="back" data-a="${B && B.mode !== 'demo' ? 'pause' : 'title'}">← Назад</button><span>Как играть</span></div><div class="wb"><ul class="help">
     <li>Слева — ваша база, справа — <b>улей пришельцев</b>. Разрушьте улей раньше, чем пришельцы разрушат базу.</li>
     <li><b>Кредиты ₵</b> поступают постоянно и за каждого убитого пришельца. Тратьте их на бойцов и технику — карточки внизу.</li>
-    <li><b>Развитие базы 🔬</b>: бой начинается с пехоты (уровень базы I). За кредиты исследуйте уровни II–IV — откроются спецназ и лёгкая броня, тяжёлая техника, авиация и шагоходы, а база станет крепче. Там же <b>полевые улучшения</b> оружия, брони и логистики до конца боя.</li>
+    <li><b>Развитие базы ${icon('flask')}</b>: бой начинается с пехоты (уровень базы I). За кредиты исследуйте уровни II–IV — откроются спецназ и лёгкая броня, тяжёлая техника, авиация и шагоходы, а база станет крепче. Там же <b>полевые улучшения</b> оружия, брони и логистики до конца боя.</li>
     <li><b>Боссы меняются</b>: титан сбрасывает броню и уходит в перегрузку, Королева зовёт рой и бьёт пси-волной. Белые отметки на полосе здоровья показывают, когда это случится.</li>
     <li>Опасные пришельцы: <b>копатель</b> проходит под землёй и вылезает у самой базы, <b>десантный корабль</b> сбрасывает воинов на передовую (сбивайте зениткой и «Тунгуской»), <b>глушитель</b> замедляет способности и исследования, пока жив.</li>
     <li>Улей тоже растёт по ходу боя: на первых волнах идут простые пришельцы, затем он <b>эволюционирует</b> — появляются громилы, бомбардиры, хранители и носители.</li>
@@ -302,25 +302,25 @@ const SCREENS = {
     <li>Посреди поля растут <b>гнёзда</b> — они плодят ползунов и перекрывают дорогу к улью. Пока живо хоть одно гнездо, улей прикрыт щитом и получает лишь четверть урона. У самого улья стоит гарнизон.</li>
     <li>Самолёты сбрасывают <b>ящики снабжения</b>: кредиты, ремонт базы, перезарядку или отряд. Коснитесь ящика или пройдите по нему бойцами, пока его не разбили пришельцы. На каждой третьей волне пришельцы сбрасывают <b>капсулы</b> прямо за линию фронта.</li>
     <li>В <b>кампании 20 уровней</b>. С каждым уровнем улей эволюционирует: пришельцы крепче и злее, появляются новые виды и элита.</li>
-    <li>За победы дают <b>медали 🎖</b>. В <b>штабе</b> на них покупают новых бойцов, технику, турели, позиции на базе, способности и улучшения.</li>
+    <li>За победы дают <b>медали ${icon('medal')}</b>. В <b>штабе</b> на них покупают новых бойцов, технику, турели, позиции на базе, способности и улучшения.</li>
     <li><b>Звания</b>: каждого бойца, турель и способность можно повысить до ★★★. Звание даёт прибавку и новое умение: подствольник, двойной пуск ракет, полный пакет «Града», напалм, зенитный пулемёт на танке и другие.</li>
-    <li><b>Ядерный удар</b> ☢️ — последний довод с 18-го уровня. Заряд копится 5 минут, пуск стоит много кредитов. Испепеляет всё в огромном радиусе и сносит треть улья — свои бойцы рядом с эпицентром тоже пострадают.</li>
+    <li><b>Ядерный удар</b> ${icon('nuke')} — последний довод с 18-го уровня. Заряд копится 5 минут, пуск стоит много кредитов. Испепеляет всё в огромном радиусе и сносит треть улья — свои бойцы рядом с эпицентром тоже пострадают.</li>
     <li>ПК: <kbd>A</kbd>/<kbd>D</kbd>, стрелки, колесо или перетаскивание — обзор; <kbd>1</kbd>–<kbd>0</kbd> войска; <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> <kbd>B</kbd> способности; <kbd>R</kbd> развитие базы; <kbd>T</kbd> тактика; <kbd>F</kbd> скорость; <kbd>Esc</kbd> пауза.</li>
     <li>Телефон: проведите пальцем по полю боя или по полосе карты сверху, чтобы осмотреться.</li></ul></div></div>`,
   pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.endless ? B.M.n : `Уровень ${B.M.L} · ${B.M.n}`} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
-    <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">↻ Начать заново</button><button class="btn" data-a="help">❓ Как играть</button>
-    <button class="btn" data-a="sound">${S.sound ? '🔊 Звук включён' : '🔇 Звук выключен'}</button><button class="btn" data-a="music">${S.music !== 0 ? '🎵 Музыка включена' : '🎵 Музыка выключена'}</button><button class="btn" data-a="gfx">${QUAL ? '✨ Графика: полная' : '⚡ Графика: быстрая'}</button><button class="btn red" data-a="quit">⏏ Выйти из боя</button></div></div>`,
+    <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">${icon('restart')} Начать заново</button><button class="btn" data-a="help">${icon('help')} Как играть</button>
+    <button class="btn" data-a="sound">${S.sound ? icon('sound') + ' Звук включён' : icon('mute') + ' Звук выключен'}</button><button class="btn" data-a="music">${S.music !== 0 ? icon('music') + ' Музыка включена' : icon('musicoff') + ' Музыка выключена'}</button><button class="btn" data-a="gfx">${QUAL ? icon('sparkle') + ' Графика: полная' : icon('bolt') + ' Графика: быстрая'}</button><button class="btn red" data-a="quit">${icon('exit')} Выйти из боя</button></div></div>`,
   result: (r) => {
-    const aff = affordable(), hqBtn = `<button class="btn" data-a="hq">🎖 Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button>`;
+    const aff = affordable(), hqBtn = `<button class="btn" data-a="hq">${icon('medal')} Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button>`;
     if (r.endless) return `<div class="win narrow"><div class="res win"><h1>РУБЕЖ ПАЛ</h1><p>Вы продержались до волны</p><div class="stars" style="font-size:54px">${r.wave}</div>
       <div class="stats"><div>Рекорд<b>${S.best}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Медали<b>+${r.medals}</b></div></div>
-      <div class="btns"><button class="btn gold" data-a="restart">↻ Ещё раз</button>${hqBtn}<button class="btn" data-a="title">Меню</button></div></div></div>`;
+      <div class="btns"><button class="btn gold" data-a="restart">${icon('restart')} Ещё раз</button>${hqBtn}<button class="btn" data-a="title">Меню</button></div></div></div>`;
     const next = r.win && B.li + 1 < LEVELS.length;
     return `<div class="win narrow"><div class="res ${r.win ? 'win' : 'lose'}"><h1>${r.win ? (B.M.final ? 'ВТОРЖЕНИЕ ОСТАНОВЛЕНО' : 'ПОБЕДА') : 'ПОРАЖЕНИЕ'}</h1>
       ${r.win ? `<div class="stars">${[1, 2, 3].map(i => `<span class="${i <= r.stars ? '' : 'off'}" style="animation-delay:${.2 + i * .25}s">★</span>`).join('')}</div>` : '<p>Пришельцы прорвали оборону. Усильте армию в штабе или смените тактику: турели, оборона, способности.</p>'}
       <div class="stats"><div>Уровень<b>${B.M.L}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Потери<b>${B.lost}</b></div><div>База<b>${ROMAN_N[B.tier]}</b></div>${B.M.nests ? `<div>Гнёзда<b>${B.nestKills}/${B.M.nests}</b></div>` : ''}<div>Снабжение<b>${B.supplies}</b></div><div>Медали<b>+${r.medals}</b></div></div>
-      ${r.unl.length ? `<div class="unl">🔓 В штабе доступно: ${r.unl.join(', ')}</div>` : ''}
-      <div class="btns">${next ? '<button class="btn gold" data-a="next">▶ Следующий уровень</button>' : ''}${hqBtn}<button class="btn ${r.win ? '' : 'gold'}" data-a="restart">↻ ${r.win ? 'Переиграть' : 'Ещё раз'}</button><button class="btn" data-a="map">Карта</button></div></div></div>`;
+      ${r.unl.length ? `<div class="unl">${icon('unlock')} В штабе доступно: ${r.unl.join(', ')}</div>` : ''}
+      <div class="btns">${next ? '<button class="btn gold" data-a="next">▶ Следующий уровень</button>' : ''}${hqBtn}<button class="btn ${r.win ? '' : 'gold'}" data-a="restart">${icon('restart')} ${r.win ? 'Переиграть' : 'Ещё раз'}</button><button class="btn" data-a="map">Карта</button></div></div></div>`;
   },
 };
 function openScreen(name, data) {

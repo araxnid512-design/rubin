@@ -834,7 +834,7 @@ function updAmbience(dt) {
 function deploy(id) {
   if (!B || B.over || B.paused || !B.ul.units.includes(id)) return false;
   const d = UNITS[id];
-  if (d.tier > B.tier) { sfx('deny'); toast(`${d.n}: нужен уровень базы ${ROMAN_N[d.tier]} — исследуйте в 🔬`); return false; }
+  if (d.tier > B.tier) { sfx('deny'); toast(`${d.n}: нужен уровень базы ${ROMAN_N[d.tier]} — кнопка «База» слева внизу`); return false; }
   if ((B.cards[id] || 0) > 0) { sfx('deny'); return false; }
   if (B.money < d.cost) { sfx('deny'); flashMoney(); return false; }
   let n = 0; for (const u of B.units) if (u.side === 0 && !u.dead) n++;
