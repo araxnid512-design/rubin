@@ -7,8 +7,8 @@
 
 ## Скачать и играть
 
-- **APK для Android** лежат в папке [`apk/`](apk/): [«Последний рубеж»](apk/posledniy-rubezh.apk) и [«Бункер «Рубин»»](apk/bunker-rubin.apk). Это полноэкранные приложения (Android 5.0+), игра открывается из файлов внутри APK и работает без интернета, кнопка «Назад» ставит игру на паузу и закрывает окна.
-- **Сайт.** Репозиторий готов к GitHub Pages: Settings → Pages → Build and deployment → Source «Deploy from a branch» → ветка `claude/zombie-apocalypse-survival-hxf1ot`, папка `/ (root)` → Save. Через минуту-две игры будут по адресам `https://araxnid512-design.github.io/rubin/` (Бункер), `…/rubin/frontline/` (Последний рубеж) и страница загрузки APK `…/rubin/apk/`.
+- **APK для Android** — [«Последний рубеж»](apk/posledniy-rubezh.apk) в папке [`apk/`](apk/). Это полноэкранное приложение (Android 5.0+), игра открывается из файлов внутри APK и работает без интернета, кнопка «Назад» ставит игру на паузу и закрывает окна.
+- **Сайт.** Репозиторий готов к GitHub Pages: Settings → Pages → Build and deployment → Source «Deploy from a branch» → ветка `claude/zombie-apocalypse-survival-hxf1ot`, папка `/ (root)` → Save. Через минуту-две «Последний рубеж» будет по адресу `https://araxnid512-design.github.io/rubin/frontline/`, а страница загрузки APK — `…/rubin/apk/`.
 
 # Бункер «Рубин»
 
