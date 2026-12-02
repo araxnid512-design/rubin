@@ -2503,6 +2503,8 @@ func _tris_breakdown(tag: String) -> void:
 				if q == self:
 					break
 			key = "%s[%s%s]" % [chain.get_slice("/", 0) + "/" + chain.get_slice("/", 1), gi.get_class().left(5), (",mm:" + mesh.resource_path.get_file().left(28) + ":%dм" % int(bb.size.length())) if gi is MultiMeshInstance3D else ""]
+			if gi.has_meta("mat") and gi.get_parent() != null:
+				key = "Б:%s|%s" % [String(gi.get_parent().name).get_slice("/", 1) + "/" + String(gi.get_parent().name).get_slice("/", 2), String(gi.get_meta("mat"))]
 		if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and ULSettings.shadows() > 0:
 			dc_shadow += nd
 		dc[key] = int(dc.get(key, 0)) + nd
@@ -2518,7 +2520,7 @@ func _tris_breakdown(tag: String) -> void:
 	for k in dk:
 		tot += int(dc[k])
 	line = ""
-	for k in dk.slice(0, 18):
+	for k in dk.slice(0, 90 if OS.get_cmdline_user_args().has("--as-dcdeep") else 18):
 		line += "%s %d; " % [k, dc[k]]
 	print("[draws] %s: всего ~%d (+ в карту теней ~%d): %s" % [tag, tot, dc_shadow, line])
 
@@ -10715,17 +10717,19 @@ func _guns_test() -> void:
 		_ok("%s: перезарядка (%s, %.1f с) — в магазине %d, запас %d → %d" % [String(d.n), String(rig.hold.w.get("reload", {}).get("kind", "mag")), tw, int(it.mag), have, inv.count(String(d.ammo))],
 			int(it.mag) == got and inv.count(String(d.ammo)) == have - got and (wid != "rpg7d" or rig.hold.loaded))
 		if wid == "m16a4":
-			# очередь по три: удержание огня 1,2 с — выстрелов кратно трём, меньше, чем при сплошном огне
+			# очередь по три: удержание огня 1,0 с — выстрелов кратно трём, меньше, чем при сплошном огне
+			# (очередь ~0,17 с, пауза 0,4 с: третья начинается около 1,14 с — отпускание в 1,0 с приходится на
+			# паузу; при 1,2 с оно попадало в третью очередь и число выстрелов зависело от частоты кадров)
 			it.mag = mag
 			var s1 := shots
 			_burst_n = 0
 			_hud_touch[99] = "fire"
 			_hud_press("fire")
-			await get_tree().create_timer(1.2).timeout
+			await get_tree().create_timer(1.0).timeout
 			_hud_touch.erase(99)
 			await get_tree().create_timer(0.5).timeout
 			var nb := shots - s1
-			_ok("M16A4: удержание огня 1,2 с — %d выстр. очередями по 3 (сплошным огнём было бы ~%d)" % [nb, int(1.2 * float(d.rate))], nb >= 3 and nb % 3 == 0 and nb < int(1.2 * float(d.rate)))
+			_ok("M16A4: удержание огня 1,0 с — %d выстр. очередями по 3 (сплошным огнём было бы ~%d)" % [nb, int(1.0 * float(d.rate))], nb >= 3 and nb % 3 == 0 and nb < int(1.0 * float(d.rate)))
 	clear_enemies()
 	if short:
 		return
