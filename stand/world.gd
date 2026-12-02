@@ -129,6 +129,8 @@ func _ready() -> void:
 			ULClutter.on = false                                                        # сравнение: без мусора у стен
 		if a == "--as-nomist":
 			ULWeather.extras = false                                                    # сравнение: без дымки и мусора по ветру
+		if a == "--as-nostop":
+			hit_stop_on = false                                                         # сравнение: без стоп-кадров
 		if a == "--as-nofire":
 			ULFire.on = false                                                           # сравнение: без горящих бочек и дыма
 		if a == "--as-nodecals":
@@ -166,7 +168,7 @@ func _ready() -> void:
 			sc.lottery = [sc.lottery[1], sc.lottery[1]]
 			sc.ruber_chances = [0, 0, 1]                 # и два Рубера — всего 57
 			ULSanatorium._cfg = sc
-	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
+	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
 		# сравнение чёткости (gqview), запекание карты локации (mapbake), проверка карты (pmap): место — --as-place=
 		ULSettings.arena = false
 		for a in OS.get_cmdline_user_args():
@@ -284,6 +286,8 @@ func _ready() -> void:
 		ULSettings.step("загрузка: " + place)
 		_cover_show("Загрузка…")
 		_cover_wait.call_deferred()
+	if test != "" and test != "combatfx":
+		hit_stop_on = false                     # проверки меряют время сами — стоп-кадры им мешают
 	if test != "" and not test.ends_with("view") and test != "gfxdiag" and test != "st" and test != "dl" and not "--as-full" in OS.get_cmdline_user_args():
 		# автоматические проверки идут на программной отрисовке (без видеокарты): в полном разрешении со
 		# сглаживанием — 2–3 кадра/с, шаг кадра в треть секунды ломает проверки ходьбы по лестницам; поэтому
@@ -5615,7 +5619,23 @@ var _face := NAN                  ## куда довернуть героя (а�
 var _atk_want := 0.0              ## нажатие атаки ждёт своей очереди (с)
 var _mark: MeshInstance3D         ## красная метка под целью
 var _mark_t = null
-var _flash: MeshInstance3D        ## вспышка у ствола: светящееся пятно (не источник света — тот дорог для телефона)
+var _flash: MeshInstance3D        ## вспышка у ствола: светящееся пятно
+var _muzzle_light: OmniLight3D     ## отблеск выстрела на окружении (со «Средней»; горит 0,05 с — кадр-два)
+var kills_fx := 0                  ## для проверок: добиваний со стоп-кадром
+
+
+## Стоп-кадр: мир на sec секунд почти замирает (удар и добивание «садятся»). Таймер — в настоящем времени;
+## в проверках, которые сами замедляют время, — нет.
+var _stop_until := 0
+func hit_stop(sec: float) -> void:
+	if not hit_stop_on or (Engine.time_scale != 1.0 and Time.get_ticks_msec() >= _stop_until):
+		return
+	_stop_until = Time.get_ticks_msec() + int(sec * 1000.0)
+	Engine.time_scale = 0.06
+	get_tree().create_timer(sec, true, false, true).timeout.connect(func() -> void:
+		if Time.get_ticks_msec() >= _stop_until - 2:
+			Engine.time_scale = 1.0)
+static var hit_stop_on := true     ## --as-nostop — без стоп-кадров
 var _dmg_lb := {}                 ## мишень → [надпись урона, сумма, когда появилась]: частые попадания складываются в одну
 var _hit_snd_t := 0.0
 var _case_i := 0
@@ -5818,6 +5838,7 @@ func _melee_hit(range_m: float, cone: float, dmg: float, sound: String) -> void:
 			_dmg_big = true
 			say("Тихий удар")
 		_damage(t, dmg, t.global_position + Vector3.UP * 1.3)
+		hit_stop(0.06)                          # удар «садится»: мир на миг замирает
 
 
 ## Износ: каждый выстрел и каждый удар холодным оружием снимает единицу прочности (ТТ — 300 выстрелов, автомат —
@@ -5983,6 +6004,11 @@ func _shoot(it: Dictionary, d: Dictionary) -> void:
 	_flash.visible = true
 	_flash.scale = Vector3.ONE * randf_range(0.8, 1.15)
 	_flash_t = 0.05
+	if _muzzle_light != null:
+		# отблеск выстрела на земле, стенах и врагах рядом (со «Средней»): один источник на кадр-два
+		_muzzle_light.global_position = vis_from + f * 0.3 + Vector3.UP * 0.2
+		_muzzle_light.light_energy = randf_range(3.4, 4.4) * clampf(0.6 + wt, 0.6, 1.4)
+		_muzzle_light.visible = true
 	if d.has("burst"):
 		# очередь по burst выстрелов (M16A4 — по три), потом пауза: удерживать — очередь за очередью
 		_burst_n += 1
@@ -6160,6 +6186,8 @@ func _bullets_tick(delta: float) -> void:
 		_flash_t -= delta
 		if _flash_t <= 0.0:
 			_flash.visible = false
+			if _muzzle_light != null:
+				_muzzle_light.visible = false
 	var i := 0
 	while i < _bullets.size():
 		var bl: Dictionary = _bullets[i]
@@ -6262,7 +6290,16 @@ func heal(id := "") -> bool:
 func _damage(t: Node3D, dmg: float, at: Vector3) -> void:
 	var left := maxf(0.0, float(t.get_meta("hp")) - dmg)
 	if t is ULEnemy:
+		var was_alive := (t as ULEnemy).alive()
 		(t as ULEnemy).damage(dmg, player.global_position)
+		if was_alive and not (t as ULEnemy).alive():
+			# добил: короткий стоп-кадр и толчок камеры от героя к телу — смерть «весит»
+			hit_stop(0.045)
+			var kd := t.global_position - player.global_position
+			kd.y = 0.0
+			if kd.length() > 0.01:
+				_kick_v += kd.normalized() * 0.09
+			kills_fx += 1
 	else:
 		t.set_meta("hp", left)
 	# цифра урона: попадания по той же мишени чаще трёх раз в секунду складываются в одну надпись
@@ -6454,6 +6491,14 @@ func _add_target(p: Vector3) -> void:
 
 
 func _combat_setup() -> void:
+	if ULSettings.gfx >= 1 and _muzzle_light == null and not OS.get_cmdline_user_args().has("--as-nomuzzle"):
+		_muzzle_light = OmniLight3D.new()
+		_muzzle_light.light_color = Color(1.0, 0.78, 0.45)
+		_muzzle_light.omni_range = 6.5
+		_muzzle_light.omni_attenuation = 1.2
+		_muzzle_light.shadow_enabled = false
+		_muzzle_light.visible = false
+		add_child(_muzzle_light)
 	_flash = MeshInstance3D.new()
 	var fq := QuadMesh.new()
 	fq.size = Vector2(0.42, 0.42)
@@ -10799,19 +10844,22 @@ func _guns_test() -> void:
 		_ok("%s: перезарядка (%s, %.1f с) — в магазине %d, запас %d → %d" % [String(d.n), String(rig.hold.w.get("reload", {}).get("kind", "mag")), tw, int(it.mag), have, inv.count(String(d.ammo))],
 			int(it.mag) == got and inv.count(String(d.ammo)) == have - got and (wid != "rpg7d" or rig.hold.loaded))
 		if wid == "m16a4":
-			# очередь по три: удержание огня 1,0 с — выстрелов кратно трём, меньше, чем при сплошном огне
-			# (очередь ~0,17 с, пауза 0,4 с: третья начинается около 1,14 с — отпускание в 1,0 с приходится на
-			# паузу; при 1,2 с оно попадало в третью очередь и число выстрелов зависело от частоты кадров)
+			# очередь по три: огонь держится, пока не пройдут две очереди и не начнётся пауза после второй, —
+			# выстрелов кратно трём и меньше, чем при сплошном огне за то же время (отпускание по таймеру попадало
+			# в середину очереди при медленных кадрах проверки)
 			it.mag = mag
 			var s1 := shots
 			_burst_n = 0
 			_hud_touch[99] = "fire"
 			_hud_press("fire")
-			await get_tree().create_timer(1.0).timeout
+			var tb := 0.0
+			while tb < 3.0 and not (shots - s1 >= 6 and _burst_n == 0 and _atk_cd > 0.05):
+				await get_tree().process_frame
+				tb += get_process_delta_time()
 			_hud_touch.erase(99)
 			await get_tree().create_timer(0.5).timeout
 			var nb := shots - s1
-			_ok("M16A4: удержание огня 1,0 с — %d выстр. очередями по 3 (сплошным огнём было бы ~%d)" % [nb, int(1.0 * float(d.rate))], nb >= 3 and nb % 3 == 0 and nb < int(1.0 * float(d.rate)))
+			_ok("M16A4: удержание огня %.1f с — %d выстр. очередями по 3 (сплошным огнём было бы ~%d)" % [tb, nb, int(tb * float(d.rate))], nb >= 3 and nb % 3 == 0 and nb < int(tb * float(d.rate)))
 	clear_enemies()
 	if short:
 		return
@@ -23210,6 +23258,59 @@ func _run_test() -> void:
 		_ok("главарь убит: полоса на экране убрана", not bos.alive() and not boss_hud_on())
 		await _snap("b7_dead")
 		print("[inv] итог: ошибок %d" % _fails)
+		get_tree().quit()
+		return
+	if test == "combatfx":
+		# сочность боя: кадр выстрела (вспышка и отблеск на земле), попадания (кровь), добивания (стоп-кадр);
+		# --as-place=… ; --as-nostop и --as-nomuzzle — как было
+		DirAccess.make_dir_recursive_absolute(out)
+		var tc0 := Time.get_ticks_msec()
+		while temp() and not cs_ready and Time.get_ticks_msec() - tc0 < 25000:
+			await get_tree().process_frame
+		hp_lock = true
+		hero_unseen = true
+		clear_enemies()
+		var at := zone_entry() + Vector3(0, 0.05, -14.0) if temp() else player.global_position
+		player.global_position = at
+		var e := spawn_enemy("infected", at + Vector3(0.0, 0, -4.2))
+		e.def = e.def.duplicate()
+		e.def.see = 0.0
+		e.def.hear = 0.0
+		e.def.hear_run = 0.0
+		e.def.hear_walk = 0.0
+		e.def.walk = 0.0
+		e.def.hp = 30
+		e.hp = 30.0
+		e.set_meta("hp", 30.0)
+		await get_tree().create_timer(1.5).timeout
+		var got := {}
+		var tcf := 0.0
+		while tcf < 8.0 and got.size() < 3:
+			if _atk_cd <= 0.0:
+				attack()
+			await get_tree().process_frame
+			tcf += get_process_delta_time()
+			if not got.has("flash") and _flash.visible:
+				got["flash"] = true
+				await _snap("cfx_flash")
+			elif not got.has("blood") and got.has("flash") and not _splats.is_empty() and e.alive():
+				got["blood"] = true
+				await _snap("cfx_blood")
+			elif not got.has("kill") and not e.alive():
+				got["kill"] = true
+				print("[cfx] добивание: время %.2f, стоп-кадров %d" % [Engine.time_scale, kills_fx])
+				await _snap("cfx_kill")
+		Engine.time_scale = 1.0
+		await get_tree().create_timer(1.2).timeout
+		await _snap("cfx_after")
+		print("[cfx] кадры: %s; отблеск выстрела: %s" % [str(got.keys()), str(_muzzle_light != null)])
+		if _muzzle_light != null:
+			_muzzle_light.global_position = player.global_position + Vector3(0, 1.2, -0.8)
+			_muzzle_light.light_energy = 4.0
+			_muzzle_light.visible = true
+			await get_tree().create_timer(0.3).timeout
+			await _snap("cfx_light_held")
+			print("[cfx] свет: %s, в дереве %s, видим %s, энергия %.1f, слои %d" % [str(_muzzle_light.global_position), str(_muzzle_light.is_inside_tree()), str(_muzzle_light.is_visible_in_tree()), _muzzle_light.light_energy, _muzzle_light.light_cull_mask])
 		get_tree().quit()
 		return
 	if test == "lifeview":
