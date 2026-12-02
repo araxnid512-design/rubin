@@ -819,7 +819,7 @@ func _special_start(p: Vector3) -> void:
 	_line_on()
 	noise.emit("boss_aim", global_position)
 	if boss:
-		tell(String(def.special.get("n", "Прицельный выстрел")), 1.6, Color(1.0, 0.3, 0.2))
+		# название приёма над головой не пишется (аркадный приём, 02.12) — приём читается по движению и метке
 		boss_event.emit("aim", stage)
 
 
@@ -841,7 +841,7 @@ func _kick_start(to: Vector3) -> void:
 	kicks += 1
 	if rig.hold != null:
 		rig.hold.set_stance("ready")
-	tell(String(kc.get("n", "Удар ногой")), 1.0, Color(1.0, 0.6, 0.3))
+	# название приёма над головой не пишется (аркадный приём, 02.12) — приём читается по движению и метке
 	boss_event.emit("kick", stage)
 
 
@@ -870,7 +870,7 @@ func _grenade_start(at: Vector3) -> void:
 	nade.exploded.connect(func(p: Vector3, r: float):
 		blast.emit(p, r, float(gc.get("dmg_pct", 0.35)), float(gc.get("edge_k", 0.4)), float(gc.get("knock", 6.0))))
 	nade.landed.connect(func(_p: Vector3): boss_event.emit("land", stage))
-	tell(String(gc.get("n", "Граната")) + "!", 1.6, Color(1.0, 0.3, 0.2))
+	# название приёма над головой не пишется (аркадный приём, 02.12) — приём читается по движению и метке
 	boss_event.emit("grenade", stage)
 
 

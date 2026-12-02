@@ -54,6 +54,7 @@ uniform float rusty = 0.0;
 uniform bool sheet = false;           // кровля из листов профнастила: волна вдоль ската, листы разного тона, нахлёсты
 uniform float storey = 3.3;
 uniform float cut_y = 1000.0;
+uniform float amb_k = 1.0;            // доля рассеянного света (неба): в погребе — мало, там светят только лампы
 global uniform vec4 bl_hole;          // окно вокруг героя — общий параметр всех построек (ULBlock.set_hole)
 global uniform float bl_hole_y;
 global uniform float bl_detail;       // 1 — подробности (грязь у земли, подтёки из-под перекрытий; со «Средней»), 0 — без них
@@ -165,6 +166,8 @@ void fragment() {
 	if (has_normal) { NORMAL_MAP = texture(normal_tex, uvn).rgb; }
 	ROUGHNESS = has_rough ? mix(rough, texture(rough_tex, uvn).g, 0.85) : rough;
 	METALLIC = metal;
+	// рассеянный свет (небо и общий «из окон») гасится там, куда он не доходит, — лампы и солнце не трогаются
+	if (amb_k < 0.999) { AO = amb_k; AO_LIGHT_AFFECT = 0.0; }
 #ifdef CUT
 	if (!FRONT_FACING) { ALBEDO = vec3(0.07, 0.065, 0.06); ROUGHNESS = 1.0; METALLIC = 0.0; }
 #endif
@@ -222,21 +225,23 @@ const MATS := {
 	"rubble": ["damaged_concrete_floor", 1.2, Color(0.75, 0.72, 0.68), 0.6, 0.95, {"second": "brick_4", "tint2": Color(0.9, 0.75, 0.66), "bias": -0.1}],
 	# хутор: обшивка досками (серая, крашеная голубая и зелёная, бурая), ставни, рамы, полы, крыши, земля погребов
 	"planks": ["weathered_plank_siding", 1.6, Color(1.3, 1.24, 1.14), 0.35, 0.92, {"streaks": 0.5, "sat": 0.7}],
-	"planks_blue": ["weathered_plank_siding", 1.6, Color(0.95, 0.95, 0.92), 0.5, 0.9, {"paint": Color(0.33, 0.5, 0.66), "sat": 0.55, "storey": 1000.0}],
-	"planks_green": ["weathered_plank_siding", 1.6, Color(0.95, 0.95, 0.92), 0.5, 0.9, {"paint": Color(0.42, 0.56, 0.42), "sat": 0.5, "storey": 1000.0}],
+	"planks_blue": ["weathered_plank_siding", 1.6, Color(0.95, 0.95, 0.92), 0.5, 0.9, {"paint": Color(0.42, 0.46, 0.49), "sat": 0.5, "storey": 1000.0}],
+	"planks_green": ["weathered_plank_siding", 1.6, Color(0.95, 0.95, 0.92), 0.5, 0.9, {"paint": Color(0.46, 0.5, 0.44), "sat": 0.45, "storey": 1000.0}],
 	"planks_brown": ["weathered_brown_planks", 1.5, Color(1.15, 1.05, 0.95), 0.35, 0.92, {"streaks": 0.4}],
 	"shutter": ["old_planks_02", 1.0, Color(0.95, 0.95, 0.92), 0.4, 0.9, {"paint": Color(0.3, 0.46, 0.68), "sat": 0.6, "storey": 1000.0}],
 	"wframe": ["old_planks_02", 2.0, Color(1.25, 1.24, 1.2), 0.3, 0.85, {"sat": 0.12}],
 	"floorboard": ["old_planks_02", 2.0, Color(0.8, 0.68, 0.55), 0.3, 0.85, {}],
 	"int_wood": ["wood_planks_grey", 1.5, Color(1.35, 1.22, 1.06), 0.25, 0.9, {"sat": 0.6}],
-	"roof_tin": ["worn_corrugated_iron", 1.6, Color(0.82, 0.82, 0.8), 0.3, 0.6, {"metal": 0.3, "sat": 0.4, "rusty": 0.85, "sheet": true}],
+	"roof_tin": ["worn_corrugated_iron", 1.6, Color(0.66, 0.64, 0.6), 0.45, 0.66, {"metal": 0.3, "sat": 0.4, "rusty": 1.0, "sheet": true}],
 	# сруб: бревно (окорённое, серое от времени) и тёмная щель на месте выпавшей доски обшивки
 	"logs": ["weathered_brown_planks", 1.1, Color(0.95, 0.86, 0.74), 0.7, 0.95, {"sat": 0.55}],
 	"gapwood": ["old_planks_02", 1.0, Color(0.16, 0.13, 0.11), 0.0, 1.0, {}],
 	"shingle": ["weathered_brown_planks", 0.9, Color(0.62, 0.58, 0.54), 0.5, 0.95, {"sat": 0.3}],
 	"earth": ["brown_mud_02", 1.6, Color(0.72, 0.64, 0.54), 0.2, 1.0, {}],
-	"cellar_wall": ["worn_plaster_wall", 1.6, Color(1.3, 1.18, 1.0), 0.35, 0.95, {"streaks": 0.45, "sat": 0.5}],
-	"cellar_floor": ["damaged_concrete_floor", 2.2, Color(1.5, 1.3, 1.05), 0.4, 0.95, {}],
+	# погреб (02.12, по образцу пользователя): серо-бурый сырой бетон вместо светлой пятнистой штукатурки; рассеянного
+	# света почти нет (amb) — светят лампы, углы тёмные
+	"cellar_wall": ["concrete_wall_008", 5.0, Color(0.9, 0.89, 0.86), 0.9, 0.95, {"streaks": 0.12, "sat": 0.5, "amb": 0.45}],
+	"cellar_floor": ["concrete_floor_worn_001", 3.0, Color(0.8, 0.75, 0.68), 0.7, 0.95, {"amb": 0.45}],
 	"potato": ["dry_ground_01", 0.45, Color(1.35, 1.05, 0.72), 0.0, 1.0, {}],
 	# База Внешников (бункер): бетонные стены и плиты пола, стальной настил, тёмный наливной пол — текстуры Poly Haven (CC0)
 	"xb_floor": ["concrete_tiles_02", 2.6, Color(0.92, 0.91, 0.88), 0.35, 0.85, {"sat": 0.5}],
@@ -252,6 +257,9 @@ const CUTTABLE := ["xb_wall", "xb_wall_lab", "xb_wall_dark", "facade", "facade2"
 
 static var mats := {}             ## общие материалы (make_materials)
 static var cut_mats := {}         ## их срезанные копии
+static var dark_mats := {}        ## копии для погреба: рассеянного света мало (CELLAR_AMB) — светят лампы
+static var dark_cut_mats := {}
+const CELLAR_AMB := 0.45          ## доля рассеянного света в погребе (стены, пол, мебель — ULSanatorium.CELLAR_AMB)
 static var cam_dir := Vector3(0, 0, 1)
 static var lit_windows := 0.0     ## доля целых окон, в которых горит свет (карьер — 0,3; выбор по месту окна, без случайности сборки)
 
@@ -322,6 +330,7 @@ static func make_materials(noise: Texture2D) -> void:
 		m.set_shader_parameter("sat", float(ex.get("sat", 1.0)))
 		m.set_shader_parameter("metal", float(ex.get("metal", 0.0)))
 		m.set_shader_parameter("storey", float(ex.get("storey", STOREY)))
+		m.set_shader_parameter("amb_k", float(ex.get("amb", 1.0)))
 		if ex.has("paint"):
 			m.set_shader_parameter("paint", true)
 			m.set_shader_parameter("paint_tex", load(T + "peeling_painted_wall_c.jpg"))
@@ -335,6 +344,14 @@ static func make_materials(noise: Texture2D) -> void:
 		var mc := m.duplicate() as ShaderMaterial
 		mc.shader = shc
 		cut_mats[k] = mc
+		# те же материалы для погреба: рассеянного света почти нет (светят лампы) — CELLAR_AMB
+		var amb := minf(float(ex.get("amb", 1.0)), CELLAR_AMB)
+		var md := m.duplicate() as ShaderMaterial
+		md.set_shader_parameter("amb_k", amb)
+		dark_mats[k] = md
+		var mdc := mc.duplicate() as ShaderMaterial
+		mdc.set_shader_parameter("amb_k", amb)
+		dark_cut_mats[k] = mdc
 	var g := StandardMaterial3D.new()
 	g.albedo_color = Color(0.05, 0.06, 0.065)
 	g.metallic = 0.6
@@ -490,7 +507,7 @@ func _flush() -> void:
 func _add_mesh(gk: String, mat: String, mesh: Mesh) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = mats[mat]
+	mi.material_override = (dark_mats.get(mat, mats[mat]) if style == "cellar" else mats[mat])
 	mi.set_meta("mat", mat)
 	# внутренности — на слое 2 (их не освещает солнце)
 	if gk.contains("/i") or gk.contains("/n") or gk.contains("/s"):
@@ -509,7 +526,7 @@ func _make_door(a: Array) -> ULDoor:
 	var dd := ULDoor.new()
 	add_child(dd)
 	var dm := String(a[9]) if a.size() > 9 else "door"
-	dd.setup(a[0], a[1], a[2], float(a[3]), float(a[4]), mats[dm], bool(a[5]))
+	dd.setup(a[0], a[1], a[2], float(a[3]), float(a[4]), (dark_mats.get(dm, mats[dm]) if style == "cellar" else mats[dm]), bool(a[5]))
 	dd.panel.set_meta("mat", dm)
 	dd.bld = int(a[6])
 	dd.floor_i = int(a[7])
@@ -3025,6 +3042,11 @@ static func _light_image(p: Array, cellar: bool) -> Image:
 			for l in lp:
 				var dl := Vector2(u, v).distance_to(l)
 				L = maxf(L, 0.75 + 0.25 * exp(-dl / 2.4))
+				if cellar:
+					# погреб: тёплое пятно света под лампой на полу (запечено; лампы-источники дают объём стенам и мебели)
+					pool = maxf(pool, 0.42 * exp(-(dl * dl) / (2.0 * 1.7 * 1.7)))
+			if cellar:
+				L *= 0.92
 			img.set_pixel(x, y, Color(clampf(L, 0.0, 1.0), clampf(pool, 0.0, 1.0), 0.0))
 	return img
 
@@ -3207,6 +3229,9 @@ func _cut_mesh(mi: MeshInstance3D, on: bool) -> void:
 		return
 	var m := String(mi.get_meta("mat", "door"))
 	if not CUTTABLE.has(m):
+		return
+	if style == "cellar":
+		mi.material_override = dark_cut_mats.get(m, cut_mats[m]) if on else dark_mats.get(m, mats[m])
 		return
 	mi.material_override = cut_mats[m] if on else mats[m]
 

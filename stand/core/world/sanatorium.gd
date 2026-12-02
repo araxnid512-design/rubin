@@ -973,7 +973,7 @@ func _forest(rng: RandomNumberGenerator) -> void:
 	add_child(mi)
 
 
-const TREE_TINT := {"ul_oak": Color(0.7, 0.76, 0.6), "ul_birch": Color(0.8, 0.84, 0.72), "ul_pine": Color(1.0, 1.0, 1.0), "ul_dead_tree": Color(0.62, 0.6, 0.56)}
+const TREE_TINT := {"ul_apple": Color(0.68, 0.74, 0.58), "ul_oak": Color(0.7, 0.76, 0.6), "ul_birch": Color(0.8, 0.84, 0.72), "ul_pine": Color(1.0, 1.0, 1.0), "ul_dead_tree": Color(0.62, 0.6, 0.56)}
 
 
 func _tree(sc: PackedScene, p: Vector3, h: float, yaw: float, kind := "") -> void:
@@ -994,19 +994,37 @@ var _dirty_mats := {}
 
 
 ## приглушить яркую раскраску модели Tripo (одна копия материала на модель)
-func _dirty(m: Node3D, key: String, col: Color) -> void:
+## amb < 1 — доля рассеянного света (неба) на модели: в погребе его почти нет, светят только лампы
+func _dirty(m: Node3D, key: String, col: Color, amb := 1.0) -> void:
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
 		var g := mi as MeshInstance3D
 		for s in g.mesh.get_surface_count():
 			var src := g.mesh.surface_get_material(s) as StandardMaterial3D
 			if src == null:
 				continue
-			var k := key + str(s) + str(src.get_instance_id())
+			var k := key + str(s) + str(src.get_instance_id()) + ("" if amb >= 0.999 else "a%.2f" % amb)
 			if not _dirty_mats.has(k):
 				var d := src.duplicate() as StandardMaterial3D
 				d.albedo_color = d.albedo_color * col
+				if amb < 0.999:
+					d.ao_enabled = true
+					d.ao_texture = _amb_tex(amb)
+					d.ao_light_affect = 0.0
 				_dirty_mats[k] = d
 			g.set_surface_override_material(s, _dirty_mats[k])
+
+
+static var _amb_texs := {}
+
+
+## картинка 4×4 одного тона — карта затенения «рассеянный свет × amb» для материалов моделей
+static func _amb_tex(amb: float) -> Texture2D:
+	var key := snappedf(amb, 0.01)
+	if not _amb_texs.has(key):
+		var im := Image.create(4, 4, false, Image.FORMAT_L8)
+		im.fill(Color(key, key, key))
+		_amb_texs[key] = ImageTexture.create_from_image(im)
+	return _amb_texs[key]
 
 
 func _cull(n: Node, dist: float) -> void:
@@ -1644,7 +1662,7 @@ func _place_models(b: ULBlock) -> void:
 		var p: Vector3 = m[1]
 		n.position = p - Basis(Vector3.UP, n.rotation.y) * Vector3(c.x, 0, c.z) - Vector3(0, bb.position.y * ky, 0)
 		b._group(String(m[4])).add_child(n)
-		_dirty(n, String(m[0]), Color(0.92, 0.9, 0.86))
+		_dirty(n, String(m[0]), Color(0.92, 0.9, 0.86), CELLAR_AMB if b.style == "cellar" else 1.0)
 		var outside := String(m[4]).contains("/xa") or String(m[4]).ends_with("/r")
 		if not outside:
 			blob_pts.append([p, Vector2(sz.x, sz.z), n.rotation.y - face, 0.5])
@@ -1655,6 +1673,9 @@ func _place_models(b: ULBlock) -> void:
 			(gi as GeometryInstance3D).lod_bias = 0.22 if outside else 0.35
 			(gi as VisualInstance3D).layers = 1 if outside else 2   # снаружи — под солнцем
 		_cull(n, 26.0 if outside else 30.0)
+
+## погреб: доля рассеянного света на мебели — та же, что у стен и пола (block_building.gd, MATS cellar_wall: amb)
+const CELLAR_AMB := ULBlock.CELLAR_AMB
 
 ## куда смотрит «лицо» модели Tripo (дверцы, полки): поправка поворота, рад. −π/2 — лицо по +X, π/2 — по −X,
 ## 0 — по +Z (мешки, бидоны, стол — без лица). Кровать — изголовьем по −X, к стене.

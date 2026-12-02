@@ -291,13 +291,13 @@ static func rig_setup(r: BCCharacter, d: Dictionary) -> bool:
 ## Подсветка контура: края фигуры чуть светлее (со стороны камеры сверху враг отделяется от земли и пола).
 ## Материал модели общий у всех врагов этого вида — меняется один раз; на любой графике (несколько действий в
 ## шейдере, без лишних вызовов отрисовки).
-static var rim_k := 0.35
+static var rim_k := 0.0                ## подсветка краёв (было 0,35): выключена 02.12 — делала фигуры «пластмассовыми», мультяшными (просьба пользователя); --as-rim=k
 
 
 ## Тёмный контур фигуры (как в Dawn of Zombies / Last Day): персонаж читается сверху на любой земле. Второй проход
 ## по той же сетке — она чуть раздута вдоль нормалей и рисуется изнанкой тёмным цветом. Материал общий у всех
 ## персонажей этого вида — проход добавляется один раз; на «Низкой» графике контура нет.
-static var outline_w := 0.0045           ## толщина в единицах сетки (модель ~1 ед. ростом → ~8 мм при росте 1,8 м)
+static var outline_w := 0.0              ## было 0,0045 — тёмная обводка, приём мультяшной графики; выключена 02.12 (просьба убрать мультяшность). толщина в единицах сетки (модель ~1 ед. ростом → ~8 мм при росте 1,8 м)
 static var _outline_mat: ShaderMaterial
 
 
@@ -1310,6 +1310,7 @@ var _mini: MeshInstance3D
 var _mini_k := 1.0
 var _mini_t := 0.0
 static var _flash_mat: StandardMaterial3D
+const HIT_FLASH := false
 static var _bar_mat: ShaderMaterial
 
 
@@ -1342,8 +1343,16 @@ func _hit_fx(d: float, from: Vector3) -> void:
 		var v := global_position - from
 		v.y = 0.0
 		if v.length() > 0.01:
-			var k := clampf(d / maxf(float(def.hp), 1.0) * 6.0, 0.6, 3.2) * float(def.get("knock_k", 1.0))
+			# отброс от пули — заметный, но не аркадный (было 0,6…3,2: тело отлетало, как в мультфильме)
+			var k := clampf(d / maxf(float(def.hp), 1.0) * 4.0, 0.4, 1.7) * float(def.get("knock_k", 1.0))
 			_kb = v.normalized() * k
+	# вспышки всей фигуры красным при попадании больше нет (аркадный приём, 02.12): попадание видно по крови,
+	# вздрагиванию и отбросу
+	if not HIT_FLASH:
+		set_process(true)
+		_mini_t = 6.0
+		_mini_show(true)
+		return
 	if _flash_mat == null:
 		_flash_mat = StandardMaterial3D.new()
 		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
