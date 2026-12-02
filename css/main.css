@@ -4,13 +4,13 @@
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:#0b0d0a;color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none}
-#cv{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#cv{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;touch-action:none;display:block}
 .hidden{display:none!important}
 button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 kbd{font-family:inherit}
 
 /* ================= HUD ================= */
-#hud{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);pointer-events:none}
+#hud{position:fixed;top:env(safe-area-inset-top);right:env(safe-area-inset-right);bottom:env(safe-area-inset-bottom);left:env(safe-area-inset-left);pointer-events:none}
 #hud>*{position:absolute}
 #hud button{pointer-events:auto}
 
@@ -25,7 +25,7 @@ kbd{font-family:inherit}
 .vbar{height:15px;background:#000a;border-radius:8px;overflow:hidden;position:relative;box-shadow:0 0 0 1px #000a inset,0 1px 4px #0008}
 .vbar i{display:block;height:100%;border-radius:8px;transition:width .2s}
 .vbar.hp i{background:linear-gradient(#e0604e,#a82f24)}
-.vbar.hp b{position:absolute;inset:0;text-align:center;font-size:10.5px;line-height:15px;font-weight:700;text-shadow:0 1px 2px #000}
+.vbar.hp b{position:absolute;top:0;right:0;bottom:0;left:0;text-align:center;font-size:10.5px;line-height:15px;font-weight:700;text-shadow:0 1px 2px #000}
 .vbar.st{height:6px;margin-top:3px}
 .vbar.st i{background:linear-gradient(#e8d86a,#b89a2a)}
 .vbar.low i{animation:blink .5s infinite}
@@ -86,7 +86,7 @@ kbd{font-family:inherit}
 #btns.bunk #bAtk,#btns.bunk #bSneak{opacity:.3}
 
 /* ================= Окна ================= */
-#panel{position:fixed;inset:0;background:radial-gradient(circle,#000a,#000d);display:flex;align-items:center;justify-content:center;padding:10px;z-index:10;backdrop-filter:blur(3px)}
+#panel{position:fixed;top:0;right:0;bottom:0;left:0;background:radial-gradient(circle,#000a,#000d);display:flex;align-items:center;justify-content:center;padding:10px;z-index:10;backdrop-filter:blur(3px)}
 .win{background:linear-gradient(160deg,var(--bg2),var(--bg));border:1px solid var(--line2);border-radius:16px;max-width:960px;width:100%;max-height:94vh;display:flex;box-shadow:0 14px 50px #000,0 1px 0 #ffffff12 inset;overflow:hidden}
 #panel.pop .win{animation:pop .16s}
 @keyframes pop{from{opacity:0;transform:scale(.97)}}
@@ -165,7 +165,7 @@ kbd{font-family:inherit}
 .map{flex:1.35;position:relative;min-height:250px;border-radius:12px;overflow:hidden;border:1px solid var(--line);
   background:radial-gradient(circle at 86% 14%,#5a8a1a55,transparent 32%),radial-gradient(circle at 40% 28%,#55555533,transparent 25%),radial-gradient(circle at 16% 42%,#2f5a2a66,transparent 30%),radial-gradient(circle at 62% 76%,#6a502a55,transparent 28%),
   repeating-linear-gradient(0deg,#ffffff06 0 1px,transparent 1px 34px),repeating-linear-gradient(90deg,#ffffff06 0 1px,transparent 1px 34px),#10160e}
-.map svg{position:absolute;inset:0;width:100%;height:100%}
+.map svg{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%}
 .pin{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
 .pin i{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px;background:#141a10;border:2.5px solid var(--pc,#6b7a45);box-shadow:0 2px 8px #000}
 .pin span{font-size:10.5px;font-weight:700;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap}
@@ -186,7 +186,7 @@ kbd{font-family:inherit}
 .keys kbd,.pbody kbd{background:#2a3020;border-radius:5px;padding:1px 6px;color:var(--tx);border-bottom:2px solid #000}
 #panel.clear{background:radial-gradient(circle,#0002,#0009);backdrop-filter:none}
 
-#rotate{display:none;position:fixed;inset:0;z-index:50;background:#0b0d0a;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;text-align:center;padding:20px}
+#rotate{display:none;position:fixed;top:0;right:0;bottom:0;left:0;z-index:50;background:#0b0d0a;align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;text-align:center;padding:20px}
 #rotate div{font-size:64px}
 @media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
 
