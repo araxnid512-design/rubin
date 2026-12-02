@@ -739,8 +739,7 @@ func _k_crops(g: Node3D) -> void:
 	mi.name = "Crops"
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = 60.0
-	g.add_child(mi)
+	g.add_child(mi)                          # без предела дальности: одна сетка, грядки видны и на карте сверху
 
 
 func _k_field() -> void:
