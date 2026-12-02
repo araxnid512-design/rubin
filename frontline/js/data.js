@@ -51,7 +51,7 @@ for (const tbl of [UNITS, ALIENS]) for (const id in tbl) { const d = tbl[id]; if
 const ALIEN_ORDER = ['crawler', 'warrior', 'spitter', 'flyer', 'brute', 'weaver', 'stalker', 'bomber', 'burrower', 'shielder', 'dropship', 'carrier', 'jammer'];
 // фазы боссов: при падении здоровья ниже at босс меняется
 ALIENS.titan.phases = [
-  {at:.6, n:'ТИТАН СБРОСИЛ БРОНЮ', s:'Броня слабее, но он быстрее и злее', set:{armor:.15, rate:2.1, sp:21}, plates:1},
+  {at:.6, n:'ТИТАН СБРОСИЛ БРОНЮ', s:'Броня слабее, но он быстрее и злее', set:{armor:.18, rate:2.4, sp:20}, plates:1},
   {at:.25, n:'ТИТАН: ПЕРЕГРУЗКА', s:'Луч бьёт вдвое шире — рассредоточьте войска!', set:{splash:150, rate:1.6}, over:1}];
 ALIENS.queen.phases = [
   {at:.55, n:'КОРОЛЕВА ЗОВЁТ РОЙ', s:'Рой слетается на её защиту', set:{salvo:5, spawnT:5}, summon:[['crawler', 8], ['warrior', 3], ['flyer', 2]]},
@@ -183,7 +183,7 @@ const LEVELS_RAW = [
   ['Под кораблём', 'alien', 0, 'Корабль-матка висит прямо над головой.'],
   ['Корабль-матка', 'alien', 1, 'Последний рубеж. Королева улья лично ведёт рой.'],
 ];
-const BOSSES = {10: [['titan', 5]], 15: [['titan', 6]], 18: [['titan', 3], ['titan', 6]], 19: [['titan', 3], ['titan', 6]], 20: [['titan', 2], ['queen', 4], ['titan', 6]]};
+const BOSSES = {10: [['titan', 5]], 15: [['titan', 6]], 18: [['titan', 4], ['titan', 7]], 19: [['titan', 3], ['titan', 6]], 20: [['titan', 2], ['queen', 4], ['titan', 6]]};
 const LEVELS = LEVELS_RAW.map(([n, theme, night, d], i) => {
   const L = i + 1;
   const pool = ALIEN_ORDER.filter(id => ALIENS[id].lvl <= L).map(id => {
