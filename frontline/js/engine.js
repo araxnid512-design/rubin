@@ -177,11 +177,12 @@ function spawn(side, id, x, noElite) {
 }
 
 const dirOf = u => u.side ? -1 : 1;
+const kneelDY = u => u.def.kneel ? (u.kneel || 0) * u.def.kneel * (u.def.sc || 1) : 0; // стрельба с колена опускает оружие
 function muzzle(u) {
   const d = u.def, dir = dirOf(u);
   if (!d.piv) return {x: u.x + dir * d.mz[0], y: u.y - u.alt + d.mz[1]};
   const rx = d.mz[0] - d.piv[0], ry = d.mz[1] - d.piv[1], c = Math.cos(u.aim), s = Math.sin(u.aim);
-  return {x: u.x + dir * (d.piv[0] + rx * c - ry * s), y: u.y - u.alt + d.piv[1] + rx * s + ry * c};
+  return {x: u.x + dir * (d.piv[0] + rx * c - ry * s), y: u.y - u.alt + d.piv[1] + kneelDY(u) + rx * s + ry * c};
 }
 function aimPt(t) {
   if (t.isBase) return {x: t.x + rnd(-25, 25), y: -rnd(30, 130)};
@@ -361,12 +362,30 @@ function fire(u, t) {
   if (d.crit && R() < d.crit) { dmg *= 2; if (!t.isBase) B.fx.push({k: 'text', x: t.x, y: t.y - t.alt - t.def.h - 6, s: 'КРИТ', c: '#ff9050', t: 0, life: .8}); }
   if (d.bash && u.bashCd <= 0 && !t.isBase && Math.abs(t.x - u.x) < 55 && !t.def.boss) { t.stun = Math.max(t.stun, 1); u.bashCd = 4; u.lunge = .25; B.fx.push({k: 'ring', x: t.x, y: t.y - t.def.h * .5, r: 22, t: 0, life: .25}); }
   shoot(d.fire, m, t, dmg, u.side, u, {splash: d.splash, salvo: d.salvo});
+  if (B.mode !== 'demo' || R() < .5) fireFx(u, m);
   if (d.pierce && d.fire === 'bullet' && !t.isBase) {
     const dir = dirOf(u), nx = B.units.find(e => e !== t && e.side !== u.side && !e.dead && canHit(u, e) && (e.x - t.x) * dir > 0 && (e.x - t.x) * dir < 260);
     if (nx) { damage(nx, dmg * .7, u); B.fx.push({k: 'tracer', x: t.x, y: t.y - t.alt - t.def.h * .55, x2: nx.x, y2: nx.y - nx.alt - nx.def.h * .55, t: 0, life: .08, c: '#ffe9a0'}); }
   }
   if (d.grenade && ++u.shots % d.grenade === 0) { shoot('grenade', {x: m.x, y: m.y + 2}, t, u.dmg * 2.6, u.side, u, {splash: 40}); sfx('mortar', u.x); }
   sfx(d.snd || d.fire, u.x);
+}
+
+// дым, гильзы, реактивная струя — чтобы выстрел ощущался
+function fireFx(u, m) {
+  const d = u.def, dir = dirOf(u);
+  if (u.id === 'rpg') { // струя назад из раструба
+    const bx = m.x - dir * 30 * (d.sc || 1), by = m.y + 1;
+    for (let i = 0; i < 5; i++) part(bx, by, -dir * rnd(80, 200), rnd(-30, 20), rnd(.4, .8), rnd(4, 7), [190, 182, 168], {grow: 14, drag: 2.4, smoke: 1});
+    part(bx, by, -dir * 120, 0, .12, 9, [255, 200, 120], {add: 1, grow: -20});
+  } else if (d.fire === 'shell') { // облако у дульного тормоза и пыль под танком
+    for (let i = 0; i < 6; i++) part(m.x + dir * rnd(-4, 10), m.y + rnd(-4, 4), dir * rnd(20, 90) + rnd(-30, 30), rnd(-50, 20), rnd(.6, 1.2), rnd(5, 8), [170, 164, 150], {grow: 16, drag: 1.8, smoke: 1});
+    for (let i = 0; i < 4; i++) part(u.x + rnd(-30, 30), u.y - 2, rnd(-40, 40), rnd(-30, -8), rnd(.5, .9), rnd(4, 6), [130, 116, 92], {grow: 10, drag: 2, smoke: 1});
+  } else if (d.fire === 'salvo' || (d.fire === 'rocket' && d.mech)) {
+    for (let i = 0; i < 4; i++) part(m.x - dir * rnd(10, 40), m.y + rnd(-3, 6), -dir * rnd(30, 100), rnd(-30, 10), rnd(.6, 1.1), rnd(5, 8), [184, 176, 160], {grow: 14, drag: 2, smoke: 1});
+  } else if (d.fire === 'bullet' && !d.mech && !d.fly && (u.id === 'sniper' || u.id === 'shield') && QUAL) {
+    for (let i = 0; i < 2; i++) part(m.x + dir * 4, m.y, dir * rnd(10, 40), rnd(-20, 5), .5, 2.5, [190, 186, 176], {grow: 8, drag: 2, smoke: 1});
+  }
 }
 
 // ---------- обновление ----------
@@ -412,11 +431,12 @@ function updUnit(u, dt) {
   if (d.piv) { // плавное прицеливание оружия
     let want = d.fire === 'salvo' ? -.35 : u.walking ? .3 : .15;
     if (tgt) {
-      const p = tgt.isBase ? {x: tgt.x, y: -60} : {x: tgt.x, y: tgt.y - tgt.alt - tgt.def.h * .55}, px = u.x + dir * d.piv[0], py = u.y - u.alt + d.piv[1];
+      const p = tgt.isBase ? {x: tgt.x, y: -60} : {x: tgt.x, y: tgt.y - tgt.alt - tgt.def.h * .55}, px = u.x + dir * d.piv[0], py = u.y - u.alt + d.piv[1] + kneelDY(u);
       want = d.fire === 'salvo' ? -(.35 + clamp(Math.abs(p.x - px) / 1600, 0, .5)) : clamp(Math.atan2(p.y - py, Math.abs(p.x - px) + 1), d.aimMin != null ? d.aimMin : -1.3, d.aimMax != null ? d.aimMax : .5);
     }
     u.aim += (want - u.aim) * Math.min(1, dt * 9);
   }
+  if (d.kneel) { const kw = !u.walking && (tgt || u.healing) ? 1 : 0; u.kneel = (u.kneel || 0) + (kw - (u.kneel || 0)) * Math.min(1, dt * 6); }
   if (d.w2 && (u.cd2 -= dt) <= 0) { // второе оружие: пулемёт на башне, пушка, ракеты дрона
     const w = d.w2; let best = null, bd = w.range;
     for (const e of B.units) {
@@ -453,6 +473,7 @@ function updUnit(u, dt) {
   } else u.walking = false;
   if (u.walking) {
     if (d.mech && !d.fly && R() < dt * 6) smoke(u.x - dir * d.w * .45, u.y - 12, 4, .8, [60, 58, 55]);
+    if (d.mech && !d.fly && d.w > 60 && QUAL && R() < dt * 9) part(u.x - dir * d.w * rnd(.2, .45), u.y - 1, -dir * rnd(10, 40), rnd(-26, -6), rnd(.5, .9), rnd(3, 5), [124, 110, 88], {grow: 10, drag: 2, smoke: 1}); // пыль из-под колёс
     if (u.id === 'titan' || u.id === 'brute' || u.id === 'mech' || u.id === 'queen') { u.step += dt; if (u.step > (d.boss ? .9 : .6)) { u.step = 0; B.shake = Math.min(10, B.shake + (d.boss ? 4 : 1.2)); sfx('stomp', u.x); } }
   }
   if (tgt && u.cd <= 0) { fire(u, tgt); u.cd = d.rate * rnd(.92, 1.08); }

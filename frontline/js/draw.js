@@ -481,8 +481,8 @@ function drawUnit(g, u) {
     const k = Math.min(1, u.dead * 3.5);
     g.globalAlpha = clamp((life - u.dead) / .8, 0, 1);
     if (d.fly) g.rotate(dir * k * .9);
-    else if (u.side === 0 && !d.mech) g.rotate(-dir * k * 1.45);
-    else if (u.side === 1) g.scale(1, 1 - k * .55);
+    else if (u.side === 0 && !d.mech && DRAW[u.id] !== drawSoldier) g.rotate(-dir * k * 1.45);
+    else if (u.side === 1) { if (!d.boss && !d.nest) g.rotate(dir * k * .5); g.scale(1, 1 - k * .45); }
   }
   if (!u.dead) {
     if (u.side === 1 && u.born < .4 && B.mode !== 'demo') { const k = .25 + u.born / .4 * .75; g.scale(k, k); }
@@ -490,6 +490,7 @@ function drawUnit(g, u) {
     if (u.kick > 0) { g.translate(-dir * u.kick * (d.w > 40 ? 1.5 : 3), 0); g.rotate(-dir * u.kick * (d.w > 40 ? .02 : .08)); }
     if (u.side === 1 && !d.fire && u.rec > 0) g.translate(dir * u.rec * Math.min(10, d.w * .25), 0);
     if (u.id === 'spitter' && u.rec > 0) g.scale(1 + u.rec * .08, 1 - u.rec * .1);
+    if (u.side === 1 && !d.fly && !d.nest) { const br = Math.sin(u.anim * (d.boss ? 1.6 : 3) + u.x * .1) * (d.boss ? .012 : .025); g.scale(1 - br * .5, 1 + br); } // дышит
   }
   const sc = d.sc || 1;
   g.scale(dir * sc, sc);
