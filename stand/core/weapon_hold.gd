@@ -36,6 +36,8 @@ var _cur := Transform3D.IDENTITY
 var _has_cur := false
 var _twist := 0.0
 var _follow := 1.0
+var upright := 0.0                ## присед (0..1, задаёт BCCharacter): грудь выпрямляется до UPRIGHT_DEG (с оружием не сидят, сложившись к коленям)
+const UPRIGHT_DEG := 14.0
 var _pitch_k := 1.0               ## какую долю наклона груди вперёд-назад оружие повторяет (стойка pitch_k, сглажено)
 var _recoil_t := 99.0
 var _reload_t := -1.0
@@ -664,6 +666,19 @@ func _process_modification_with_delta(delta: float) -> void:
 			var pitch := deg_to_rad(10.0 if w.mode == "rifle" else 28.0) * e
 			pose = pose * _about(grip, Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch))
 			pose.origin += (-fwd * (0.05 if w.mode == "rifle" else 0.14) + upv * (-0.02 if w.mode == "rifle" else -0.06)) * k * e
+	# присед с оружием (мур за укрытием, крадущийся герой): клипы приседа сгибают грудь к коленям (до 60°) — с
+	# оружием в руках так не сидят. Грудь выпрямляется до наклона UPRIGHT_DEG вперёд (поясница и грудь пополам);
+	# стопы и таз — как в клипе
+	if upright > 0.01 and drawn > 0.5:
+		var Gc0 := s.get_bone_global_pose(_chest)
+		var cf0 := ((Gc0 * s.get_bone_global_rest(_chest).affine_inverse()).basis.orthonormalized()) * fwd
+		var lean_d := -asin(clampf(cf0.dot(upv), -1.0, 1.0))
+		var fix := maxf(0.0, lean_d - deg_to_rad(UPRIGHT_DEG)) * upright
+		if fix > 0.002:
+			for b in _sp:
+				var G := s.get_bone_global_pose(b)
+				G.basis = Basis(rgt, fix * 0.5) * G.basis
+				s.set_bone_global_pose(b, G)
 	var rc: Dictionary = w.get("recoil", {})
 	var rk := 0.0
 	if not rc.is_empty() and _recoil_t < float(rc.time) * 4.0:

@@ -1615,6 +1615,8 @@ func _run_test() -> void:
 			_camera()
 			await get_tree().process_frame
 			await _snap("%s/%s_%s.png" % [out, kn, nm])
+			if rig.hold != null and rig.hold.wid != "":
+				print("[zview] %s: стойка %s, две руки %s, ладони %.1f / %.1f см, достано %.2f" % [nm, rig.hold.stance_now(), str(rig.hold.two_hands), rig.hold.err_r * 100.0, rig.hold.err_l * 100.0, rig.hold.drawn])
 			Engine.time_scale = was
 		var waitg := func(sec: float) -> void:
 			var t := 0.0

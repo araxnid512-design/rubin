@@ -366,6 +366,8 @@ func set_motion(speed: float, crouch: float, delta: float) -> void:
 	tree.set("parameters/crouch_ts/scale", cts)
 	tree.set("parameters/crouch_move/blend_amount", _crouch_move_w * _crouch_move_w * (3.0 - 2.0 * _crouch_move_w))
 	tree.set("parameters/crouch_blend/blend_amount", _crouch * _crouch * (3.0 - 2.0 * _crouch))
+	if hold != null:
+		hold.upright = _crouch * _crouch * (3.0 - 2.0 * _crouch)
 
 
 ## Шаг в сторону local относительно взгляда (x: + влево, y: + вперёд) со скоростью speed, м/с. Пустой вектор —

@@ -12371,7 +12371,7 @@ func _fight_view() -> void:
 	var home_p := Vector3(-30, 0.05, 40)
 	var mc := Camera3D.new()
 	add_child(mc)
-	mc.fov = 32.0
+	mc.fov = 38.0
 	var foe := {"e": null}
 	var place_cam := func() -> void:
 		var e: ULEnemy = foe.e
@@ -12381,8 +12381,8 @@ func _fight_view() -> void:
 		var ax := e.global_position - player.global_position
 		ax.y = 0.0
 		var side := ax.normalized().cross(Vector3.UP)
-		var span := clampf(ax.length(), 1.5, 8.0)
-		mc.global_position = mid + side * (3.2 + span * 0.55) + Vector3.UP * 1.5
+		var span := clampf(ax.length(), 1.5, 12.0)
+		mc.global_position = mid + side * (2.6 + span * 0.95) + Vector3.UP * 1.6
 		mc.look_at(mid + Vector3.UP * 0.95, Vector3.UP)
 		mc.current = true
 	var shot := func(nm: String) -> void:
@@ -12391,11 +12391,9 @@ func _fight_view() -> void:
 		place_cam.call()
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
-		var img := get_viewport().get_texture().get_image()
-		var cw := int(img.get_height() * 1.1)
-		img.get_region(Rect2i(img.get_width() / 2 - cw / 2, 0, cw, img.get_height())).save_png("%s/%s.png" % [out, nm])
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, nm])
 		var e: ULEnemy = foe.e
-		print("[fightview] %s: состояние %s/%s, действие «%s», до героя %.2f м" % [nm, e.state, e.phase, e.rig._action, e.global_position.distance_to(player.global_position)])
+		print("[fightview] %s: состояние %s, действие «%s», до героя %.2f м" % [nm, e.state, e.rig._action, e.global_position.distance_to(player.global_position)])
 		Engine.time_scale = was
 	var wait := func(sec: float) -> void:
 		var t := 0.0
@@ -12414,7 +12412,8 @@ func _fight_view() -> void:
 		player.velocity = Vector3.ZERO
 		_apply_gear()
 		await _wait_drawn()
-		var e := spawn_enemy(String(kind), home_p + Vector3(11, 0, 0))
+		# Рубер с 11 м бросает камень — ставим ближе, чтобы увидеть его удар вплотную
+		var e := spawn_enemy(String(kind), home_p + Vector3(11 if kind != "ruber" else 8, 0, 0))
 		e.hp = 100000.0
 		e.set_meta("hp", 100000.0)
 		foe.e = e
@@ -12423,7 +12422,7 @@ func _fight_view() -> void:
 		var t := 0.0
 		var n := 0
 		while t < 10.0 and e.global_position.distance_to(player.global_position) > 6.5:
-			await wait.call(0.0)
+			await get_tree().process_frame
 			t += get_process_delta_time()
 		await shot.call("%s_01_run_a" % kind)
 		await wait.call(0.13)
@@ -12447,18 +12446,17 @@ func _fight_view() -> void:
 				Engine.time_scale = 1.0
 				n += 1
 				await wait.call(0.25)
-		# удар по герою: ждём начала клипа удара, дальше — 6 кадров в замедлении
+		# удар по герою: ждём замаха (у врага назначен миг удара), дальше — 6 кадров в замедлении
 		t = 0.0
-		var skip := ["", "hit_front", "hit_back", "stagger", "scream", "alert", "turn_left", "turn_right"]
-		while t < 8.0 and String(e.rig._action) in skip:
-			await wait.call(0.0)
+		while t < 10.0 and not (e._hit_due >= 0.0 and e.state == "attack"):
+			await get_tree().process_frame
 			t += get_process_delta_time()
 		var an := String(e.rig._action)
-		var al: float = maxf(e.rig._action_t, 0.3)
+		var al: float = maxf(e._hit_due + 0.35, 0.3)
 		Engine.time_scale = 0.3
 		for k in 6:
 			await shot.call("%s_03_atk%d_%s" % [kind, k, an])
-			await wait.call(al / 6.0)
+			await wait.call(al / 5.0)
 		Engine.time_scale = 1.0
 		await wait.call(0.5)
 		# гибель: тяжёлое попадание спереди
@@ -25110,14 +25108,16 @@ func _run_test() -> void:
 		var hp0 := hp
 		z.damage(20.0, player.global_position)
 		var bar_on: bool = z._mini != null and z._mini.visible
-		var flash_on: bool = z._meshes.size() > 0 and (z._meshes[0] as GeometryInstance3D).material_overlay == ULEnemy._flash_mat
+		var flash_on: bool = ULEnemy._flash_mat != null and z._meshes.size() > 0 and (z._meshes[0] as GeometryInstance3D).material_overlay == ULEnemy._flash_mat
 		await get_tree().create_timer(0.25).timeout
 		var away := Vector2(z.global_position.x - p0.x, z.global_position.z - p0.z).dot(Vector2(p0.x - player.global_position.x, p0.z - player.global_position.z).normalized())
 		var flash_off: bool = (z._meshes[0] as GeometryInstance3D).material_overlay != ULEnemy._flash_mat
 		_ok("заражённый начал удар с вытянутой руки (%.2f м между центрами), а не вплотную" % closest, wind and closest > 0.85)
 		_ok("удар на замахе сбил его удар (сбит %d раз), герой не ранен" % z.interrupts, z.interrupts == 1 and z._hit_due < 0.0 and hp >= hp0)
-		_ok("отброшен от удара на %.2f м" % away, away > 0.12)
-		_ok("вспыхнул на миг и погас", flash_on and flash_off)
+		# отброс смягчён 02.12 (0,4…1,7 м/с вместо 0,6…3,2 — «не аркадно»): от 20 урона — 7–10 см, было больше 12
+		_ok("отброшен от удара на %.2f м" % away, away > 0.06)
+		# красная вспышка всей фигуры убрана 02.12 (ULEnemy.HIT_FLASH = false — аркадный приём): её быть не должно
+		_ok("не вспыхивает красным (попадание видно по крови, вздрагиванию и отбросу)", not flash_on)
 		_ok("над головой заражённого ничего не висит (полоски здоровья нет)", not bar_on and z._mini == null)
 		z.damage(1000.0, player.global_position)
 		_test_done()
