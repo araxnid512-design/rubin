@@ -114,6 +114,8 @@ func _ready() -> void:
 			_wx_test = 1 + clampi(int(a.substr(10)), 0, 1)                             # погода в проверке: 1 сухо, 2 дождь
 		if a.begins_with("--as-grade="):
 			_grade_test = int(a.substr(11)) > 0                                         # цветокоррекция в проверке
+		if a == "--as-nocull":
+			_view_cull = false                                                          # сравнение: враги движутся и за кадром
 		if a.begins_with("--as-cam="):
 			ULSettings.load_cfg()
 			ULSettings.cam = clampi(int(a.substr(9)), 0, ULSettings.CAMS.size() - 1)   # угол камеры для снимков
@@ -9513,8 +9515,8 @@ func _bench_run() -> void:
 	await get_tree().create_timer(2.0).timeout
 	var rows: Array = []
 	var gfx_names := ["низкая", "средняя", "высокая", "ультра"]
-	var head := "Замер FPS · %s · графика %s · %s · %s · экран %dx%d" % [zone_name() if temp() else ("Полигон" if arena else "Дом"),
-		gfx_names[clampi(ULSettings.gfx, 0, 3)], OS.get_model_name(), RenderingServer.get_video_adapter_name(),
+	var head := "Замер FPS · %s · графика %s · %s · %s, %s · экран %dx%d" % [zone_name() if temp() else ("Полигон" if arena else "Дом"),
+		gfx_names[clampi(ULSettings.gfx, 0, 3)], OS.get_model_name(), RenderingServer.get_video_adapter_name(), ULSettings.renderer_name(),
 		get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y]
 	say("Замер FPS: герой обходит локацию, около минуты")
 	for pt in _perf_points():
@@ -9544,8 +9546,9 @@ func _bench_run() -> void:
 			b_dt.append(float(now - t_prev) / 1000.0)
 			t_prev = now
 			frames += 1
-			draw = maxf(draw, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
-			tris = maxf(tris, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
+			if not ULSettings.mt() or frames % 10 == 0:
+				draw = maxf(draw, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
+				tris = maxf(tris, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
 			var fs := frame_split()
 			b_proc.append(float(fs.proc))
 			b_rcpu.append(float(fs.rcpu))
@@ -17196,6 +17199,9 @@ func _enemies_tick(delta: float) -> void:
 	var hero_ok := _dead_t <= 0.0 and not hero_unseen
 	var hero_v := Vector3(player.velocity.x, 0, player.velocity.z).length() if hero_ok else 0.0
 	var fr := Engine.get_process_frames()
+	_view_planes = cam.get_frustum() if cam != null and cam.is_inside_tree() else []
+	anim_on = 0
+	anim_off = 0
 	for i in range(enemies.size() - 1, -1, -1):
 		var e := enemies[i]
 		if not e.alive():
@@ -17225,14 +17231,26 @@ func _enemies_tick(delta: float) -> void:
 			if e.state == "chase" or e.state == "attack":
 				san.open_near(e.global_position, 0.95)
 		# кто бросает камни издали (Рубер) — движется полностью и вдалеке: бросок должен быть виден
-		e.set_active(d < (18.0 if temp() and not e.def.has("rock") and not e.def.has("gun") and not e.def.has("elite") else 36.0))
+		var near_r := 18.0 if temp() and not e.def.has("rock") and not e.def.has("gun") and not e.def.has("elite") else 36.0
+		var near := d < near_r
+		# движения тела (дерево анимаций, поправки скелета) — только у тех, кого видно: в кадре (с запасом по краям)
+		# или ближе ANIM_NEAR. За кадром и на другом этаже тело стоит, а поведение считается как обычно.
+		var anim := near and (d < ANIM_NEAR or not _view_cull or (e.visible and _in_view(e.global_position + Vector3.UP, 2.5 if not e.active else 4.0)))
+		e.set_active(anim)
+		if near:
+			if anim:
+				anim_on += 1
+			else:
+				anim_off += 1
 		if temp() and e.rig != null:
 			e.rig.set_detail(d < 12.0)              # на экране (ближе 12 м) — полные движения и постановка стоп
-		if not e.active:
+		# за кадром, но рядом и в бою (гонится, стреляет, тревога) — думает каждый кадр, только без движений тела
+		var fight := near and (e.state == "chase" or e.state == "alert" or e.state == "attack")
+		if not e.active and not fight:
 			# Временный кластер (38 врагов): ближе 8 м — всё, 8–18 м — без стоп и мелочей, дальше — без движений тела; кто ближе 80 м или гонится за героем —
 			# думает и ходит раз в четыре кадра (за четыре кадра сразу), видит — раз в двенадцать. Дальше 80 м
 			# спокойные стоят.
-			if temp() and (d < 80.0 or e.state == "chase" or e.state == "alert") and (fr + i) % 4 == 0:
+			if (temp() or near) and (d < 80.0 or e.state == "chase" or e.state == "alert") and (fr + i) % 4 == 0:
 				if (fr + i) % 12 == 0 or not e.has_meta("sees"):
 					var vr2 := float(e.def.see) * sneak_see_k(e) if e.state == "idle" or e.state == "wander" else float(e.def.lose)
 					e.set_meta("sees", d < vr2 and _sees(e))
@@ -17263,6 +17281,24 @@ func _enemies_tick(delta: float) -> void:
 		if float(_respawn[i][1]) <= 0.0 and (_respawn[i][0] as Vector3).distance_to(p) > 16.0:
 			spawn_enemy(String(_respawn[i][2]), _respawn[i][0])
 			_respawn.remove_at(i)
+
+
+## Ближе этого враг движется всегда — даже за спиной героя (удар сзади, шаги рядом); дальше — только в кадре
+const ANIM_NEAR := 9.0
+var _view_planes: Array = []      ## плоскости видимого объёма камеры на этот кадр
+var _view_cull := true            ## false (--as-nocull) — как раньше: движутся все в радиусе
+var anim_on := 0                  ## врагов рядом: с движениями тела / за кадром без них (для замера)
+var anim_off := 0
+
+
+## точка (с запасом r метров) попадает в кадр камеры
+func _in_view(pt: Vector3, r: float) -> bool:
+	if _view_planes.is_empty():
+		return true
+	for pl in _view_planes:
+		if (pl as Plane).distance_to(pt) > r:
+			return false
+	return true
 
 
 ## Толпа рядом (у дробилки карьера — до 12 «полных» врагов): настоящая тень от солнца — только у SHADOW_MAX
@@ -17521,7 +17557,13 @@ var _res_bound := ""                  ## во что упирается кадр
 func frame_split() -> Dictionary:
 	var rid := get_viewport().get_viewport_rid()
 	var proc := (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0
-	return {"proc": proc, "rcpu": RenderingServer.viewport_get_measured_render_time_cpu(rid), "gpu": RenderingServer.viewport_get_measured_render_time_gpu(rid)}
+	# отрисовка в своём потоке: вопрос о её времени ждёт, пока она закончит кадр, — спрашиваем раз в 10 кадров
+	if not ULSettings.mt() or _fs_rs.is_empty() or Engine.get_process_frames() % 10 == 0:
+		_fs_rs = [RenderingServer.viewport_get_measured_render_time_cpu(rid), RenderingServer.viewport_get_measured_render_time_gpu(rid)]
+	return {"proc": proc, "rcpu": _fs_rs[0], "gpu": _fs_rs[1]}
+
+
+var _fs_rs: Array = []
 
 
 func _median(a: Array[float]) -> float:
@@ -20498,7 +20540,7 @@ func _run_test() -> void:
 					near += 1
 				elif e.state in ["chase", "alert"] or e.global_position.distance_to(player.global_position) < 80.0:
 					mid += 1
-			print("[perf] %s: %d / %d / %d / %.2f мс (полностью считаются %d, упрощённо %d, стоят %d)" % [pt[0], d.draw, d.tris, d.tex_mb, d.cpu_ms, near, mid, enemies.size() - near - mid])
+			print("[perf] %s: %d / %d / %d / %.2f мс (полностью считаются %d, упрощённо %d, стоят %d; рядом в кадре %d, за кадром без движений %d)" % [pt[0], d.draw, d.tris, d.tex_mb, d.cpu_ms, near, mid, enemies.size() - near - mid, anim_on, anim_off])
 			if OS.get_cmdline_user_args().has("--as-tris"):
 				_tris_breakdown(String(pt[0]))
 			for k in worst:

@@ -22,6 +22,8 @@ func _ready() -> void:
 		ULBase.memory_only = false
 		ULBase.load_state(true)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if test == "":
+		ULSettings.hw_check()                       # слабый видеочип — с первого запуска «Низкая»
 	ULSettings.apply(get_viewport())
 	Music.play_menu()
 	bd = ULBackdrop.new()
@@ -55,8 +57,35 @@ func _ready() -> void:
 		cl.position = Vector2(10, get_viewport_rect().size.y - 50)
 		add_child(cl)
 	ULSettings.step_ok()
+	if ULSettings.hw_note != "":
+		_hw_note(ULSettings.hw_note)
+		ULSettings.hw_note = ""
 	if test != "":
 		_run_test.call_deferred()
+
+
+## записка о выбранном качестве (слабый видеочип): внизу слева от кнопок, гаснет через 8 с или по касанию
+func _hw_note(t: String) -> void:
+	var pc := PanelContainer.new()
+	pc.name = "HwNote"
+	pc.add_theme_stylebox_override("panel", ULSettings._box(ULSettings.C_BG))
+	var lb := Label.new()
+	lb.text = t
+	lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lb.custom_minimum_size = Vector2(620, 0)
+	lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lb.add_theme_font_size_override("font_size", ULSettings.fs(20))
+	lb.add_theme_color_override("font_color", ULSettings.C_TEXT)
+	pc.add_child(lb)
+	add_child(pc)
+	pc.position = Vector2(maxf(10.0, (get_viewport_rect().size.x - 660) * 0.5 - 170.0), get_viewport_rect().size.y - 150.0)   # внизу, не закрывая название
+	pc.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed:
+			pc.queue_free())
+	var tw := pc.create_tween()
+	tw.tween_interval(8.0)
+	tw.tween_property(pc, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(pc.queue_free)
 
 
 func _on_tap(id: String) -> void:
@@ -311,6 +340,20 @@ func _run_test() -> void:
 		if r.position.y < 0.0 or r.end.y > size.y:
 			vis_ok = false
 	print("[menu] все кнопки картинки целиком на экране — ", "верно" if vis_ok else "ОШИБКА")
+	# слабый видеочип узнаётся по имени: Mali-G57 MC2, Adreno 610 — да; Mali-G610/G710, Adreno 618/642L — нет
+	var weak_ok := true
+	for g in [["Mali-G57 MC2", true], ["Mali-G52 MC2", true], ["Adreno (TM) 610", true], ["PowerVR Rogue GE8320", true],
+			["Mali-G610 MC6", false], ["Mali-G710 MC10", false], ["Mali-G68 MC4", false], ["Adreno (TM) 618", false], ["Adreno (TM) 642L", false], ["llvmpipe (LLVM 15.0.7, 256 bits)", false]]:
+		if ULSettings.weak_gpu(String(g[0])) != bool(g[1]):
+			weak_ok = false
+			print("[menu]   ", g[0], " — ожидалось ", g[1])
+	print("[menu] слабые видеочипы узнаются по имени (Mali-G57 MC2 — «Низкая» с первого запуска) — ", "верно" if weak_ok else "ОШИБКА")
+	_hw_note("Видеочип Mali-G57 MC2 — для игры слабый: включено качество «Низкая». Изменить можно в «Настройках».")
+	await get_tree().create_timer(0.3).timeout
+	get_viewport().get_texture().get_image().save_png(out + "/m0_hw_note.png")
+	var hn := get_node_or_null("HwNote")
+	if hn != null:
+		hn.queue_free()
 	_on_tap("set")
 	await get_tree().create_timer(0.6).timeout
 	get_viewport().get_texture().get_image().save_png(out + "/m1_settings.png")

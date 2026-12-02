@@ -487,6 +487,8 @@ func play(n: String, rate := 1.0) -> float:
 	_action = n
 	_ik_act = bool(info[n].get("ik", false))
 	_action_t = info[n].len / r
+	if not _active and (ragdoll == null or not ragdoll.running):
+		set_process(true)                     # за кадром: время действия идёт и без движений
 	return _action_t
 
 
@@ -532,6 +534,16 @@ func _process(delta: float) -> void:
 			return
 		ragdoll.remember(delta)
 	if not _active:
+		# движения стоят (персонаж за кадром): только время разового действия — и клип снят, чтобы при
+		# возвращении на экран не доигрывался старый
+		if _action != "":
+			_action_t -= delta
+			if _action_t <= 0.0:
+				var n0 := _action
+				stop_action()
+				action_finished.emit(n0)
+		if _action == "":
+			set_process(false)
 		return
 	if not _detail:
 		_half_step(delta)
@@ -585,7 +597,8 @@ func set_active(on: bool) -> void:
 	for m in [limbs, arms, hands, hold, ground, fx]:
 		if m:
 			m.active = on and (_detail or not (m == hands or m == fx))
-	set_process(on)
+	# без движений (за кадром) разовое действие всё равно досчитывается: поведение ждёт его конца (busy)
+	set_process(on or _action != "")
 
 
 var _detail := true
