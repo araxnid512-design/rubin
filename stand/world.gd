@@ -3235,6 +3235,7 @@ func _process(delta: float) -> void:
 		weather.tick(delta, player.global_position, bodies, snd)
 	_blobs_tick()
 	_loot_marks_tick(delta)
+	_life_tick(delta)
 	var iv := _input_vec()
 	# «вверх» на джойстике — от камеры вперёд (на север)
 	var fwd := Vector3(-sin(CAM_YAW), 0, -cos(CAM_YAW))
@@ -19233,7 +19234,66 @@ func x_travel(lv: int) -> void:
 		_leave_to("res://world.tscn", "лифт: %s → %s" % [place, ULSettings.place])
 
 
+# ---------------- жизнь персонажей: движения из набора, которые раньше не использовались ----------------
+# Жители базы (без оружия) раз в 6–14 с что-нибудь делают: оглядываются, потягиваются, кашляют, смотрят на дозиметр,
+# кивают; в разговоре — здороваются, потом говорят руками и кивают. Герой, простояв без дела LIFE_HERO_S вне боя,
+# оглядывается (только голова и корпус: руки держат оружие). Сдвинулся — движение обрывается.
+const NPC_FIDGETS := ["look_around", "stretch", "cough", "check_dosimeter", "nod", "breathe"]
+const LIFE_HERO_S := 9.0
+var _life_still := 0.0
+var _life_rng := RandomNumberGenerator.new()
+var life_plays := 0                    ## для проверок: сколько раз сыграно
+
+
+func _life_tick(delta: float) -> void:
+	for nb in npcs:
+		var n := nb as Node3D
+		if n == null or not is_instance_valid(n):
+			continue
+		var r := n.get_node_or_null("Rig") as BCCharacter
+		if r == null or not n.is_visible_in_tree():
+			continue
+		var t := float(n.get_meta("life_t", _life_rng.randf_range(3.0, 10.0))) - delta
+		if _talk_npc == n and _talk_ui != null and _talk_ui.visible:
+			# в разговоре: говорит руками, кивает
+			if not r.busy():
+				_life_play(r, "talk" if _life_rng.randf() < 0.7 else "nod")
+			t = maxf(t, 2.0)
+		elif t <= 0.0 and not r.busy():
+			_life_play(r, NPC_FIDGETS[_life_rng.randi() % NPC_FIDGETS.size()])
+			t = _life_rng.randf_range(6.0, 14.0)
+		n.set_meta("life_t", t)
+	# герой: стоит на месте, не целится, рядом никто не гонится, окна закрыты
+	if rig == null or player == null or _dead_t > 0.0 or car_in:
+		return
+	var calm := true
+	for e in enemies:
+		if e.alive() and (e.state == "chase" or e.state == "alert" or e.state == "attack") and e.global_position.distance_to(player.global_position) < 25.0:
+			calm = false
+			break
+	var still := Vector2(player.velocity.x, player.velocity.z).length() < 0.15
+	if still and calm and not _modal():
+		_life_still += delta
+		if _life_still >= LIFE_HERO_S and not rig.busy():
+			_life_play(rig, "look_around")
+			_life_still = -_life_rng.randf_range(4.0, 10.0)      # следующий раз — не сразу
+	else:
+		if _life_still < 0.0 or _life_still >= LIFE_HERO_S:
+			if rig.busy() and rig._action == "look_around":
+				rig.stop_action()
+		_life_still = 0.0
+
+
+func _life_play(r: BCCharacter, clip: String) -> void:
+	if r.has_clip(clip):
+		r.play(clip)
+		life_plays += 1
+
+
 func open_talk(n: Node3D) -> void:
+	var nr := n.get_node_or_null("Rig") as BCCharacter
+	if nr != null and nr.has_clip("greet"):
+		nr.play("greet")                       # здоровается, потом говорит руками (_life_tick)
 	if _talk_ui == null:
 		_talk_ui = Control.new()
 		_hud.get_parent().add_child(_talk_ui)
@@ -23150,6 +23210,51 @@ func _run_test() -> void:
 		_ok("главарь убит: полоса на экране убрана", not bos.alive() and not boss_hud_on())
 		await _snap("b7_dead")
 		print("[inv] итог: ошибок %d" % _fails)
+		get_tree().quit()
+		return
+	if test == "lifeview":
+		# жизнь персонажей: житель базы и герой — кадры посреди движений из набора (своей камерой рядом)
+		DirAccess.make_dir_recursive_absolute(out)
+		await get_tree().create_timer(1.5).timeout
+		var n: Node3D = npcs[0] if not npcs.is_empty() else null
+		if n == null:
+			print("[life] жителей нет")
+			get_tree().quit()
+			return
+		var r := n.get_node("Rig") as BCCharacter
+		var c2 := Camera3D.new()
+		add_child(c2)
+		c2.fov = 40.0
+		var t := n.global_position + Vector3.UP * 0.95
+		c2.global_position = t + (n.global_basis.z * 3.2 + Vector3.UP * 1.1)
+		c2.look_at(t, Vector3.UP)
+		c2.current = true
+		for clip in ["look_around", "stretch", "check_dosimeter", "cough", "greet", "talk", "nod"]:
+			if not r.has_clip(clip):
+				continue
+			var ln := r.play(clip)
+			await get_tree().create_timer(ln * 0.45).timeout
+			await _snap("life_npc_" + clip)
+			await get_tree().create_timer(ln * 0.6).timeout
+		# герой: стоит без дела — оглядывается
+		player.global_position = n.global_position + n.global_basis.z * 3.0
+		var c3 := Camera3D.new()
+		add_child(c3)
+		c3.fov = 40.0
+		var th := player.global_position + Vector3.UP * 0.95
+		c3.global_position = th + Vector3(1.8, 1.5, 2.6)
+		c3.look_at(th, Vector3.UP)
+		c3.current = true
+		_life_still = LIFE_HERO_S - 0.2
+		var tt := 0.0
+		var shot := false
+		while tt < 6.0:
+			await get_tree().process_frame
+			tt += get_process_delta_time()
+			if not shot and rig.busy() and rig._action == "look_around" and rig._action_t < 2.2:
+				shot = true
+				await _snap("life_hero_look_around")
+		print("[life] движений сыграно: %d, герой оглядывался: %s (стоит %.1f с, занят %s «%s», окно %s, скорость %.2f)" % [life_plays, str(shot), _life_still, str(rig.busy()), rig._action, str(_modal()), Vector2(player.velocity.x, player.velocity.z).length()])
 		get_tree().quit()
 		return
 	if test == "murmove":
