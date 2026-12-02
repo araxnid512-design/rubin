@@ -52,6 +52,7 @@ kbd{font-family:inherit}
 @keyframes ban{0%{opacity:0;transform:translate(-50%,-50%) scale(1.6)}12%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%)}}
 #tip{left:50%;top:68px;transform:translateX(-50%);background:#0e110bee;border:1px solid var(--line2);padding:5px 14px;font-size:13px;opacity:0;transition:opacity .25s;white-space:nowrap;pointer-events:none}
 #tip.on{opacity:1}
+#fps{left:10px;top:46px;font-size:11px;font-weight:800;color:#9ae860;text-shadow:0 1px 2px #000;pointer-events:none;letter-spacing:.03em}
 
 #bottom{left:0;right:0;bottom:0;display:flex;align-items:flex-end;gap:8px;padding:8px 10px 8px;background:linear-gradient(#0000,#000c 40%)}
 #bStance{flex:none;width:70px;height:76px;background:linear-gradient(#2a3220f0,#151a10f0);border:1px solid var(--line2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:22px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
@@ -271,6 +272,7 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}
   #sys button{width:32px;height:28px;font-size:12px}
   #mini{top:38px;height:11px}
   #tip{top:54px;font-size:11.5px}
+  #fps{top:34px;font-size:10px}
   #banner b{font-size:26px}#banner span{font-size:12px}
   #bottom{padding:5px 6px;gap:5px}
   #bStance,#bTech{width:52px;height:58px;font-size:17px}#bStance small,#bTech small{font-size:8px}

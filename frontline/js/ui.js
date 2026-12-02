@@ -6,9 +6,10 @@ const ptr = {x: 0, y: 0, over: false, id: null, sx: 0, cam0: 0, moved: false};
 const keys = {};
 const mqCoarse = matchMedia('(pointer:coarse)'), mqPortrait = matchMedia('(orientation:portrait)');
 const ROMAN = ['I', 'II', 'III', 'IV'];
+let RS = 1, rsMax = 1; // доля разрешения экрана: снижается, если кадры не успевают
 
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+  dpr = Math.max(.75, Math.min(devicePixelRatio || 1, 2) * RS); W = innerWidth; H = innerHeight;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const m = $('#mini'); m.style.top = ($('#top').getBoundingClientRect().height + 2) + 'px';
   layout();
@@ -309,7 +310,7 @@ const SCREENS = {
     <li>Телефон: проведите пальцем по полю боя или по полосе карты сверху, чтобы осмотреться.</li></ul></div></div>`,
   pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.endless ? B.M.n : `Уровень ${B.M.L} · ${B.M.n}`} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
     <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">${icon('restart')} Начать заново</button><button class="btn" data-a="help">${icon('help')} Как играть</button>
-    <button class="btn" data-a="sound">${S.sound ? icon('sound') + ' Звук включён' : icon('mute') + ' Звук выключен'}</button><button class="btn" data-a="music">${S.music !== 0 ? icon('music') + ' Музыка включена' : icon('musicoff') + ' Музыка выключена'}</button><button class="btn" data-a="gfx">${QUAL ? icon('sparkle') + ' Графика: полная' : icon('bolt') + ' Графика: быстрая'}</button><button class="btn red" data-a="quit">${icon('exit')} Выйти из боя</button></div></div>`,
+    <button class="btn" data-a="sound">${S.sound ? icon('sound') + ' Звук включён' : icon('mute') + ' Звук выключен'}</button><button class="btn" data-a="music">${S.music !== 0 ? icon('music') + ' Музыка включена' : icon('musicoff') + ' Музыка выключена'}</button><button class="btn" data-a="gfx">${QUAL ? icon('sparkle') + ' Графика: полная' : icon('bolt') + ' Графика: быстрая'}</button><button class="btn" data-a="fps">${icon('gauge')} Счётчик FPS: ${S.fps ? 'вкл' : 'выкл'}</button><button class="btn red" data-a="quit">${icon('exit')} Выйти из боя</button></div></div>`,
   result: (r) => {
     const aff = affordable(), hqBtn = `<button class="btn" data-a="hq">${icon('medal')} Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button>`;
     if (r.endless) return `<div class="win narrow"><div class="res win"><h1>РУБЕЖ ПАЛ</h1><p>Вы продержались до волны</p><div class="stars" style="font-size:54px">${r.wave}</div>
@@ -333,7 +334,7 @@ function openScreen(name, data) {
 }
 function closeScreen() { ui.screen = null; $('#screen').className = ''; $('#screen').innerHTML = ''; if (B) B.paused = false; }
 function startBattle(mode, li) {
-  closeScreen(); closePop(); closeTech();
+  closeScreen(); closePop(); closeTech(); rsMax = 1;
   $('#hud').classList.remove('hidden'); resize();
   newBattle(mode, li); buildHud(); hud(); resize(); clampCam();
   const M = B.M, fresh = M.pool && M.pool.filter(p => ALIENS[p[0]].lvl === M.L && M.L > 1).map(p => ALIENS[p[0]].n);
@@ -382,7 +383,8 @@ $('#screen').addEventListener('click', e => {
     case 'reset': if (confirm('Сбросить весь прогресс кампании, медали и покупки?')) { const snd = S.sound; S = defSave(); S.sound = snd; save(); } return openScreen('hq');
     case 'sound': S.sound = S.sound ? 0 : 1; save(); return openScreen(ui.screen);
     case 'music': S.music = S.music !== 0 ? 0 : 1; save(); return openScreen(ui.screen);
-    case 'gfx': QUAL = QUAL ? 0 : 1; S.gfx = QUAL; save(); return openScreen(ui.screen);
+    case 'gfx': QUAL = QUAL ? 0 : 1; S.gfx = QUAL; if (!QUAL) RS = Math.min(RS, .8); else { RS = 1; rsMax = 1; } resize(); save(); return openScreen(ui.screen);
+    case 'fps': S.fps = S.fps ? 0 : 1; save(); $('#fps').classList.toggle('hidden', !S.fps); return openScreen(ui.screen);
     case 'pause': return openScreen('pause');
     case 'resume': return closeScreen();
     case 'restart': return startBattle(B.mode, B.li);
@@ -486,14 +488,21 @@ function camera(dt) {
   const k = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   if (k) { camX += k * 950 * dt; clampCam(); if (ui.pop != null) placePop(); }
 }
-let last = 0, hudT = 0, ftAvg = 1 / 60, slowT = 0;
-QUAL = S.gfx === 0 ? 0 : 1;
+let last = 0, hudT = 0, ftAvg = 1 / 60, slowT = 0, fastT = 0, fpsN = 0, fpsT = 0;
+QUAL = S.gfx === 0 ? 0 : 1; if (!QUAL) RS = .8;
+$('#fps').classList.toggle('hidden', !S.fps);
 function frame(ts) {
   const raw = (ts - last) / 1000 || 0, dt = Math.min(.05, raw); last = ts; time += dt;
-  if (raw > 0 && raw < .5 && B && B.mode !== 'demo' && !B.paused && S.gfx == null && QUAL) { // слабое устройство — упрощаем графику
-    ftAvg += (raw - ftAvg) * .05; slowT = ftAvg > 1 / 38 ? slowT + raw : 0;
-    if (slowT > 4) { QUAL = 0; toast('Включена быстрая графика для плавности'); }
+  if (raw > 0 && raw < .5 && B && B.mode !== 'demo' && !B.paused && !ui.screen) { // подстройка под телефон
+    ftAvg += (raw - ftAvg) * .05;
+    if (ftAvg > 1 / 45) { slowT += raw; fastT = 0; } else { slowT = Math.max(0, slowT - raw * .5); fastT = ftAvg < 1 / 55 ? fastT + raw : 0; }
+    if (slowT > 1.6) { // сначала снижаем разрешение, потом упрощаем эффекты
+      slowT = 0; ftAvg = 1 / 50;
+      if (RS > .56) { rsMax = RS - .05; RS = Math.max(.55, RS - .15); resize(); }
+      else if (QUAL && S.gfx == null) { QUAL = 0; toast('Включена быстрая графика для плавности'); }
+    } else if (fastT > 6 && RS < Math.min(1, rsMax)) { fastT = 0; RS = Math.min(1, rsMax, RS + .1); resize(); }
   }
+  if (S.fps) { fpsN++; fpsT += raw; if (fpsT > .5) { $('#fps').textContent = `${Math.round(fpsN / fpsT)} FPS · ${Math.round(RS * 100)}%${QUAL ? '' : ' · быстрая'}`; fpsN = 0; fpsT = 0; } }
   if (B) {
     if (!B.paused && !(mqCoarse.matches && mqPortrait.matches)) for (let i = 0; i < B.speed; i++) update(dt);
     camera(dt); render();
