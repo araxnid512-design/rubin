@@ -129,6 +129,8 @@ func _ready() -> void:
 			ULClutter.on = false                                                        # сравнение: без мусора у стен
 		if a == "--as-nomist":
 			ULWeather.extras = false                                                    # сравнение: без дымки и мусора по ветру
+		if a == "--as-noamb":
+			amb_on = false                                                              # сравнение: без звуковой обстановки
 		if a == "--as-nostop":
 			hit_stop_on = false                                                         # сравнение: без стоп-кадров
 		if a == "--as-nofire":
@@ -168,7 +170,7 @@ func _ready() -> void:
 			sc.lottery = [sc.lottery[1], sc.lottery[1]]
 			sc.ruber_chances = [0, 0, 1]                 # и два Рубера — всего 57
 			ULSanatorium._cfg = sc
-	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "deathview" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
+	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "deathview" or test == "ambview" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
 		# сравнение чёткости (gqview), запекание карты локации (mapbake), проверка карты (pmap): место — --as-place=
 		ULSettings.arena = false
 		for a in OS.get_cmdline_user_args():
@@ -1305,6 +1307,28 @@ func _step_surface() -> String:
 	if san != null and san.hero_b >= 0 and san.hero_b < san.blds.size():
 		var st := String(san.blds[san.hero_b].style)
 		return "step_wood" if st == "wood" else ("step" if st == "tent" or st == "cellar" else "step_concrete")
+	return _ground_step(p)
+
+
+## Снаружи — по карте земли локации: в дождь — хлюп; трава — шорох; дорога и тропа — хруст гравия; иначе — земля
+var step_log: Array = []            ## для проверок: по чему звучали последние шаги
+
+
+func _ground_step(p: Vector3) -> String:
+	if weather_rain:
+		return "step_wet"
+	if zone != null and zone.has_method("mask_px"):
+		var m: Color = zone.call("mask_px", p)
+		if m.g > 0.5:
+			return "step_gravel"
+		if m.r > 0.55:
+			return "step_grass"
+	elif place == "home" and _mask_img != null:
+		var mh := mask_at(p)
+		if mh.g > 0.5:
+			return "step_gravel"
+		if mh.r > 0.55:
+			return "step_grass"
 	return "step"
 
 
@@ -3240,6 +3264,7 @@ func _process(delta: float) -> void:
 	_blobs_tick()
 	_loot_marks_tick(delta)
 	_life_tick(delta)
+	_amb_tick(delta)
 	var iv := _input_vec()
 	# «вверх» на джойстике — от камеры вперёд (на север)
 	var fwd := Vector3(-sin(CAM_YAW), 0, -cos(CAM_YAW))
@@ -3567,13 +3592,18 @@ func _steps_sfx(speed: float) -> void:
 		if not _steps.has(b):
 			_steps[b] = [h, false]
 		var st: Array = _steps[b]
-		st[0] = minf(float(st[0]) + 0.0004, h)
+		# нижняя точка стопы «вспоминается» со временем: 12 см/с (было 0,4 мм за кадр — после низкой позы, присяда
+		# или в медленных кадрах опора оставалась слишком низкой, и шаги секундами молчали)
+		st[0] = minf(float(st[0]) + 0.12 * get_process_delta_time(), h)
 		if h > float(st[0]) + 0.045:
 			st[1] = true
 		elif bool(st[1]) and h < float(st[0]) + 0.018:
 			st[1] = false
 			var sfc := _step_surface()
-			snd.play(sfc, rig.skel.global_transform * lp, (-8.0 if sfc == "step" else -11.0) + clampf(speed, 0.0, 4.0) * 1.5, 0.08)
+			snd.play(sfc, rig.skel.global_transform * lp, float({"step": -8.0, "step_grass": -9.0, "step_gravel": -10.0, "step_wet": -9.0}.get(sfc, -11.0)) + clampf(speed, 0.0, 4.0) * 1.5, 0.08)
+			step_log.append(sfc)
+			if step_log.size() > 40:
+				step_log.pop_front()
 		_steps[b] = st
 
 
@@ -19286,6 +19316,82 @@ func x_travel(lv: int) -> void:
 		_leave_to("res://world.tscn", "лифт: %s → %s" % [place, ULSettings.place])
 
 
+# ---------------- звуковая обстановка ----------------
+# На уличных локациях: ветер (кольцо, громче в порывы и в дождь; под крышей тише), изредка — далёкие выстрелы и вой
+# (те же записи, тихо и с другой стороны); в бою (кто-то рядом гонится за героем) — тревожный низкий фон, как
+# сердце; стихает через 6 с после боя. На базе (дом) и в проверках — без них.
+var _amb_wind: AudioStreamPlayer
+var _amb_tense: AudioStreamPlayer
+var _amb_t := 20.0
+var _tense_k := 0.0
+var _tense_hold := 0.0
+var amb_events := 0                    ## для проверок: далёких звуков сыграно
+var tense_on := false
+static var amb_on := true              ## --as-noamb — без обстановки
+
+
+func _amb_setup() -> void:
+	if not amb_on or arena or (test != "" and test != "ambview"):
+		return
+	var outdoor := place != "home" and not place.begins_with("externals_f")
+	if outdoor:
+		_amb_wind = AudioStreamPlayer.new()
+		var ws: AudioStreamOggVorbis = load("res://assets/audio/wind_loop.ogg")
+		ws.loop = true
+		_amb_wind.stream = ws
+		_amb_wind.volume_db = -60.0
+		add_child(_amb_wind)
+		_amb_wind.play()
+	if temp():
+		_amb_tense = AudioStreamPlayer.new()
+		var ts: AudioStreamOggVorbis = load("res://assets/audio/tension_loop.ogg")
+		ts.loop = true
+		_amb_tense.stream = ts
+		_amb_tense.volume_db = -60.0
+		add_child(_amb_tense)
+		_amb_tense.play()
+
+
+func _amb_tick(delta: float) -> void:
+	if _amb_wind == null and _amb_tense == null:
+		if not _amb_tried:
+			_amb_tried = true
+			_amb_setup()
+		return
+	if _amb_wind != null and weather != null:
+		var wk := clampf(weather.wind.z, 0.3, 1.6) * (1.25 if weather_rain else 1.0)
+		var roof := weather._roof
+		var want := -24.0 + wk * 6.0 - (8.0 if roof else 0.0)
+		_amb_wind.volume_db = lerpf(_amb_wind.volume_db, want, 1.0 - exp(-delta * 1.5))
+	if _amb_tense != null and player != null:
+		var fight := false
+		for e in enemies:
+			if e.alive() and (e.state == "chase" or e.state == "attack") and e.global_position.distance_to(player.global_position) < 30.0:
+				fight = true
+				break
+		_tense_hold = 6.0 if fight else maxf(0.0, _tense_hold - delta)
+		tense_on = _tense_hold > 0.0
+		_tense_k = move_toward(_tense_k, 1.0 if tense_on else 0.0, delta / (1.5 if tense_on else 4.0))
+		_amb_tense.volume_db = lerpf(-60.0, -13.0, sqrt(_tense_k))
+	# далёкие звуки: выстрелы где-то в кластере, вой — раз в 25–60 с, с другой стороны от героя
+	if _amb_wind != null and player != null:
+		_amb_t -= delta
+		if _amb_t <= 0.0:
+			_amb_t = randf_range(25.0, 60.0)
+			var a := randf() * TAU
+			var far := player.global_position + Vector3(cos(a), 0.4, sin(a)) * randf_range(35.0, 55.0)
+			if randf() < 0.65:
+				var gun: String = ["shot_ak", "shot_pkp", "shot_tt"][randi() % 3]
+				for k in randi_range(1, 4):
+					snd.play(gun, far, -16.0, 0.05, k * randf_range(0.11, 0.2), 0.92)
+			else:
+				snd.play("roar", far, -20.0, 0.12, 0.0, 0.85)
+			amb_events += 1
+
+
+var _amb_tried := false
+
+
 # ---------------- жизнь персонажей: движения из набора, которые раньше не использовались ----------------
 # Жители базы (без оружия) раз в 6–14 с что-нибудь делают: оглядываются, потягиваются, кашляют, смотрят на дозиметр,
 # кивают; в разговоре — здороваются, потом говорят руками и кивают. Герой, простояв без дела LIFE_HERO_S вне боя,
@@ -23316,6 +23422,72 @@ func _run_test() -> void:
 			await _snap("cfx_light_held")
 			print("[cfx] свет: %s, в дереве %s, видим %s, энергия %.1f, слои %d" % [str(_muzzle_light.global_position), str(_muzzle_light.is_inside_tree()), str(_muzzle_light.is_visible_in_tree()), _muzzle_light.light_energy, _muzzle_light.light_cull_mask])
 		get_tree().quit()
+		return
+	if test == "ambview":
+		# звук по поверхности и обстановка: герой идёт по траве, по дороге, по полу постройки; рядом начинается бой
+		var ta0 := Time.get_ticks_msec()
+		while temp() and not cs_ready and Time.get_ticks_msec() - ta0 < 25000:
+			await get_tree().process_frame
+		hp_lock = true
+		hero_unseen = true
+		clear_enemies()
+		var surf := {}
+		var base := zone_entry() + Vector3(0, 0.05, -10.0)
+		# ищем точки: трава, дорога (по карте земли)
+		var spots := {}
+		for k in 400:
+			var q := base + Vector3(randf_range(-30, 30), 0, randf_range(-30, 10))
+			var gs := _ground_step(q)
+			if not spots.has(gs):
+				spots[gs] = q
+		for gs in spots:
+			player.global_position = spots[gs]
+			await get_tree().create_timer(0.3).timeout
+			step_log.clear()
+			_auto_k = 0.4
+			_auto = [spots[gs] + Vector3(3.0, 0, 0)]
+			var tw := 0.0
+			var p0 := player.global_position
+			Engine.time_scale = 0.25               # проверка рисует мало кадров в секунду — шаги замеряются в замедлении
+			var hs: Array = []
+			while tw < 4.0 and step_log.size() < 3:
+				await get_tree().process_frame
+				tw += get_process_delta_time()
+				if rig.probe.pos.has("L_Foot"):
+					hs.append(snappedf((rig.probe.pos["L_Foot"] as Vector3).y * rig.scale_k, 0.001))
+			Engine.time_scale = 1.0
+
+			_auto.clear()
+			surf[gs] = step_log.duplicate()
+			print("[amb]   %s: прошёл %.1f м за %.1f с, шагов %d" % [gs, player.global_position.distance_to(p0), tw, step_log.size()])
+		var ok_sel := 0
+		for gs in spots:
+			player.global_position = spots[gs]
+			if _step_surface() == gs:
+				ok_sel += 1
+		print("[amb] по чему звучали шаги при ходьбе: %s" % str(surf))
+		_ok("звук шага по месту: %s" % str(spots.keys()), ok_sel == spots.size() and spots.size() >= 3, "совпало %d" % ok_sel)
+		var walked := 0
+		for gs in surf:
+			if (surf[gs] as Array).has(gs):
+				walked += 1
+		_ok("на ходу шаги звучат и по поверхности (%d из %d мест)" % [walked, surf.size()], walked >= 2, str(surf))
+		_ok("ветер на улице звучит", _amb_wind != null and _amb_wind.playing and _amb_wind.volume_db > -40.0, "%.1f дБ" % (_amb_wind.volume_db if _amb_wind else -99.0))
+		var e := spawn_enemy("infected", player.global_position + Vector3(0, 0, -8.0))
+		e.state = "chase"
+		var tt := 0.0
+		while tt < 4.0 and _tense_k < 0.6:
+			await get_tree().process_frame
+			tt += get_process_delta_time()
+			e.state = "chase"
+		_ok("бой рядом — тревожный фон нарастает (%.2f)" % _tense_k, tense_on and _tense_k >= 0.6)
+		clear_enemies()
+		var tq := 0.0
+		while tq < 14.0 and _tense_k > 0.05:
+			await get_tree().process_frame
+			tq += get_process_delta_time()
+		_ok("после боя тревожный фон стихает (за %.1f с)" % tq, _tense_k <= 0.05)
+		_test_done()
 		return
 	if test == "deathview":
 		# гибель по месту попадания: заражённый перед героем погибает от выстрела в голову, по ногам, от взрыва;
