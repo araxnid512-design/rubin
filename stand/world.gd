@@ -16313,6 +16313,67 @@ func _lair_test() -> void:
 		"состояние %s/%s, очередей %d, видит %s, мур (%.1f, %.1f)" % [ak.state, ak.phase, ak.bursts, str(ak.get_meta("sees", false)), ak.global_position.x, ak.global_position.z])
 	if out != "":
 		await _snap("lr_cover")
+	# бой из-за укрытия: отсиделся — выглядывает (вбок или встаёт над низким), очередь оттуда, назад за укрытие и
+	# садится; перебежки к укрытию — пригнувшись; после 2–3 выглядываний — к следующему укрытию ближе к герою
+	var pk0 := ak.peeks
+	var sh_pk := 0
+	var back_cov := false
+	var dash_seen := false
+	var t_pk := 0.0
+	var after_pk := -1.0
+	var sh_prev := ak.shots
+	var pk_snap := false
+	var dash_snap := false
+	# кадры — своей камерой сбоку от мура (главная смотрит на героя)
+	var mur_snap := func(tag: String, n: int) -> void:
+		var c2 := Camera3D.new()
+		add_child(c2)
+		c2.fov = 34.0
+		ULBlock.hole_off = true
+		for k in n:
+			var to_h := player.global_position - ak.global_position
+			to_h.y = 0.0
+			var side := Vector3(-to_h.z, 0, to_h.x).normalized()
+			var t: Vector3 = ak.global_position + Vector3.UP * 0.7
+			# сверху-сбоку со стороны героя: стена укрытия не заслоняет
+			c2.global_position = t + (to_h.normalized() * 0.8 + side * 0.6).normalized() * 3.2 + Vector3.UP * 4.0
+			c2.look_at(t, Vector3.UP)
+			c2.current = true
+			await _snap("%s_%d" % [tag, k])
+			for j in 4:
+				await get_tree().physics_frame
+		ULBlock.hole_off = false
+		cam.current = true
+		c2.queue_free()
+	hp = HP_MAX
+	while t_pk < 22.0 and not (ak.peeks > pk0 + 1 and sh_pk > 0 and back_cov and dash_seen):
+		await get_tree().physics_frame
+		var dtp := get_physics_process_delta_time()
+		t_pk += dtp
+		hp = HP_MAX
+		if ak.phase == "peek":
+			after_pk = 2.5
+		elif after_pk > 0.0:
+			after_pk -= dtp
+			if ak.shots > sh_prev:
+				sh_pk += ak.shots - sh_prev
+				if not pk_snap and out != "":
+					pk_snap = true
+					await mur_snap.call("lr_peek_fire", 2)
+			if ak.crouch > 0.8 and ak.peeks > pk0 and sh_pk > 0:
+				if not back_cov and out != "":
+					await mur_snap.call("lr_back_cover", 1)
+				back_cov = true
+		sh_prev = ak.shots
+		var vh := Vector2(ak.velocity.x, ak.velocity.z).length()
+		if vh > 1.5 and ak.crouch > 0.35 and ak.crouch < 0.75:
+			dash_seen = true
+			if not dash_snap and out != "":
+				dash_snap = true
+				await mur_snap.call("lr_dash", 3)
+	_ok("из-за укрытия выглядывает и стреляет оттуда (выглядываний %d, выстрелов с них %d), потом снова садится за укрытие" % [ak.peeks - pk0, sh_pk], ak.peeks > pk0 and sh_pk > 0 and back_cov,
+		"за %.1f с: состояние %s/%s, присед %.2f, укрытий %d" % [t_pk, ak.state, ak.phase, ak.crouch, ak.covers])
+	_ok("к укрытию — перебежкой пригнувшись (перебежек к следующему укрытию: %d)" % ak.dashes, dash_seen, "за %.1f с" % t_pk)
 	park.call(ak, snapf.call(Vector3(-62, 0, 50)))
 	ak.set_meta("sees", false)
 	# -- мур с дробовиком --

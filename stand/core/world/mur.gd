@@ -70,6 +70,14 @@ var _hp_shown := 1.0
 var _reload_n := 0
 var crouch := 0.0                   ## присел за низким укрытием (0..1)
 var _hide_t := 0.0                  ## сколько уже сидит в укрытии
+var _hold := Vector3.INF            ## укрытие, из-за которого ведёт бой: выглядывает, стреляет, возвращается за него
+var _peek := Vector3.INF            ## куда выглянуть (шаг вбок из-за укрытия или встать над низким)
+var _peek_t := 0.0                  ## только что выглянул: чуть подождать, пока увидит героя, а не бежать к нему
+var _peeks := 0                     ## сколько раз выглядывал из-за этого укрытия (после 2–3 — перебежка к следующему)
+var _peek_max := 2
+var peeks := 0                      ## для проверок: выглядываний, перебежек от укрытия к укрытию
+var dashes := 0
+const DASH_CROUCH := 0.5            ## перебежка к укрытию — пригнувшись (наполовину присед)
 var _kick_cd := 0.0
 var _kick_rec := 0.0
 var _gr_cd := 0.0
@@ -262,6 +270,9 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 		var engaged := phase == "aim" or phase == "fire" or phase.begins_with("sp_")
 		if phase == "pause" and can_see and _cover == Vector3.INF:
 			engaged = true
+		# выглядывает из-за укрытия и возвращается за него — короткий шаг боком, лицом к герою
+		if phase == "peek" or (phase == "pause" and _cover != Vector3.INF and _cover == _hold and _cover.distance_to(global_position) < 2.2):
+			engaged = true
 		if boss and dist < float(gun.get("retreat", 5.0)) + 0.5:
 			engaged = true
 		var md := _move_dir.normalized()
@@ -308,8 +319,11 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 	var local := Vector2(hv.dot(left), hv.dot(fwd))
 	rig.set_dir_move(local.normalized() if real > 0.2 and _strafe else Vector2.ZERO, real, delta)
 	# в укрытии (дошёл до него и ждёт или перезаряжается) — присел; выглядывает и стреляет — стоя
-	var in_cover := state == "chase" and _cover != Vector3.INF and _cover.distance_to(global_position) < 0.7 and (phase == "pause" or phase == "reload")
-	crouch = move_toward(crouch, 1.0 if in_cover else 0.0, delta * 4.0)
+	var covering := state == "chase" and _cover != Vector3.INF and (phase == "pause" or phase == "reload")
+	var in_cover := covering and _cover.distance_to(global_position) < 0.7
+	# к укрытию — перебежкой пригнувшись (короткий шаг назад за то же укрытие — тоже); выглядывает — привстав
+	var want_c := 1.0 if in_cover else (DASH_CROUCH if covering and real > 1.0 else (0.3 if covering or phase == "peek" else 0.0))
+	crouch = move_toward(crouch, want_c, delta * 4.0)
 	rig.set_motion(real, crouch, delta)
 	# стойка тела под оружие: целится стоя из длинного оружия — левая нога вперёд, колени согнуты; стоит
 	# спокойно — оружие поперёк груди (покой); иначе обычная стойка с оружием
@@ -400,6 +414,7 @@ func _combat_inner(delta: float, p: Vector3, to: Vector3, dist: float, can_see: 
 	if not hero_alive:
 		_line_off()
 		state = "idle"
+		_hold = Vector3.INF
 		phase = ""
 		_t = 3.0
 		if rig.hold != null:
@@ -433,7 +448,7 @@ func _combat_inner(delta: float, p: Vector3, to: Vector3, dist: float, can_see: 
 				_cover = Vector3.INF                   # до укрытия не дойти — перезаряжается на месте
 			if _cover != Vector3.INF and _cover.distance_to(global_position) > 0.5:
 				_move_dir = _nav_dir(_cover, delta)
-				return float(def.run) * 0.8
+				return _dash_speed()
 			if _pt <= 0.0:
 				if bool(gun.get("reload_shell", false)):
 					mag += 1
@@ -450,9 +465,12 @@ func _combat_inner(delta: float, p: Vector3, to: Vector3, dist: float, can_see: 
 		"aim":
 			# встал, вскинул, ведёт ствол за героем
 			rig.hold.set_stance("aim")
-			if not can_see or dist > rng_g:
+			_peek_t = maxf(0.0, _peek_t - delta)
+			if (not can_see and _peek_t <= 0.0) or dist > rng_g:
 				phase = "move"
 				return 0.0
+			if not can_see:
+				return 0.0                             # только выглянул: герой вот-вот покажется
 			if aim_shot and not boss:
 				return 0.0                             # очередями не стреляет: ждёт своего прицельного выстрела
 			_pt -= delta
@@ -493,12 +511,34 @@ func _combat_inner(delta: float, p: Vector3, to: Vector3, dist: float, can_see: 
 			_hide_t = _hide_t + delta if at_cover else 0.0
 			# дошёл до укрытия — сидит за ним хотя бы секунду, потом выглядывает
 			if _pt <= 0.0 and (_cover == Vector3.INF or (at_cover and _hide_t >= float(gun.get("hide_s", 1.0)))):
-				phase = "aim" if can_see and dist <= rng_g else "move"
-				_pt = float(gun.get("aim_s", 0.3)) * (0.6 if _cover != Vector3.INF else 1.0)
-				if _cover != Vector3.INF and _cover.distance_to(global_position) < 0.6:
-					# из укрытия — шаг в сторону, чтобы выглянуть
+				if at_cover:
+					# отсиделся — выглядывает: шаг вбок из-за укрытия (или встаёт над низким) и оттуда очередь
 					_cover = Vector3.INF
+					var pk := _peek_point(p)
+					if pk != Vector3.INF:
+						_peek = pk
+						phase = "peek"
+						_pt = 1.6
+						peeks += 1
+						_peeks += 1
+						return 0.0
+				phase = "aim" if can_see and dist <= rng_g else "move"
+				_pt = float(gun.get("aim_s", 0.3)) * (0.6 if at_cover else 1.0)
 			return sp
+		"peek":
+			# выходит на точку, откуда видно героя: боком, лицом к нему, привстав, оружие уже у плеча
+			rig.hold.set_stance("aim")
+			_pt -= delta
+			var dp := _peek - global_position
+			dp.y = 0.0
+			if dp.length() > 0.2 and _pt > 0.0:
+				_move_dir = dp
+				return minf(float(def.walk) * 1.6, 2.2)
+			_peek = Vector3.INF
+			_peek_t = 0.6
+			phase = "aim"
+			_pt = float(gun.get("aim_s", 0.3)) * 0.6
+			return 0.0
 		_:
 			# move: подойти на дистанцию стрельбы / туда, где видел; дальше pursue_r от своего места не гонится
 			phase = "move"
@@ -523,6 +563,7 @@ func _combat_inner(delta: float, p: Vector3, to: Vector3, dist: float, can_see: 
 			if tl.length() < 0.7:
 				if _unseen > float(def.get("lose_s", 5.0)):
 					state = "idle"
+					_hold = Vector3.INF
 					phase = ""
 					_t = 2.0
 					home = global_position if not boss else home
@@ -548,8 +589,17 @@ func _shot(p: Vector3, dist: float, can_see: bool) -> void:
 		_pt = _rng.randf_range(float(ps[0]), float(ps[1])) * (float(def.rage.get("pause_k", 0.6)) if raging() else 1.0)
 		if mag <= 0:
 			_start_reload()
-		elif bool(gun.get("cover", false)) and _rng.randf() < 0.55:
-			_find_cover(p, dist)
+		elif bool(gun.get("cover", false)):
+			if _hold != Vector3.INF and _peeks < _peek_max and _hold_ok(p):
+				_cover = _hold                         # назад за то же укрытие
+			elif _hold != Vector3.INF or _rng.randf() < 0.55:
+				var had := _hold
+				_hold = Vector3.INF
+				_find_cover(p, dist, had != Vector3.INF)
+				if _cover == Vector3.INF and had != Vector3.INF and _hold_ok(p, had):
+					_cover = had                       # другого нет — за прежнее
+					_hold = had
+					_peeks = 0
 
 
 ## между очередями: в укрытие, если нашлось; иначе — шаг вбок, держит свою дистанцию (keep); главарь отступает
@@ -560,8 +610,8 @@ func _reposition(delta: float, p: Vector3, to: Vector3, dist: float, keep: Array
 		var c := _cover - global_position
 		c.y = 0.0
 		if c.length() > 0.5:
-			_move_dir = _nav_dir(_cover, delta)
-			return float(def.run) * 0.9
+			_move_dir = _nav_dir(_cover, delta) if c.length() > 2.2 else c
+			return _dash_speed() if c.length() > 2.2 else minf(float(def.walk) * 1.6, 2.2)
 		return 0.0
 	if _side_t <= 0.0:
 		_side = -_side if _rng.randf() < 0.6 else _side
@@ -583,8 +633,8 @@ func _reposition(delta: float, p: Vector3, to: Vector3, dist: float, keep: Array
 ## Укрытие: из 14 точек вокруг (2–7 м, на карте проходимости) — где луч от груди героя до груди мура упирается в
 ## препятствие (стена, ящики, техника), а до героя — не дальше выстрела плюс полтора метра; ближе — лучше. Дробовик ищет
 ## укрытие ближе к герою.
-func _find_cover(p: Vector3, dist: float) -> void:
-	if _cover_t > 0.0 or sniper or not is_inside_tree():
+func _find_cover(p: Vector3, dist: float, advance := false) -> void:
+	if (_cover_t > 0.0 and not advance) or sniper or not is_inside_tree():
 		return
 	_cover_t = 2.5
 	var map := get_world_3d().navigation_map
@@ -619,13 +669,87 @@ func _find_cover(p: Vector3, dist: float) -> void:
 		# препятствие рядом с точкой (за ним и прячется), а не где-то посреди двора
 		if (hit.position as Vector3).distance_to(cand) > maxf(2.2, dp * 0.35):
 			continue
-		var score := cand.distance_to(global_position) + (dp * 0.6 if shot else 0.0)
+		# перебежка от укрытия к укрытию — к следующему, ближе к герою (не то же самое)
+		if advance and (cand.distance_to(global_position) < 1.8 or dp > Vector2(global_position.x - p.x, global_position.z - p.z).length() + 1.0):
+			continue
+		var score := cand.distance_to(global_position) + (dp * 0.6 if shot or advance else 0.0)
 		if score < bs:
 			bs = score
 			best = cand
 	if best != Vector3.INF:
 		_cover = best
+		_hold = best
+		_peeks = 0
+		_peek_max = _rng.randi_range(2, 3)
 		covers += 1
+		if advance:
+			dashes += 1
+
+
+## скорость перебежки к укрытию: пригнувшись — чуть медленнее бега
+func _dash_speed() -> float:
+	return float(def.run) * 0.8
+
+
+## укрытие ещё годно: рядом, а луч от груди героя до сидящего за ним упирается в препятствие возле него
+func _hold_ok(p: Vector3, c := Vector3.INF) -> bool:
+	if c == Vector3.INF:
+		c = _hold
+	if c == Vector3.INF or not is_inside_tree() or c.distance_to(global_position) > 6.0:
+		return false
+	var dp := Vector2(c.x - p.x, c.z - p.z).length()
+	if dp > gun_range() + 1.5 or dp < 2.5:
+		return false
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.3, c + Vector3.UP * 0.8)
+	var ex: Array[RID] = [get_rid()]
+	ex.append_array(exclude)
+	q.exclude = ex
+	q.collision_mask = 1
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return not hit.is_empty() and not (hit.collider is CharacterBody3D) and (hit.position as Vector3).distance_to(c) <= maxf(2.2, dp * 0.35)
+
+
+## Откуда выглянуть: встать над низким укрытием (стоя грудь видна герою) или шаг вбок на 0,8–1,5 м, где луч от
+## груди до героя свободен. Сторона — та, что ближе к прежней (выглядывает с одной стороны), иначе любая.
+func _peek_point(p: Vector3) -> Vector3:
+	if not is_inside_tree():
+		return Vector3.INF
+	var space := get_world_3d().direct_space_state
+	var map := get_world_3d().navigation_map
+	var ex: Array[RID] = [get_rid()]
+	ex.append_array(exclude)
+	var to := p - global_position
+	to.y = 0.0
+	if to.length() < 0.1:
+		return Vector3.INF
+	var lat := Vector3(-to.z, 0, to.x).normalized()
+	var cands: Array[Vector3] = [global_position]
+	for k in [0.8, 1.2, 1.6]:
+		cands.append(global_position + lat * _side * k)
+		cands.append(global_position - lat * _side * k)
+	for c0 in cands:
+		var c := c0
+		if c0 != global_position:
+			if NavigationServer3D.map_get_iteration_id(map) <= 0:
+				continue
+			c = NavigationServer3D.map_get_closest_point(map, c0)
+			if Vector2(c.x - c0.x, c.z - c0.z).length() > 0.3 or absf(c.y - global_position.y) > 0.4:
+				continue                               # туда не пройти (стена, ящик)
+			# по пути вбок — без препятствия
+			var qs := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.5, c + Vector3.UP * 0.5)
+			qs.exclude = ex
+			qs.collision_mask = 1
+			if not space.intersect_ray(qs).is_empty():
+				continue
+		var q := PhysicsRayQueryParameters3D.create(c + Vector3.UP * 1.4, p + Vector3.UP * 1.3)
+		q.exclude = ex
+		q.collision_mask = 1
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or hit.collider is CharacterBody3D:
+			if c0 != global_position:
+				_side = signf((c - global_position).dot(lat)) if absf((c - global_position).dot(lat)) > 0.1 else _side
+			return c
+	return Vector3.INF
 
 
 func _start_reload() -> void:
@@ -640,7 +764,10 @@ func _start_reload() -> void:
 		rig.hold.set_stance("ready")
 		rig.hold.reload()
 	if bool(gun.get("cover", false)) and _cover == Vector3.INF:
-		_find_cover(_hero_p, global_position.distance_to(_hero_p))
+		if _hold != Vector3.INF and _hold_ok(_hero_p):
+			_cover = _hold                             # перезаряжается за своим укрытием
+		else:
+			_find_cover(_hero_p, global_position.distance_to(_hero_p))
 	noise.emit("mur_reload", global_position)
 
 

@@ -362,8 +362,11 @@ static func hole_reset() -> void:
 	set_hole(Vector2(0.5, 0.5), 0.0, 0.0, -100.0)
 
 
+static var hole_off := false       ## проверки: снимки своей камерой — без окна в стенах
+
+
 static func set_hole(screen: Vector2, radius: float, depth: float, feet_y: float) -> void:
-	var h := Vector4(screen.x, screen.y, radius, depth)
+	var h := Vector4(screen.x, screen.y, 0.0 if hole_off else radius, depth)
 	if h != _hole_last:
 		_hole_last = h
 		RenderingServer.global_shader_parameter_set(&"bl_hole", h)
