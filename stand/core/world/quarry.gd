@@ -253,8 +253,8 @@ uniform sampler2D dust : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise : filter_linear, repeat_enable;
 uniform float rock_scale = 4.2;
 uniform float gravel_scale = 3.6;
-uniform vec4 hole = vec4(0.5, 0.5, 0.0, 0.0);
-uniform float hole_y = -100.0;
+global uniform vec4 bl_hole;          // окно вокруг героя — общий параметр всех построек (ULBlock.set_hole)
+global uniform float bl_hole_y;
 varying vec3 wp;
 varying vec3 wn;
 void vertex() {
@@ -265,9 +265,9 @@ float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 float dith(vec2 fc) { return fract(52.9829189 * fract(dot(fc, vec2(0.06711056, 0.00583715)))); }
 //#SUN_SHADOW
 void fragment() {
-	if (hole.z > 0.0 && wp.y > hole_y && -VERTEX.z < hole.w) {
-		vec2 d = (SCREEN_UV - hole.xy) * vec2(VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, 1.0);
-		float r = length(d) / hole.z;
+	if (bl_hole.z > 0.0 && wp.y > bl_hole_y && -VERTEX.z < bl_hole.w) {
+		vec2 d = (SCREEN_UV - bl_hole.xy) * vec2(VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, 1.0);
+		float r = length(d) / bl_hole.z;
 		if (r < 1.0 && dith(FRAGCOORD.xy) > smoothstep(0.62, 1.0, r)) { discard; }
 	}
 	// производные координат — до ветвлений: внутри них выборки идут с явным мип-уровнем

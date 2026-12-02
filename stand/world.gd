@@ -102,6 +102,8 @@ func _ready() -> void:
 		if a.begins_with("--as-gfx="):
 			ULSettings.load_cfg()
 			ULSettings.gfx = clampi(int(a.substr(9)), 0, ULSettings.GFX.size() - 1)    # уровень графики для проверок и снимков
+		if a == "--as-psi-check":
+			BCWeaponHold.psi_check = true                                               # локоть: сверять с полным перебором
 		if a.begins_with("--as-sharp="):
 			_sharp_test = clampi(int(a.substr(11)), 0, 2)                              # резкость для снимков
 		if a == "--as-ol=0":
@@ -118,10 +120,15 @@ func _ready() -> void:
 			_wx_test = 1 + clampi(int(a.substr(10)), 0, 1)                             # погода в проверке: 1 сухо, 2 дождь
 		if a.begins_with("--as-grade="):
 			_grade_test = int(a.substr(11)) > 0                                         # цветокоррекция в проверке
+		if a == "--as-nocull":
+			_view_cull = false                                                          # сравнение: враги движутся и за кадром
 		if a.begins_with("--as-cam="):
 			ULSettings.load_cfg()
 			ULSettings.cam = clampi(int(a.substr(9)), 0, ULSettings.CAMS.size() - 1)   # угол камеры для снимков
 	_cam_apply()
+	# время кадра по частям (ЦП отрисовки, ГП) — для подстройки и «Замера FPS»: видно, во что упирается телефон
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	ULBlock.hole_reset()
 	if test == "arena":
 		ULSettings.arena = true
 	if test.begins_with("cs"):
@@ -266,7 +273,7 @@ func _ready() -> void:
 		ULSettings.step("загрузка: " + place)
 		_cover_show("Загрузка…")
 		_cover_wait.call_deferred()
-	if test != "" and not test.ends_with("view") and test != "gfxdiag" and test != "st" and test != "dl":
+	if test != "" and not test.ends_with("view") and test != "gfxdiag" and test != "st" and test != "dl" and not "--as-full" in OS.get_cmdline_user_args():
 		# автоматические проверки идут на программной отрисовке (без видеокарты): в полном разрешении со
 		# сглаживанием — 2–3 кадра/с, шаг кадра в треть секунды ломает проверки ходьбы по лестницам; поэтому
 		# проверкам — дешёвая отрисовка (снимки вида — *view — в настройках игры)
@@ -1211,10 +1218,10 @@ func _quest_hud(vs: Vector2, font0: Font) -> void:
 		var txt := String(st[1]) + ((" " + quest_line(String(st[0]))) if pr.y > 1 else "")
 		lines.append([("✓ " if ok else ("▸ " if cur else "• ")) + txt, Color(0.55, 0.9, 0.55) if ok else (Color(1.0, 0.85, 0.45) if cur else Color(0.8, 0.8, 0.76))])
 	var w := 330.0
-	_hud.draw_rect(Rect2(x - 6, y - 22, w, 26 + lines.size() * 22), Color(0.04, 0.03, 0.02, 0.55))
-	_hud.draw_string(font0, Vector2(x, y), "Задание: " + String(q.get("n", "Последняя смена")), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.86, 0.5))
+	_hb_rect(Rect2(x - 6, y - 22, w, 26 + lines.size() * 22), Color(0.04, 0.03, 0.02, 0.55))
+	_hb_str(Vector2(x, y), "Задание: " + String(q.get("n", "Последняя смена")), 17, Color(1.0, 0.86, 0.5))
 	for i in lines.size():
-		_hud.draw_string(font0, Vector2(x + 4, y + 22 + i * 22), String(lines[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, lines[i][1])
+		_hb_str(Vector2(x + 4, y + 22 + i * 22), String(lines[i][0]), 15, lines[i][1])
 
 
 ## Конец посещения: left — ушёл за край (вещи при себе), menu — вышел в главное меню, reset — кластер
@@ -1424,11 +1431,10 @@ func _cs_hud(vs: Vector2, font0: Font) -> void:
 	var cap := "до перезагрузки комплекса" if xbase() else "до перезагрузки кластера"
 	var cw := font0.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var bw := maxf(tw, cw) + 36.0
-	_hud.draw_rect(Rect2(vs.x * 0.5 - bw * 0.5, 8, bw, 62), Color(0.04, 0.03, 0.02, 0.62))
-	_hud.draw_rect(Rect2(vs.x * 0.5 - bw * 0.5, 8, bw, 62), col * Color(1, 1, 1, 0.7), false, 1.5)
-	_hud.draw_string_outline(font0, Vector2(vs.x * 0.5 - tw * 0.5, 44), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0, 0, 0, 0.8))
-	_hud.draw_string(font0, Vector2(vs.x * 0.5 - tw * 0.5, 44), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	_hud.draw_string(font0, Vector2(vs.x * 0.5 - cw * 0.5, 62), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.85, 0.85, 0.8))
+	_hb_rect(Rect2(vs.x * 0.5 - bw * 0.5, 8, bw, 62), Color(0.04, 0.03, 0.02, 0.62))
+	_hb_frame(Rect2(vs.x * 0.5 - bw * 0.5, 8, bw, 62), col * Color(1, 1, 1, 0.7), 1.5)
+	_hb_str(Vector2(vs.x * 0.5 - tw * 0.5, 44), t, fs, col, 6, 0.8)
+	_hb_str(Vector2(vs.x * 0.5 - cw * 0.5, 62), cap, 13, Color(0.85, 0.85, 0.8))
 	# голод заражённых (data/evolve.json): со второй трети времени — «отъедаются», с последней — «звереют»
 	var est := evo_stage()
 	if est >= 2:
@@ -1436,8 +1442,8 @@ func _cs_hud(vs: Vector2, font0: Font) -> void:
 		var ec := Color(1.0, 0.72, 0.32) if est == 2 else Color(1.0, 0.38, 0.32)
 		# ниже строки сообщений (она — под таймером), на тёмной плашке
 		var ew := font0.get_string_size(et, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-		_hud.draw_rect(Rect2(vs.x * 0.5 - ew * 0.5 - 10, 100, ew + 20, 21), Color(0.05, 0.03, 0.02, 0.6))
-		_hud.draw_string(font0, Vector2(vs.x * 0.5 - ew * 0.5, 116), et, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ec)
+		_hb_rect(Rect2(vs.x * 0.5 - ew * 0.5 - 10, 100, ew + 20, 21), Color(0.05, 0.03, 0.02, 0.6))
+		_hb_str(Vector2(vs.x * 0.5 - ew * 0.5, 116), et, 15, ec)
 	_quest_hud(vs, font0)
 
 
@@ -1464,17 +1470,15 @@ func _boss_hud(vs: Vector2, font0: Font) -> void:
 	var nw := font0.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 	var rage := boss.raging()
 	var ncol := Color(1.0, 0.45, 0.3) if rage and int(Time.get_ticks_msec() / 300) % 2 == 0 else Color(1.0, 0.84, 0.72)
-	_hud.draw_string_outline(font0, Vector2(vs.x * 0.5 - nw * 0.5, y - 6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 7, Color(0, 0, 0, 0.9))
-	_hud.draw_string(font0, Vector2(vs.x * 0.5 - nw * 0.5, y - 6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ncol)
-	_hud.draw_rect(Rect2(x - 3, y - 1, w + 6, 20), Color(0.03, 0.02, 0.02, 0.82))
-	_hud.draw_rect(Rect2(x, y + 2, w * _boss_lag, 14), Color(0.95, 0.8, 0.6, 0.75))
-	_hud.draw_rect(Rect2(x, y + 2, w * k, 14), Color(0.86, 0.1, 0.07) if not rage else Color(1.0, 0.25, 0.08))
+	_hb_str(Vector2(vs.x * 0.5 - nw * 0.5, y - 6), nm, 20, ncol, 7, 0.9)
+	_hb_rect(Rect2(x - 3, y - 1, w + 6, 20), Color(0.03, 0.02, 0.02, 0.82))
+	_hb_rect(Rect2(x, y + 2, w * _boss_lag, 14), Color(0.95, 0.8, 0.6, 0.75))
+	_hb_rect(Rect2(x, y + 2, w * k, 14), Color(0.86, 0.1, 0.07) if not rage else Color(1.0, 0.25, 0.08))
 	for th in boss.def.get("phases", []):
-		_hud.draw_rect(Rect2(x + w * float(th) - 1.5, y, 3, 18), Color(0.03, 0.02, 0.02, 0.95))
-	_hud.draw_rect(Rect2(x - 3, y - 1, w + 6, 20), Color(0.9, 0.7, 0.55, 0.8), false, 1.5)
+		_hb_rect(Rect2(x + w * float(th) - 1.5, y, 3, 18), Color(0.03, 0.02, 0.02, 0.95))
+	_hb_frame(Rect2(x - 3, y - 1, w + 6, 20), Color(0.9, 0.7, 0.55, 0.8), 1.5)
 	var st: String = ["I", "II", "III"][clampi(boss.stage - 1, 0, 2)]
-	_hud.draw_string_outline(font0, Vector2(x + w + 12, y + 16), st, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6, Color(0, 0, 0, 0.9))
-	_hud.draw_string(font0, Vector2(x + w + 12, y + 16), st, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ncol)
+	_hb_str(Vector2(x + w + 12, y + 16), st, 20, ncol, 6, 0.9)
 
 
 ## записка после возвращения из временного кластера (почему вернулись и что с вещами)
@@ -2444,6 +2448,8 @@ func _tris_breakdown(tag: String) -> void:
 	if cam == null:
 		return
 	var by := {}
+	var dc := {}                      # вызовов отрисовки (оценка): поверхностей у видимого экземпляра; с тенью — вдвое
+	var dc_shadow := 0
 	for n in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
 		var gi := n as GeometryInstance3D
 		if not gi.is_visible_in_tree():
@@ -2459,7 +2465,7 @@ func _tris_breakdown(tag: String) -> void:
 		if mesh == null:
 			continue
 		var bb := gi.global_transform * gi.get_aabb()
-		if gi is MeshInstance3D:
+		if gi is MeshInstance3D or OS.get_cmdline_user_args().has("--as-dcdeep"):
 			# в кадре — если коробка сетки не лежит целиком за одной из плоскостей обзора (прежняя проверка «центр или
 			# два угла в кадре» теряла крупные сетки: стены построек, землю)
 			var outside := false
@@ -2491,12 +2497,38 @@ func _tris_breakdown(tag: String) -> void:
 		elif gi.owner != null and gi.owner != gi:
 			key = "модель:" + String(gi.owner.scene_file_path.get_file() if gi.owner.scene_file_path != "" else gi.owner.name)
 		by[key] = int(by.get(key, 0)) + t * mult
+		var nd := mesh.get_surface_count()
+		if OS.get_cmdline_user_args().has("--as-dcdeep"):
+			var chain := ""
+			var q: Node = gi
+			var hops := 0
+			while q != null and q.get_parent() != null and hops < 6:
+				chain = String(q.name).left(18) + ("/" + chain if chain != "" else "")
+				q = q.get_parent()
+				hops += 1
+				if q == self:
+					break
+			key = "%s[%s%s]" % [chain.get_slice("/", 0) + "/" + chain.get_slice("/", 1), gi.get_class().left(5), (",mm:" + mesh.resource_path.get_file().left(28) + ":%dм" % int(bb.size.length())) if gi is MultiMeshInstance3D else ""]
+			if gi.has_meta("mat") and gi.get_parent() != null:
+				key = "Б:%s|%s" % [String(gi.get_parent().name).get_slice("/", 1) + "/" + String(gi.get_parent().name).get_slice("/", 2), String(gi.get_meta("mat"))]
+		if gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and ULSettings.shadows() > 0:
+			dc_shadow += nd
+		dc[key] = int(dc.get(key, 0)) + nd
 	var keys := by.keys()
 	keys.sort_custom(func(a, b): return int(by[a]) > int(by[b]))
 	var line := ""
 	for k in keys.slice(0, 22):
 		line += "%s %d; " % [k, by[k]]
 	print("[tris] %s: %s" % [tag, line])
+	var dk := dc.keys()
+	dk.sort_custom(func(a, b): return int(dc[a]) > int(dc[b]))
+	var tot := 0
+	for k in dk:
+		tot += int(dc[k])
+	line = ""
+	for k in dk.slice(0, 90 if OS.get_cmdline_user_args().has("--as-dcdeep") else 18):
+		line += "%s %d; " % [k, dc[k]]
+	print("[draws] %s: всего ~%d (+ в карту теней ~%d): %s" % [tag, tot, dc_shadow, line])
 
 
 func _aabb(n: Node3D) -> AABB:
@@ -3354,6 +3386,8 @@ func _process(delta: float) -> void:
 			adapt += " · без теней"
 		if _ground_drop and ground_fast:
 			adapt += " · земля быстрая"
+		if _res_bound != "":
+			adapt += " · упор: " + ("процессор" if _res_bound == "cpu" else "видеочип")
 		info.text = "%s · %d кадров/с · разрешение %d %%%s%s" % [_where(), Engine.get_frames_per_second(), int(round(get_viewport().scaling_3d_scale * 100.0)), adapt, _perf_text]
 	_fps_tick(delta)
 	_auto_res(delta)
@@ -4797,13 +4831,13 @@ func _draw_car_btns() -> void:
 				line = Color(1.0, 0.85, 0.4, 0.85 if active else 0.3)
 			"c_tur":
 				active = car.turret_type() != ""
-		_hud.draw_circle(c, r, Color(0.14, 0.32, 0.42, 0.8) if on else Color(0.05, 0.07, 0.09, 0.55 if active else 0.3))
-		_hud.draw_arc(c, r, 0, TAU, 44, line, 3.0)
+		_hb_disc(c, r, Color(0.14, 0.32, 0.42, 0.8) if on else Color(0.05, 0.07, 0.09, 0.55 if active else 0.3))
+		_hb_ring(c, r, line, 3.0)
 		var ic := Color(1, 1, 1, 0.95 if active else 0.4)
 		if k == "c_left" or k == "c_right":
 			var s := -1.0 if k == "c_left" else 1.0
 			var pts := PackedVector2Array([c + Vector2(s * r * 0.45, 0), c + Vector2(-s * r * 0.3, -r * 0.42), c + Vector2(-s * r * 0.3, r * 0.42)])
-			_hud.draw_colored_polygon(pts, ic)
+			_hb_poly(pts, ic, 1)
 			continue
 		if k == "c_tur":
 			_hud_text(c + Vector2(0, -8), "Турель", 14, ic)
@@ -4826,16 +4860,191 @@ func _hud_text(c: Vector2, t: String, fs: int, col := Color(0.95, 0.97, 1.0)) ->
 		_ui_drawn.append([t, fs])
 	var font := ThemeDB.fallback_font
 	var sz := font.get_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
-	_hud.draw_string_outline(font, c + Vector2(-sz.x * 0.5, fs * 0.35), t, HORIZONTAL_ALIGNMENT_CENTER, -1, fs, 5, Color(0, 0, 0, 0.85))
-	_hud.draw_string(font, c + Vector2(-sz.x * 0.5, fs * 0.35), t, HORIZONTAL_ALIGNMENT_CENTER, -1, fs, col)
+	_hb_str(c + Vector2(-sz.x * 0.5, fs * 0.35), t, fs, col, 5)
 
 
 func _hud_icon(tex: Texture2D, c: Vector2, size: float, col := Color.WHITE) -> void:
 	if tex:
-		_hud.draw_texture_rect(tex, Rect2(c - Vector2.ONE * size * 0.5, Vector2.ONE * size), false, col)
+		if _hb_on:
+			_hb_icons.append([tex, Rect2(c - Vector2.ONE * size * 0.5, Vector2.ONE * size), col])
+		else:
+			_hud.draw_texture_rect(tex, Rect2(c - Vector2.ONE * size * 0.5, Vector2.ONE * size), false, col)
+
+
+# ---------------- интерфейс поверх игры одним пакетом ----------------
+# Кнопки, полосы, круги и кольца рисовались по одному (draw_circle, draw_arc, draw_rect — каждый отдельный вызов
+# отрисовки), вперемешку со значками и подписями: каждый переход «круг → значок → текст» разрывал пакет, интерфейс
+# стоил 84–96 вызовов в кадр — столько же, сколько вся сцена на открытом месте. Теперь всё простое (круги, кольца,
+# прямоугольники, многоугольники) копится в двух слоях треугольников (под значками и над ними) и рисуется одним
+# вызовом на слой; значки — по текстурам; подписи — по размерам шрифта (сначала все обводки, потом все буквы).
+var _hb_on := false
+var _hb_g: Array = [[PackedVector2Array(), PackedColorArray(), PackedInt32Array()], [PackedVector2Array(), PackedColorArray(), PackedInt32Array()]]
+var _hb_icons: Array = []         ## [текстура, прямоугольник, цвет]
+var _hb_texts: Array = []         ## [точка (слева, по строке), текст, размер, цвет, обводка]
+
+
+func _hb_begin() -> void:
+	_hb_on = true
+	for g in _hb_g:
+		g[0].clear()
+		g[1].clear()
+		g[2].clear()
+	_hb_icons.clear()
+	_hb_texts.clear()
+
+
+func _hb_flush() -> void:
+	_hb_on = false
+	var ci := _hud.get_canvas_item()
+	_hb_geo(ci, 0)
+	# значки: одинаковые текстуры подряд (одним вызовом)
+	var by := {}
+	var order: Array = []
+	for it in _hb_icons:
+		var k: RID = (it[0] as Texture2D).get_rid()
+		if not by.has(k):
+			by[k] = []
+			order.append(k)
+		by[k].append(it)
+	for k in order:
+		for it in by[k]:
+			_hud.draw_texture_rect(it[0], it[1], false, it[2])
+	_hb_geo(ci, 1)
+	# подписи: по размеру — сначала обводки, потом буквы (обводка и буквы — разные текстуры шрифта)
+	var font := ThemeDB.fallback_font
+	var sizes: Array = []
+	for t in _hb_texts:
+		if not sizes.has(t[2]):
+			sizes.append(t[2])
+	for fs in sizes:
+		for t in _hb_texts:
+			if t[2] == fs and int(t[4]) > 0:
+				_hud.draw_string_outline(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(t[4]), Color(0, 0, 0, float(t[5])))
+		for t in _hb_texts:
+			if t[2] == fs:
+				_hud.draw_string(font, t[0], t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, t[3])
+	_hb_icons.clear()
+	_hb_texts.clear()
+
+
+func _hb_geo(ci: RID, layer: int) -> void:
+	var g: Array = _hb_g[layer]
+	if (g[2] as PackedInt32Array).is_empty():
+		return
+	RenderingServer.canvas_item_add_triangle_array(ci, g[2], g[0], g[1])
+	g[0].clear()
+	g[1].clear()
+	g[2].clear()
+
+
+## строка: pos — левый край по строке (как draw_string); обводка — толщина (0 — без неё)
+func _hb_str(pos: Vector2, t: String, fs: int, col: Color, outline := 0, oa := 0.85) -> void:
+	if _hb_on:
+		_hb_texts.append([pos, t, fs, col, outline, oa])
+		return
+	var font := ThemeDB.fallback_font
+	if outline > 0:
+		_hud.draw_string_outline(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, outline, Color(0, 0, 0, oa))
+	_hud.draw_string(font, pos, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _hb_tri(layer: int, pts: Array, col: Color, idx: Array) -> void:
+	var g: Array = _hb_g[layer]
+	var b: int = (g[0] as PackedVector2Array).size()
+	for p in pts:
+		g[0].append(p)
+		g[1].append(col)
+	for i in idx:
+		g[2].append(b + int(i))
+
+
+func _hb_rect(r: Rect2, col: Color, layer := 0) -> void:
+	if not _hb_on:
+		_hud.draw_rect(r, col)
+		return
+	_hb_tri(layer, [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)], col, [0, 1, 2, 0, 2, 3])
+
+
+## рамка шириной w по краю прямоугольника (как draw_rect(..., false, w): половина внутрь, половина наружу)
+func _hb_frame(r: Rect2, col: Color, w: float, layer := 0) -> void:
+	if not _hb_on:
+		_hud.draw_rect(r, col, false, w)
+		return
+	var h := w * 0.5
+	_hb_rect(Rect2(r.position.x - h, r.position.y - h, r.size.x + w, w), col, layer)
+	_hb_rect(Rect2(r.position.x - h, r.end.y - h, r.size.x + w, w), col, layer)
+	_hb_rect(Rect2(r.position.x - h, r.position.y + h, w, r.size.y - w), col, layer)
+	_hb_rect(Rect2(r.end.x - h, r.position.y + h, w, r.size.y - w), col, layer)
+
+
+func _hb_disc(c: Vector2, r: float, col: Color, layer := 0) -> void:
+	if not _hb_on:
+		_hud.draw_circle(c, r, col)
+		return
+	var n := clampi(int(r * 0.8), 12, 64)
+	var pts: Array = [c]
+	var idx: Array = []
+	for i in n:
+		pts.append(c + Vector2.from_angle(TAU * i / n) * r)
+		idx.append_array([0, 1 + i, 1 + (i + 1) % n])
+	_hb_tri(layer, pts, col, idx)
+
+
+## дуга шириной w (как draw_arc: от a0 до a1, seg отрезков)
+func _hb_ring(c: Vector2, r: float, col: Color, w: float, layer := 0, a0 := 0.0, a1 := TAU, seg := 44) -> void:
+	if not _hb_on:
+		_hud.draw_arc(c, r, a0, a1, seg, col, w)
+		return
+	var pts: Array = []
+	var idx: Array = []
+	for i in seg:
+		var a := a0 + (a1 - a0) * i / float(seg - 1)
+		var d := Vector2.from_angle(a)
+		pts.append(c + d * (r - w * 0.5))
+		pts.append(c + d * (r + w * 0.5))
+		if i > 0:
+			var k := i * 2
+			idx.append_array([k - 2, k - 1, k + 1, k - 2, k + 1, k])
+	_hb_tri(layer, pts, col, idx)
+
+
+## выпуклый многоугольник одним цветом
+func _hb_poly(pts: PackedVector2Array, col: Color, layer := 0) -> void:
+	if not _hb_on:
+		_hud.draw_colored_polygon(pts, col)
+		return
+	var idx: Array = []
+	for i in range(1, pts.size() - 1):
+		idx.append_array([0, i, i + 1])
+	_hb_tri(layer, Array(pts), col, idx)
+
+
+func _hb_line(a: Vector2, b: Vector2, col: Color, w: float, layer := 0) -> void:
+	if not _hb_on:
+		_hud.draw_line(a, b, col, w)
+		return
+	var d := b - a
+	if d.length() < 0.001:
+		return
+	var n := Vector2(-d.y, d.x).normalized() * w * 0.5
+	_hb_tri(layer, [a + n, b + n, b - n, a - n], col, [0, 1, 2, 0, 2, 3])
+
+
+func _hb_polyline(pts: PackedVector2Array, col: Color, w: float, layer := 0) -> void:
+	if not _hb_on:
+		_hud.draw_polyline(pts, col, w)
+		return
+	for i in range(pts.size() - 1):
+		_hb_line(pts[i], pts[i + 1], col, w, layer)
 
 
 func _draw_hud() -> void:
+	_hb_begin()
+	_draw_hud_parts()
+	_hb_flush()
+
+
+func _draw_hud_parts() -> void:
 	var vs := get_viewport().get_visible_rect().size
 	# шапка: имя, здоровье, энергия, вода
 	var font0 := ThemeDB.fallback_font
@@ -4852,30 +5061,29 @@ func _draw_hud() -> void:
 		_hud.draw_polygon(PackedVector2Array([Vector2(vs.x, 0), vs, Vector2(vs.x - bw, vs.y - bh), Vector2(vs.x - bw, bh)]), PackedColorArray([c0, c0, c1, c1]))
 	_sense_draw()
 	if _dead_t > 0.0:
-		_hud.draw_rect(Rect2(Vector2.ZERO, vs), Color(0.1, 0.0, 0.0, 0.6))
+		_hb_rect(Rect2(Vector2.ZERO, vs), Color(0.1, 0.0, 0.0, 0.6))
 		var dt := "Вы погибли"
 		var dw := font0.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
-		_hud.draw_string(font0, Vector2(vs.x * 0.5 - dw * 0.5, vs.y * 0.45), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, Color(1.0, 0.75, 0.6))
+		_hb_str(Vector2(vs.x * 0.5 - dw * 0.5, vs.y * 0.45), dt, 40, Color(1.0, 0.75, 0.6))
 	# подложка шапки: тёмная плашка с тонкой рамкой — имя, здоровье и запасы читаются на любой земле
-	_hud.draw_rect(Rect2(8, 6, 300, 78), Color(0.03, 0.05, 0.06, 0.5))
-	_hud.draw_rect(Rect2(8, 6, 300, 78), Color(0.6, 0.85, 1.0, 0.35), false, 1.5)
-	_hud.draw_string_outline(font0, Vector2(18, 30), hero_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6, Color(0, 0, 0, 0.85))
-	_hud.draw_string(font0, Vector2(18, 30), hero_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.95, 0.97, 1.0))
+	_hb_rect(Rect2(8, 6, 300, 78), Color(0.03, 0.05, 0.06, 0.5))
+	_hb_frame(Rect2(8, 6, 300, 78), Color(0.6, 0.85, 1.0, 0.35), 1.5)
+	_hb_str(Vector2(18, 30), hero_name, 20, Color(0.95, 0.97, 1.0), 6)
 	# три точки справа от имени — сменить имя
 	var dc := _name_dots()
-	_hud.draw_circle(dc, 15, Color(0.05, 0.07, 0.09, 0.55))
-	_hud.draw_arc(dc, 15, 0, TAU, 28, Color(0.6, 0.85, 1.0, 0.55), 1.5)
+	_hb_disc(dc, 15, Color(0.05, 0.07, 0.09, 0.55))
+	_hb_ring(dc, 15, Color(0.6, 0.85, 1.0, 0.55), 1.5, 0, 0.0, TAU, 28)
 	for i in 3:
-		_hud.draw_circle(dc + Vector2((i - 1) * 7.0, 0), 2.4, Color(0.92, 0.96, 1.0))
+		_hb_disc(dc + Vector2((i - 1) * 7.0, 0), 2.4, Color(0.92, 0.96, 1.0))
 	var bw := 280.0
-	_hud.draw_rect(Rect2(16, 39, bw, 12), Color(0, 0, 0, 0.7))
+	_hb_rect(Rect2(16, 39, bw, 12), Color(0, 0, 0, 0.7))
 	var hk := clampf(hp / HP_MAX, 0.0, 1.0)
 	var hc := Color(0.85, 0.25, 0.22) if hp < 35.0 else Color(0.35, 0.8, 0.3)
-	_hud.draw_rect(Rect2(17, 40, (bw - 2) * hk, 10), hc)
-	_hud.draw_rect(Rect2(17, 40, (bw - 2) * hk, 3), hc.lightened(0.35))            # блик по верху полоски
+	_hb_rect(Rect2(17, 40, (bw - 2) * hk, 10), hc)
+	_hb_rect(Rect2(17, 40, (bw - 2) * hk, 3), hc.lightened(0.35))            # блик по верху полоски
 	for q4 in 3:
-		_hud.draw_rect(Rect2(16 + bw * 0.25 * (q4 + 1), 39, 1.5, 12), Color(0, 0, 0, 0.55))    # деления по четверти
-	_hud.draw_rect(Rect2(16, 39, bw, 12), Color(0.8, 0.9, 1.0, 0.5), false, 1.0)
+		_hb_rect(Rect2(16 + bw * 0.25 * (q4 + 1), 39, 1.5, 12), Color(0, 0, 0, 0.55))    # деления по четверти
+	_hb_frame(Rect2(16, 39, bw, 12), Color(0.8, 0.9, 1.0, 0.5), 1.0)
 	_hud_text(Vector2(16 + bw - 20, 24), "%d" % int(round(hp)), 18, Color(0.75, 1.0, 0.7))
 	var sx := 22.0
 	for st in [["stat_en", en, Color(1.0, 0.85, 0.35)], ["stat_water", water, Color(0.45, 0.75, 1.0)]]:
@@ -4890,11 +5098,11 @@ func _draw_hud() -> void:
 		var cw := 280.0
 		var cx := vs.x * 0.5 - cw * 0.5
 		var ck := clampf(car.hp() / car.hp_max(), 0.0, 1.0)
-		_hud.draw_rect(Rect2(cx, 84, cw, 12), Color(0, 0, 0, 0.6))
-		_hud.draw_rect(Rect2(cx + 1, 85, (cw - 2) * ck, 10), Color(0.85, 0.3, 0.2) if ck < 0.3 else Color(0.85, 0.75, 0.35))
+		_hb_rect(Rect2(cx, 84, cw, 12), Color(0, 0, 0, 0.6))
+		_hb_rect(Rect2(cx + 1, 85, (cw - 2) * ck, 10), Color(0.85, 0.3, 0.2) if ck < 0.3 else Color(0.85, 0.75, 0.35))
 		var fk := clampf(car.fuel() / car.tank(), 0.0, 1.0)
-		_hud.draw_rect(Rect2(cx, 98, cw, 6), Color(0, 0, 0, 0.6))
-		_hud.draw_rect(Rect2(cx + 1, 99, (cw - 2) * fk, 4), Color(0.9, 0.3, 0.2) if fk < 0.15 else Color(0.45, 0.75, 1.0))
+		_hb_rect(Rect2(cx, 98, cw, 6), Color(0, 0, 0, 0.6))
+		_hb_rect(Rect2(cx + 1, 99, (cw - 2) * fk, 4), Color(0.9, 0.3, 0.2) if fk < 0.15 else Color(0.45, 0.75, 1.0))
 		var gear := "R" if car.speed < -0.2 or (car.throttle < 0.0 and absf(car.speed) < 0.3) else ("N" if absf(car.speed) < 0.2 and car.throttle == 0.0 else "D")
 		_hud_text(Vector2(vs.x * 0.5, 120), "%s %d / %d · %s %d км/ч · бензин %.1f л" % [car_name(), int(round(car.hp())), int(round(car.hp_max())), gear, int(round(absf(car.speed) * 3.6)), car.fuel()] + ("  — разбита" if car.broken() else ("  — нет бензина" if car.no_fuel() else ("  — двигатель разрушен" if not car.can_drive() else ""))), 15, Color(1.0, 0.92, 0.7))
 		if car.turret_type() != "":
@@ -4905,9 +5113,9 @@ func _draw_hud() -> void:
 		_draw_car_btns()
 	else:
 		var jc := _joy_o if _joy_id >= 0 else Vector2(160, vs.y - 160)
-		_hud.draw_circle(jc, 92, Color(1, 1, 1, 0.07))
-		_hud.draw_arc(jc, 92, 0, TAU, 48, Color(0.6, 0.85, 1.0, 0.45), 2.5)
-		_hud.draw_circle(jc + _joy_v * 92, 36, Color(0.6, 0.85, 1.0, 0.5 if _joy_id >= 0 else 0.25))
+		_hb_disc(jc, 92, Color(1, 1, 1, 0.07))
+		_hb_ring(jc, 92, Color(0.6, 0.85, 1.0, 0.45), 2.5, 0, 0.0, TAU, 48)
+		_hb_disc(jc + _joy_v * 92, 36, Color(0.6, 0.85, 1.0, 0.5 if _joy_id >= 0 else 0.25))
 	var it = inv.get(inv.hand) if inv.hand != "" else null
 	var d := ULItems.get_def(String(it.id)) if it != null else {}
 	for k in HUD_BTNS:
@@ -4937,8 +5145,8 @@ func _draw_hud() -> void:
 		if k == "reload" and active and int(it.get("mag", 0)) <= 0:
 			# магазин пуст — кнопка перезарядки зовёт: красная, «дышит»
 			line = Color(1.0, 0.35, 0.3, 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.01))
-		_hud.draw_circle(c, r, Color(0.14, 0.32, 0.42, 0.8) if on else Color(0.05, 0.07, 0.09, 0.55 if active else 0.3))
-		_hud.draw_arc(c, r, 0, TAU, 44, line, 3.0 if k == "fire" else 2.5)
+		_hb_disc(c, r, Color(0.14, 0.32, 0.42, 0.8) if on else Color(0.05, 0.07, 0.09, 0.55 if active else 0.3))
+		_hb_ring(c, r, line, 3.0 if k == "fire" else 2.5)
 		var ic := Color(1, 1, 1, 1.0 if active else 0.4)
 		match k:
 			"fire":
@@ -4982,11 +5190,11 @@ func _draw_hud() -> void:
 			"sneak":
 				# глаз: открыт — идёт в рост, перечёркнут — крадётся; подпись — заметили ли героя
 				var ec := Color(0.55, 1.0, 0.6) if sneak else Color(1, 1, 1, 0.85)
-				_hud.draw_arc(c + Vector2(0, 14), 24, PI * 1.2, PI * 1.8, 16, ec, 3.0)
-				_hud.draw_arc(c - Vector2(0, 14), 24, PI * 0.2, PI * 0.8, 16, ec, 3.0)
-				_hud.draw_circle(c, 6.0, ec)
+				_hb_ring(c + Vector2(0, 14), 24, ec, 3.0, 1, PI * 1.2, PI * 1.8, 16)
+				_hb_ring(c - Vector2(0, 14), 24, ec, 3.0, 1, PI * 0.2, PI * 0.8, 16)
+				_hb_disc(c, 6.0, ec, 1)
 				if sneak:
-					_hud.draw_line(c + Vector2(-18, 16), c + Vector2(18, -16), ec, 3.0)
+					_hb_line(c + Vector2(-18, 16), c + Vector2(18, -16), ec, 3.0, 1)
 					var seen := enemies.any(func(e): return is_instance_valid(e) and e.alive() and not e._calm())
 					_hud_text(c + Vector2(0, r + 12), "заметили" if seen else "скрытно", 14, Color(1.0, 0.45, 0.35) if seen else Color(0.6, 1.0, 0.65))
 			"heal":
@@ -5003,18 +5211,18 @@ func _draw_hud() -> void:
 				_hud_icon(_art("menu"), c, r * 2.0, ic)
 			"map":
 				_hud_map_glyph(c, r, ic, not active)
-		_hud.draw_arc(c, r, 0, TAU, 44, line, 3.0 if k == "fire" else 2.5)
+		_hb_ring(c, r, line, 3.0 if k == "fire" else 2.5, 1)
 	_cs_hud(vs, font0)
 	_boss_hud(vs, font0)
 	_xboss_hud(vs, font0)
 	if _leave_t > 0.0:
 		var lt := "Вы покидаете локацию: %d" % int(ceil(maxf(LEAVE_S - _leave_t, 0.0)))
 		var lw := font0.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-		_hud.draw_rect(Rect2(vs.x * 0.5 - lw * 0.5 - 22, 112, lw + 44, 78), Color(0.05, 0.03, 0.02, 0.72))
-		_hud.draw_string(font0, Vector2(vs.x * 0.5 - lw * 0.5, 148), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1.0, 0.7, 0.3))
+		_hb_rect(Rect2(vs.x * 0.5 - lw * 0.5 - 22, 112, lw + 44, 78), Color(0.05, 0.03, 0.02, 0.72), 1)
+		_hb_str(Vector2(vs.x * 0.5 - lw * 0.5, 148), lt, 30, Color(1.0, 0.7, 0.3))
 		var l2 := "вернитесь на локацию, чтобы остаться"
 		var lw2 := font0.get_string_size(l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		_hud.draw_string(font0, Vector2(vs.x * 0.5 - lw2 * 0.5, 176), l2, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.9, 0.88, 0.8))
+		_hb_str(Vector2(vs.x * 0.5 - lw2 * 0.5, 176), l2, 16, Color(0.9, 0.88, 0.8))
 	# название того, что можно взять, — над кнопкой «взять» (за рулём этой кнопки нет)
 	if _target != null and not car_in:
 		_hud_text(_hud_pos("take") + Vector2(0, -66), _target_name(), 14, Color(1.0, 0.88, 0.55))
@@ -5264,19 +5472,19 @@ func _hud_map_glyph(c: Vector2, r: float, col: Color, locked: bool) -> void:
 		bot.append(Vector2(x, c.y + h * 0.5 + dy))
 	for i in 3:
 		var shade := Color(0.86, 0.8, 0.6) if i % 2 == 0 else Color(0.68, 0.62, 0.45)
-		_hud.draw_colored_polygon(PackedVector2Array([top[i], top[i + 1], bot[i + 1], bot[i]]), Color(shade.r, shade.g, shade.b, col.a))
+		_hb_poly(PackedVector2Array([top[i], top[i + 1], bot[i + 1], bot[i]]), Color(shade.r, shade.g, shade.b, col.a), 1)
 	var outline := PackedVector2Array([top[0], top[1], top[2], top[3], bot[3], bot[2], bot[1], bot[0], top[0]])
-	_hud.draw_polyline(outline, Color(0.12, 0.1, 0.06, col.a), 2.0)
+	_hb_polyline(outline, Color(0.12, 0.1, 0.06, col.a), 2.0, 1)
 	for i in [1, 2]:
-		_hud.draw_line(top[i], bot[i], Color(0.12, 0.1, 0.06, 0.55 * col.a), 1.5)
+		_hb_line(top[i], bot[i], Color(0.12, 0.1, 0.06, 0.55 * col.a), 1.5, 1)
 	var pin := c + Vector2(w * 0.1, -h * 0.02)
-	_hud.draw_colored_polygon(PackedVector2Array([pin + Vector2(-5.5, -5), pin + Vector2(5.5, -5), pin + Vector2(0, 7)]), Color(0.85, 0.2, 0.15, col.a))
-	_hud.draw_circle(pin + Vector2(0, -6), 6.0, Color(0.85, 0.2, 0.15, col.a))
-	_hud.draw_circle(pin + Vector2(0, -6), 2.4, Color(1, 1, 1, col.a))
+	_hb_poly(PackedVector2Array([pin + Vector2(-5.5, -5), pin + Vector2(5.5, -5), pin + Vector2(0, 7)]), Color(0.85, 0.2, 0.15, col.a), 1)
+	_hb_disc(pin + Vector2(0, -6), 6.0, Color(0.85, 0.2, 0.15, col.a), 1)
+	_hb_disc(pin + Vector2(0, -6), 2.4, Color(1, 1, 1, col.a), 1)
 	if locked:
 		var lc := c + Vector2(r * 0.5, r * 0.46)
-		_hud.draw_arc(lc + Vector2(0, -5), 5.0, PI, TAU, 12, Color(1.0, 0.85, 0.4), 2.5)
-		_hud.draw_rect(Rect2(lc + Vector2(-7.5, -5), Vector2(15, 12)), Color(1.0, 0.85, 0.4))
+		_hb_ring(lc + Vector2(0, -5), 5.0, Color(1.0, 0.85, 0.4), 2.5, 1, PI, TAU, 12)
+		_hb_rect(Rect2(lc + Vector2(-7.5, -5), Vector2(15, 12)), Color(1.0, 0.85, 0.4), 1)
 
 
 ## открыть карту локации; false — карты нет или она не куплена (тогда — подсказка, где её взять)
@@ -9512,8 +9720,8 @@ func _bench_run() -> void:
 	await get_tree().create_timer(2.0).timeout
 	var rows: Array = []
 	var gfx_names := ["низкая", "средняя", "высокая", "ультра"]
-	var head := "Замер FPS · %s · графика %s · %s · %s · экран %dx%d" % [zone_name() if temp() else ("Полигон" if arena else "Дом"),
-		gfx_names[clampi(ULSettings.gfx, 0, 3)], OS.get_model_name(), RenderingServer.get_video_adapter_name(),
+	var head := "Замер FPS · %s · графика %s · %s · %s, %s · экран %dx%d" % [zone_name() if temp() else ("Полигон" if arena else "Дом"),
+		gfx_names[clampi(ULSettings.gfx, 0, 3)], OS.get_model_name(), RenderingServer.get_video_adapter_name(), ULSettings.renderer_name(),
 		get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y]
 	say("Замер FPS: герой обходит локацию, около минуты")
 	for pt in _perf_points():
@@ -9532,29 +9740,50 @@ func _bench_run() -> void:
 		var tris := 0.0
 		var t_start := Time.get_ticks_usec()
 		var t_prev := t_start
+		var b_proc: Array[float] = []
+		var b_rcpu: Array[float] = []
+		var b_gpu: Array[float] = []
+		var b_dt: Array[float] = []
 		while Time.get_ticks_usec() - t_start < 3000000:
 			await get_tree().process_frame
 			var now := Time.get_ticks_usec()
 			worst = maxf(worst, float(now - t_prev) / 1000.0)
+			b_dt.append(float(now - t_prev) / 1000.0)
 			t_prev = now
 			frames += 1
-			draw = maxf(draw, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
-			tris = maxf(tris, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
+			if not ULSettings.mt() or frames % 10 == 0:
+				draw = maxf(draw, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
+				tris = maxf(tris, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
+			var fs := frame_split()
+			b_proc.append(float(fs.proc))
+			b_rcpu.append(float(fs.rcpu))
+			b_gpu.append(float(fs.gpu))
 		var secs := float(Time.get_ticks_usec() - t_start) / 1000000.0
-		rows.append([String(pt[0]), float(frames) / secs, worst, int(draw), int(tris)])
+		var m_proc := _median(b_proc)
+		var m_rcpu := _median(b_rcpu)
+		var m_gpu := _median(b_gpu)
+		rows.append([String(pt[0]), float(frames) / secs, worst, int(draw), int(tris), m_proc, m_rcpu, m_gpu, bound_by(_median(b_dt), m_proc, m_rcpu, m_gpu)])
 	var txt := head + "\n"
 	var min_fps := 1000.0
 	var worst_all := 0.0
+	var n_cpu := 0
+	var n_gpu := 0
 	for r in rows:
-		txt += "%-30s %5.1f к/с · худший кадр %5.1f мс · вызовов %d · треугольников %d тыс.\n" % [r[0], r[1], r[2], r[3], int(r[4]) / 1000]
+		var gp: String = ("ГП %.1f" % float(r[7])) if float(r[7]) > 0.3 else "ГП —"
+		txt += "%-30s %5.1f к/с · худший кадр %5.1f мс · вызовов %d · треуг. %d тыс. · скрипты %.1f, подготовка отрисовки %.1f, %s мс%s\n" % [r[0], r[1], r[2], r[3], int(r[4]) / 1000, r[5], r[6], gp,
+			"  ← процессор" if r[8] == "cpu" else ("  ← видеочип" if r[8] == "gpu" else "")]
 		min_fps = minf(min_fps, float(r[1]))
 		worst_all = maxf(worst_all, float(r[2]))
+		n_cpu += 1 if r[8] == "cpu" else 0
+		n_gpu += 1 if r[8] == "gpu" else 0
 	var avg := 0.0
 	for r in rows:
 		avg += float(r[1]) / float(rows.size())
 	# оценка простыми словами — по самому тяжёлому месту
 	bench_verdict = "ПЛАВНО" if min_fps >= 50.0 else ("НОРМАЛЬНО" if min_fps >= 30.0 else ("ПОДТОРМАЖИВАЕТ" if min_fps >= 20.0 else "ТОРМОЗИТ"))
 	txt += "Итог: %s — в среднем %.0f к/с, меньше всего %.1f к/с, худший кадр %.1f мс, текстуры %d МБ" % [bench_verdict, avg, min_fps, worst_all, int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576)]
+	if n_cpu + n_gpu > 0:
+		txt += "\nУпирается в: %s (мест: процессор %d, видеочип %d)" % ["процессор — снижать графику почти бесполезно" if n_cpu > n_gpu else "видеочип — поможет графика пониже", n_cpu, n_gpu]
 	var fl := FileAccess.open("user://bench_last.txt", FileAccess.WRITE)
 	if fl:
 		fl.store_string("%s, графика %s — %s, в среднем %.0f к/с, меньше всего %.0f" % [zone_name() if temp() else ("Полигон" if arena else "Дом"), gfx_names[clampi(ULSettings.gfx, 0, 3)], bench_verdict, avg, min_fps])
@@ -10494,17 +10723,19 @@ func _guns_test() -> void:
 		_ok("%s: перезарядка (%s, %.1f с) — в магазине %d, запас %d → %d" % [String(d.n), String(rig.hold.w.get("reload", {}).get("kind", "mag")), tw, int(it.mag), have, inv.count(String(d.ammo))],
 			int(it.mag) == got and inv.count(String(d.ammo)) == have - got and (wid != "rpg7d" or rig.hold.loaded))
 		if wid == "m16a4":
-			# очередь по три: удержание огня 1,2 с — выстрелов кратно трём, меньше, чем при сплошном огне
+			# очередь по три: удержание огня 1,0 с — выстрелов кратно трём, меньше, чем при сплошном огне
+			# (очередь ~0,17 с, пауза 0,4 с: третья начинается около 1,14 с — отпускание в 1,0 с приходится на
+			# паузу; при 1,2 с оно попадало в третью очередь и число выстрелов зависело от частоты кадров)
 			it.mag = mag
 			var s1 := shots
 			_burst_n = 0
 			_hud_touch[99] = "fire"
 			_hud_press("fire")
-			await get_tree().create_timer(1.2).timeout
+			await get_tree().create_timer(1.0).timeout
 			_hud_touch.erase(99)
 			await get_tree().create_timer(0.5).timeout
 			var nb := shots - s1
-			_ok("M16A4: удержание огня 1,2 с — %d выстр. очередями по 3 (сплошным огнём было бы ~%d)" % [nb, int(1.2 * float(d.rate))], nb >= 3 and nb % 3 == 0 and nb < int(1.2 * float(d.rate)))
+			_ok("M16A4: удержание огня 1,0 с — %d выстр. очередями по 3 (сплошным огнём было бы ~%d)" % [nb, int(1.0 * float(d.rate))], nb >= 3 and nb % 3 == 0 and nb < int(1.0 * float(d.rate)))
 	clear_enemies()
 	if short:
 		return
@@ -11859,6 +12090,11 @@ func _look_test() -> void:
 		if a.begins_with("--as-at="):
 			var xz := a.substr(8).split(",")
 			at = Vector3(float(xz[0]), 0.05, float(xz[1]))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-near=") and san != null and not san.blds.is_empty():
+			# у фасада: перед k-й постройкой со стороны камеры (стены видны — грязь, подтёки)
+			var bn: ULBlock = san.blds[clampi(int(a.substr(10)), 0, san.blds.size() - 1)]
+			at = Vector3(bn.rect.get_center().x - 2.0, 0.05, bn.rect.end.y + 2.2)
 	if "--as-in=1" in OS.get_cmdline_user_args() and san != null and not san.blds.is_empty():
 		# внутри: самая большая комната первого этажа первого корпуса с окнами
 		var best = null
@@ -15106,6 +15342,14 @@ func _inv_test() -> void:
 	var g4 := adapt_step({"scale": 1.0, "msaa": false, "shadows": false, "cap": 1.0, "can_msaa": true, "can_shadows": true, "ground": true, "can_ground": true, "has_fast": false}, 25.0, true)
 	_ok("нет запечённой земли (полигон): после теней сразу разрешение", bool(g4.ground) and is_equal_approx(float(g4.scale), 0.94))
 	_ok("45 кадров/с: ничего не трогается", adapt_step(a1, 45.0, true) == a1)
+	var cb0 := {"scale": 0.7, "msaa": true, "shadows": true, "cap": 1.0, "can_msaa": true, "can_shadows": true, "ground": true, "can_ground": true, "has_fast": true, "post": true, "can_post": true, "cpu_bound": true}
+	var cb1 := adapt_step(cb0, 20.0, true)
+	_ok("упирается в процессор: сначала снимаются тени, сглаживание и разрешение не трогаются", not bool(cb1.shadows) and bool(cb1.msaa) and is_equal_approx(float(cb1.scale), 0.7))
+	var cb2 := adapt_step(cb1, 20.0, true)
+	_ok("упирается в процессор: разрешение не снижается, а возвращается к пределу (70 → 74 %), земля и резкость — как были", is_equal_approx(float(cb2.scale), 0.74) and bool(cb2.ground) and bool(cb2.post) and bool(cb2.msaa))
+	_ok("определение: видеочип занят 30 % кадра — процессор; 90 % — видеочип; без таймеров ГП: главный поток 95 % кадра — процессор, 40 % — видеочип",
+		bound_by(60.0, 12.0, 8.0, 18.0) == "cpu" and bound_by(60.0, 12.0, 8.0, 54.0) == "gpu" and bound_by(60.0, 37.0, 20.0, 0.0) == "cpu" and bound_by(60.0, 14.0, 10.0, 0.0) == "gpu")
+	_ok("без таймеров ГП: долгая подготовка отрисовки при лёгких скриптах — не «процессор» (драйвер мог ждать видеочип)", bound_by(60.0, 8.0, 48.0, 0.0) != "cpu")
 	var r1 := adapt_step(a3, 60.0, true)
 	_ok("60 кадров/с: сначала возвращается разрешение (94 → 98 %), тени ещё выключены", is_equal_approx(float(r1.scale), 0.98) and not bool(r1.shadows))
 	var r2 := adapt_step(adapt_step(r1, 60.0, true), 60.0, true)
@@ -15945,17 +16189,15 @@ func _xboss_hud(vs: Vector2, font0: Font) -> void:
 	var nm := String(xboss.def.n).to_upper()
 	var nw := font0.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 	var ncol := Color(1.0, 0.45, 0.3) if xboss.phase >= 3 and int(Time.get_ticks_msec() / 300) % 2 == 0 else Color(1.0, 0.84, 0.72)
-	_hud.draw_string_outline(font0, Vector2(vs.x * 0.5 - nw * 0.5, y - 6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 7, Color(0, 0, 0, 0.9))
-	_hud.draw_string(font0, Vector2(vs.x * 0.5 - nw * 0.5, y - 6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ncol)
-	_hud.draw_rect(Rect2(x - 3, y - 1, w + 6, 20), Color(0.03, 0.02, 0.02, 0.82))
-	_hud.draw_rect(Rect2(x, y + 2, w * _xboss_lag, 14), Color(0.95, 0.8, 0.6, 0.75))
-	_hud.draw_rect(Rect2(x, y + 2, w * k, 14), Color(0.86, 0.1, 0.07) if xboss.phase < 3 else Color(1.0, 0.25, 0.08))
+	_hb_str(Vector2(vs.x * 0.5 - nw * 0.5, y - 6), nm, 20, ncol, 7, 0.9)
+	_hb_rect(Rect2(x - 3, y - 1, w + 6, 20), Color(0.03, 0.02, 0.02, 0.82))
+	_hb_rect(Rect2(x, y + 2, w * _xboss_lag, 14), Color(0.95, 0.8, 0.6, 0.75))
+	_hb_rect(Rect2(x, y + 2, w * k, 14), Color(0.86, 0.1, 0.07) if xboss.phase < 3 else Color(1.0, 0.25, 0.08))
 	for th in [float(xboss.c.get("phase2", 0.7)), float(xboss.c.get("phase3", 0.35))]:
-		_hud.draw_rect(Rect2(x + w * th - 1.5, y, 3, 18), Color(0.03, 0.02, 0.02, 0.95))
-	_hud.draw_rect(Rect2(x - 3, y - 1, w + 6, 20), Color(0.9, 0.7, 0.55, 0.8), false, 1.5)
+		_hb_rect(Rect2(x + w * th - 1.5, y, 3, 18), Color(0.03, 0.02, 0.02, 0.95))
+	_hb_frame(Rect2(x - 3, y - 1, w + 6, 20), Color(0.9, 0.7, 0.55, 0.8), 1.5)
 	var st: String = ["I", "II", "III"][clampi(xboss.phase - 1, 0, 2)]
-	_hud.draw_string_outline(font0, Vector2(x + w + 12, y + 16), st, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6, Color(0, 0, 0, 0.9))
-	_hud.draw_string(font0, Vector2(x + w + 12, y + 16), st, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, ncol)
+	_hb_str(Vector2(x + w + 12, y + 16), st, 20, ncol, 6, 0.9)
 
 
 ## Уходя с этажа: необысканная добыча мёртвого босса выкладывается на пол у тела (тела между посещениями не
@@ -16281,6 +16523,67 @@ func _lair_test() -> void:
 		"состояние %s/%s, очередей %d, видит %s, мур (%.1f, %.1f)" % [ak.state, ak.phase, ak.bursts, str(ak.get_meta("sees", false)), ak.global_position.x, ak.global_position.z])
 	if out != "":
 		await _snap("lr_cover")
+	# бой из-за укрытия: отсиделся — выглядывает (вбок или встаёт над низким), очередь оттуда, назад за укрытие и
+	# садится; перебежки к укрытию — пригнувшись; после 2–3 выглядываний — к следующему укрытию ближе к герою
+	var pk0 := ak.peeks
+	var sh_pk := 0
+	var back_cov := false
+	var dash_seen := false
+	var t_pk := 0.0
+	var after_pk := -1.0
+	var sh_prev := ak.shots
+	var pk_snap := false
+	var dash_snap := false
+	# кадры — своей камерой сбоку от мура (главная смотрит на героя)
+	var mur_snap := func(tag: String, n: int) -> void:
+		var c2 := Camera3D.new()
+		add_child(c2)
+		c2.fov = 34.0
+		ULBlock.hole_off = true
+		for k in n:
+			var to_h := player.global_position - ak.global_position
+			to_h.y = 0.0
+			var side := Vector3(-to_h.z, 0, to_h.x).normalized()
+			var t: Vector3 = ak.global_position + Vector3.UP * 0.7
+			# сверху-сбоку со стороны героя: стена укрытия не заслоняет
+			c2.global_position = t + (to_h.normalized() * 0.8 + side * 0.6).normalized() * 3.2 + Vector3.UP * 4.0
+			c2.look_at(t, Vector3.UP)
+			c2.current = true
+			await _snap("%s_%d" % [tag, k])
+			for j in 4:
+				await get_tree().physics_frame
+		ULBlock.hole_off = false
+		cam.current = true
+		c2.queue_free()
+	hp = HP_MAX
+	while t_pk < 22.0 and not (ak.peeks > pk0 + 1 and sh_pk > 0 and back_cov and dash_seen):
+		await get_tree().physics_frame
+		var dtp := get_physics_process_delta_time()
+		t_pk += dtp
+		hp = HP_MAX
+		if ak.phase == "peek":
+			after_pk = 2.5
+		elif after_pk > 0.0:
+			after_pk -= dtp
+			if ak.shots > sh_prev:
+				sh_pk += ak.shots - sh_prev
+				if not pk_snap and out != "":
+					pk_snap = true
+					await mur_snap.call("lr_peek_fire", 2)
+			if ak.crouch > 0.8 and ak.peeks > pk0 and sh_pk > 0:
+				if not back_cov and out != "":
+					await mur_snap.call("lr_back_cover", 1)
+				back_cov = true
+		sh_prev = ak.shots
+		var vh := Vector2(ak.velocity.x, ak.velocity.z).length()
+		if vh > 1.5 and ak.crouch > 0.35 and ak.crouch < 0.75:
+			dash_seen = true
+			if not dash_snap and out != "":
+				dash_snap = true
+				await mur_snap.call("lr_dash", 3)
+	_ok("из-за укрытия выглядывает и стреляет оттуда (выглядываний %d, выстрелов с них %d), потом снова садится за укрытие" % [ak.peeks - pk0, sh_pk], ak.peeks > pk0 and sh_pk > 0 and back_cov,
+		"за %.1f с: состояние %s/%s, присед %.2f, укрытий %d" % [t_pk, ak.state, ak.phase, ak.crouch, ak.covers])
+	_ok("к укрытию — перебежкой пригнувшись (перебежек к следующему укрытию: %d)" % ak.dashes, dash_seen, "за %.1f с" % t_pk)
 	park.call(ak, snapf.call(Vector3(-62, 0, 50)))
 	ak.set_meta("sees", false)
 	# -- мур с дробовиком --
@@ -17167,6 +17470,9 @@ func _enemies_tick(delta: float) -> void:
 	var hero_ok := _dead_t <= 0.0 and not hero_unseen
 	var hero_v := Vector3(player.velocity.x, 0, player.velocity.z).length() if hero_ok else 0.0
 	var fr := Engine.get_process_frames()
+	_view_planes = cam.get_frustum() if cam != null and cam.is_inside_tree() else []
+	anim_on = 0
+	anim_off = 0
 	for i in range(enemies.size() - 1, -1, -1):
 		var e := enemies[i]
 		if not e.alive():
@@ -17196,14 +17502,26 @@ func _enemies_tick(delta: float) -> void:
 			if e.state == "chase" or e.state == "attack":
 				san.open_near(e.global_position, 0.95)
 		# кто бросает камни издали (Рубер) — движется полностью и вдалеке: бросок должен быть виден
-		e.set_active(d < (18.0 if temp() and not e.def.has("rock") and not e.def.has("gun") and not e.def.has("elite") else 36.0))
+		var near_r := 18.0 if temp() and not e.def.has("rock") and not e.def.has("gun") and not e.def.has("elite") else 36.0
+		var near := d < near_r
+		# движения тела (дерево анимаций, поправки скелета) — только у тех, кого видно: в кадре (с запасом по краям)
+		# или ближе ANIM_NEAR. За кадром и на другом этаже тело стоит, а поведение считается как обычно.
+		var anim := near and (d < ANIM_NEAR or not _view_cull or (e.visible and _in_view(e.global_position + Vector3.UP, 2.5 if not e.active else 4.0)))
+		e.set_active(anim)
+		if near:
+			if anim:
+				anim_on += 1
+			else:
+				anim_off += 1
 		if temp() and e.rig != null:
 			e.rig.set_detail(d < 12.0)              # на экране (ближе 12 м) — полные движения и постановка стоп
-		if not e.active:
+		# за кадром, но рядом и в бою (гонится, стреляет, тревога) — думает каждый кадр, только без движений тела
+		var fight := near and (e.state == "chase" or e.state == "alert" or e.state == "attack")
+		if not e.active and not fight:
 			# Временный кластер (38 врагов): ближе 8 м — всё, 8–18 м — без стоп и мелочей, дальше — без движений тела; кто ближе 80 м или гонится за героем —
 			# думает и ходит раз в четыре кадра (за четыре кадра сразу), видит — раз в двенадцать. Дальше 80 м
 			# спокойные стоят.
-			if temp() and (d < 80.0 or e.state == "chase" or e.state == "alert") and (fr + i) % 4 == 0:
+			if (temp() or near) and (d < 80.0 or e.state == "chase" or e.state == "alert") and (fr + i) % 4 == 0:
 				if (fr + i) % 12 == 0 or not e.has_meta("sees"):
 					var vr2 := float(e.def.see) * sneak_see_k(e) if e.state == "idle" or e.state == "wander" else float(e.def.lose)
 					e.set_meta("sees", d < vr2 and _sees(e))
@@ -17234,6 +17552,24 @@ func _enemies_tick(delta: float) -> void:
 		if float(_respawn[i][1]) <= 0.0 and (_respawn[i][0] as Vector3).distance_to(p) > 16.0:
 			spawn_enemy(String(_respawn[i][2]), _respawn[i][0])
 			_respawn.remove_at(i)
+
+
+## Ближе этого враг движется всегда — даже за спиной героя (удар сзади, шаги рядом); дальше — только в кадре
+const ANIM_NEAR := 9.0
+var _view_planes: Array = []      ## плоскости видимого объёма камеры на этот кадр
+var _view_cull := true            ## false (--as-nocull) — как раньше: движутся все в радиусе
+var anim_on := 0                  ## врагов рядом: с движениями тела / за кадром без них (для замера)
+var anim_off := 0
+
+
+## точка (с запасом r метров) попадает в кадр камеры
+func _in_view(pt: Vector3, r: float) -> bool:
+	if _view_planes.is_empty():
+		return true
+	for pl in _view_planes:
+		if (pl as Plane).distance_to(pt) > r:
+			return false
+	return true
 
 
 ## Толпа рядом (у дробилки карьера — до 12 «полных» врагов): настоящая тень от солнца — только у SHADOW_MAX
@@ -17397,13 +17733,21 @@ func _auto_res(delta: float) -> void:
 	_res_t += delta
 	_res_n += 1
 	_res_dts.append(delta)
+	var fs := frame_split()
+	_res_proc.append(float(fs.proc))
+	_res_rcpu.append(float(fs.rcpu))
+	_res_gpu.append(float(fs.gpu))
 	_res_hold = maxf(0.0, _res_hold - delta)
 	if _res_t < 1.0:
 		return
 	# частота — по срединному кадру секунды: одиночный рывок (подгрузка, сохранение) подстройку не трогает
 	_res_dts.sort()
 	var fps := 1.0 / maxf(float(_res_dts[_res_dts.size() / 2]), 0.001)
+	_res_bound = bound_by(float(_res_dts[_res_dts.size() / 2]) * 1000.0, _median(_res_proc), _median(_res_rcpu), _median(_res_gpu))
 	_res_dts.clear()
+	_res_proc.clear()
+	_res_rcpu.clear()
+	_res_gpu.clear()
 	_res_t = 0.0
 	_res_n = 0
 	var vp := get_viewport()
@@ -17411,7 +17755,10 @@ func _auto_res(delta: float) -> void:
 		_res_wait -= 1.0
 		return                                         # после перемены — секунда передышки: смена разрешения сама даёт заминку
 	var st := adapt_state()
+	st.cpu_bound = _res_bound == "cpu"
 	var nx := adapt_step(st, fps, _res_hold <= 0.0)
+	nx.erase("cpu_bound")
+	st.erase("cpu_bound")
 	if nx == st:
 		return
 	var down: bool = float(nx.scale) < float(st.scale) or (not bool(nx.msaa) and bool(st.msaa)) or (not bool(nx.shadows) and bool(st.shadows)) or (not bool(nx.ground) and bool(st.ground)) or (not bool(nx.post) and bool(st.post))
@@ -17470,6 +17817,54 @@ var _res_fails := 0
 var _post_drop := false               ## подстройка сняла проходы поверх кадра (резкость, виньетка, зерно)
 var _res_warm := 5.0
 var _res_dts: Array[float] = []
+var _res_proc: Array[float] = []
+var _res_rcpu: Array[float] = []
+var _res_gpu: Array[float] = []
+var _res_bound := ""                  ## во что упирается кадр по последней секунде: "cpu", "gpu" или "" (не ясно)
+
+
+## Время кадра по частям, мс: cpu — главный поток (скрипты, физика, анимации и подготовка отрисовки), gpu — видеочип
+## (0 — телефон не умеет мерить: нет таймеров GL_EXT_disjoint_timer_query)
+func frame_split() -> Dictionary:
+	var rid := get_viewport().get_viewport_rid()
+	var proc := (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0
+	# отрисовка в своём потоке: вопрос о её времени ждёт, пока она закончит кадр, — спрашиваем раз в 10 кадров
+	if not ULSettings.mt() or _fs_rs.is_empty() or Engine.get_process_frames() % 10 == 0:
+		_fs_rs = [RenderingServer.viewport_get_measured_render_time_cpu(rid), RenderingServer.viewport_get_measured_render_time_gpu(rid)]
+	return {"proc": proc, "rcpu": _fs_rs[0], "gpu": _fs_rs[1]}
+
+
+var _fs_rs: Array = []
+
+
+func _median(a: Array[float]) -> float:
+	if a.is_empty():
+		return 0.0
+	var b := a.duplicate()
+	b.sort()
+	return float(b[b.size() / 2])
+
+
+## Во что упирается кадр (frame — срединный кадр, cpu и gpu — срединные времена, мс). Видеочип занят меньше 60 %
+## кадра, или главный поток занят почти весь кадр — значит, ждут процессор: снижать разрешение бесполезно (картинка
+## только мылится, кадров не прибавляется). Видеочип занят почти весь кадр — упирается в него.
+static func bound_by(frame: float, proc: float, rcpu: float, gpu: float) -> String:
+	if frame <= 0.0:
+		return ""
+	if gpu > 0.3:
+		if gpu < frame * 0.6:
+			return "cpu"
+		if gpu > frame * 0.8:
+			return "gpu"
+		return ""
+	# без таймеров видеочипа: главный поток занят почти весь кадр — упирается в процессор; заметно меньше —
+	# главный поток ждёт видеочип. Подготовка отрисовки может включать ожидание видеочипа внутри драйвера, поэтому
+	# «процессор» — только когда и сами скрипты занимают заметную долю кадра
+	if proc + rcpu > frame * 0.85 and proc > frame * 0.35:
+		return "cpu"
+	if proc + rcpu < frame * 0.6:
+		return "gpu"
+	return ""
 var _res_raised_t := -1.0
 var _shadow_pref := false             ## были ли у солнца тени по выбранному качеству (подстройка их только снимает и возвращает)
 
@@ -17492,6 +17887,15 @@ func post_wanted() -> bool:
 ## следующий шаг подстройки (отдельно — чтобы проверять): вниз — MSAA, тени, быстрая земля, разрешение; вверх — наоборот
 func adapt_step(st: Dictionary, fps: float, may_raise: bool) -> Dictionary:
 	var nx := st.duplicate()
+	if fps < 40.0 and bool(st.get("cpu_bound", false)):
+		# кадр ждёт процессор (скрипты, анимации, подготовку отрисовки): разрешение, землю, резкость и сглаживание
+		# не трогаем — они нагружают видеочип, который и так простаивает. Снимаются только тени солнца (у них
+		# своя отрисовка всех предметов — работа и для процессора); раньше сниженное разрешение — назад к пределу
+		if bool(st.shadows):
+			nx.shadows = false
+		elif float(st.scale) < float(st.cap) - 0.001 and may_raise:
+			nx.scale = minf(float(st.cap), float(st.scale) + 0.04)
+		return nx
 	if fps < 40.0:
 		if bool(st.msaa):
 			nx.msaa = false
@@ -17733,8 +18137,8 @@ func _sense_draw() -> void:
 			dir = v.normalized()
 		var side := Vector2(-dir.y, dir.x)
 		var pts := PackedVector2Array([c + dir * 13.0, c - dir * 8.0 + side * 11.0, c - dir * 8.0 - side * 11.0])
-		_hud.draw_colored_polygon(pts, Color(1.0, 0.16, 0.1, 0.9 * pulse))
-		_hud.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]), Color(0.12, 0.0, 0.0, 0.85), 2.0)
+		_hb_poly(pts, Color(1.0, 0.16, 0.1, 0.9 * pulse))
+		_hb_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]), Color(0.12, 0.0, 0.0, 0.85), 2.0)
 
 
 ## съесть жемчужину из кошелька: дары пробуждаются и растут. → строка о том, что вышло ("" — не съедено)
@@ -19980,10 +20384,16 @@ var _fps_worst := 0.0
 ## замер кадра в текущем месте: отрисовка — наибольшее за frames кадров; скрипты и физика — худший кадр за
 ## последнюю секунду (так считает движок; перед замером нужно простоять на месте дольше двух секунд)
 func _perf_sample(frames := 20) -> Dictionary:
-	var d := {"draw": 0.0, "tris": 0.0, "cpu_ms": 0.0}
+	var d := {"draw": 0.0, "tris": 0.0, "cpu_ms": 0.0, "draw_vis": 0.0, "draw_sh": 0.0, "obj_vis": 0.0}
+	var vpr := get_viewport().get_viewport_rid()
 	for i in frames:
 		await get_tree().process_frame
 		d.draw = maxf(d.draw, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
+		# по проходам: видимые объекты / карта теней (у солнца несколько каскадов — тени рисуются не один раз)
+		d.draw_vis = maxf(d.draw_vis, float(RenderingServer.viewport_get_render_info(vpr, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)))
+		d.draw_sh = maxf(d.draw_sh, float(RenderingServer.viewport_get_render_info(vpr, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)))
+		d["draw_cv"] = maxf(float(d.get("draw_cv", 0.0)), float(RenderingServer.viewport_get_render_info(vpr, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)))
+		d.obj_vis = maxf(d.obj_vis, float(RenderingServer.viewport_get_render_info(vpr, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME)))
 		d.tris = maxf(d.tris, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
 	d.cpu_ms = (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0
 	if DisplayServer.get_name() == "headless":
@@ -19992,6 +20402,43 @@ func _perf_sample(frames := 20) -> Dictionary:
 		d.cpu_ms = minf(d.cpu_ms, (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
 	d["tex_mb"] = float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED)) / 1048576.0
 	return d
+
+
+## Разбор интерфейса по вызовам отрисовки (--as-hudaudit): каждый видимый элемент поверх 3D прячется на два
+## кадра — насколько меньше вызовов
+func _hud_audit() -> void:
+	var vpr := get_viewport().get_viewport_rid()
+	var cv := func() -> int:
+		var m := 0
+		for k in 3:
+			await get_tree().process_frame
+			m = maxi(m, int(RenderingServer.viewport_get_render_info(vpr, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)))
+		return m
+	var base: int = await cv.call()
+	var rows: Array = []
+	var items: Array = []
+	for cl in find_children("*", "CanvasLayer", true, false):
+		if not (cl as CanvasLayer).visible:
+			continue
+		for c in cl.get_children():
+			if c is CanvasItem and (c as CanvasItem).visible:
+				items.append(c)
+				if c.get_child_count() > 1 and c.get_child_count() < 30:
+					for c2 in c.get_children():
+						if c2 is CanvasItem and (c2 as CanvasItem).visible:
+							items.append(c2)
+	for it in items:
+		(it as CanvasItem).visible = false
+		var n: int = await cv.call()
+		(it as CanvasItem).visible = true
+		rows.append([base - n, "%s/%s(%s)" % [String((it as Node).get_parent().name).left(14), String((it as Node).name).left(18), (it as Node).get_class().left(10)]])
+	await cv.call()
+	rows.sort_custom(func(a, b) -> bool: return int(a[0]) > int(b[0]))
+	var line := ""
+	for r in rows.slice(0, 30):
+		if int(r[0]) > 0:
+			line += "%s −%d; " % [r[1], r[0]]
+	print("[hud] вызовов интерфейса %d; без элемента: %s" % [base, line])
 
 
 ## Проверка производительности для Android — в конце каждой проверки: замеры в нескольких местах локации
@@ -20407,7 +20854,10 @@ func _run_test() -> void:
 					near += 1
 				elif e.state in ["chase", "alert"] or e.global_position.distance_to(player.global_position) < 80.0:
 					mid += 1
-			print("[perf] %s: %d / %d / %d / %.2f мс (полностью считаются %d, упрощённо %d, стоят %d)" % [pt[0], d.draw, d.tris, d.tex_mb, d.cpu_ms, near, mid, enemies.size() - near - mid])
+			print("[perf]   вызовы по проходам: видимые %d (объектов %d), тени %d, интерфейс %d" % [int(d.draw_vis), int(d.obj_vis), int(d.draw_sh), int(d.get("draw_cv", 0))])
+			if OS.get_cmdline_user_args().has("--as-hudaudit"):
+				await _hud_audit()
+			print("[perf] %s: %d / %d / %d / %.2f мс (полностью считаются %d, упрощённо %d, стоят %d; рядом в кадре %d, за кадром без движений %d)" % [pt[0], d.draw, d.tris, d.tex_mb, d.cpu_ms, near, mid, enemies.size() - near - mid, anim_on, anim_off])
 			if OS.get_cmdline_user_args().has("--as-tris"):
 				_tris_breakdown(String(pt[0]))
 			for k in worst:
@@ -20420,6 +20870,8 @@ func _run_test() -> void:
 			over += 0 if okk else 1
 			print("[perf] %s: наибольшее %s при бюджете %s — %s" % [PERF_NAMES[k], ("%.2f" % worst[k]) if k == "cpu_ms" else str(int(worst[k])), str(PERF_BUDGET[k]), "в бюджете" if okk else "ПРЕВЫШЕНО"])
 		print("[perf] итог: превышений %d" % over)
+		if BCWeaponHold.psi_check:
+			print("[perf] локоть: короткий поиск расходится с полным перебором в %d из %d случаев; расхождение, шагов по 10°: %s" % [BCWeaponHold.psi_miss, BCWeaponHold.psi_n, str(BCWeaponHold.psi_gaps)])
 		get_tree().quit()
 		return
 	if test == "case":

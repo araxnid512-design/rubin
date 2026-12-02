@@ -18,6 +18,7 @@ extends RefCounted
 ##   "handle": [z, y] — где рука берётся за часть (рукоятка затвора, задняя часть кожуха-затвора)
 
 var pivots := {}          ## часть → узел (смещение в системе модели)
+var inside := {}          ## часть → тёмная пластина за ней (видна, только пока часть сдвинута: лишний вызов отрисовки)
 var center := {}          ## часть → середина, ед. модели
 var size := {}            ## часть → габарит, ед. модели
 var top := {}             ## часть → верхняя точка (у магазина — горловина), ед. модели
@@ -125,6 +126,7 @@ static func build(holder: Node3D, root: Node3D, parts: Dictionary) -> BCWeaponPa
 			var pm := MeshInstance3D.new()
 			pm.mesh = it[0]
 			pm.transform = it[1]
+			pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # тень магазина и затвора не видна — лишний вызов в карте теней
 			pv.add_child(pm)
 		wp.pivots[n] = pv
 		wp.center[n] = ((mins[n] as Vector3) + (maxs[n] as Vector3)) * 0.5
@@ -166,7 +168,9 @@ static func build(holder: Node3D, root: Node3D, parts: Dictionary) -> BCWeaponPa
 			fill.material_override = fmt
 			fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			fill.name = "Inside_" + n
+			fill.visible = false
 			holder.add_child(fill)
+			wp.inside[n] = fill
 	return wp
 
 
@@ -200,6 +204,8 @@ func has(n: String) -> bool:
 func place(n: String, t: Transform3D) -> void:
 	if pivots.has(n):
 		(pivots[n] as Node3D).transform = t
+		if inside.has(n):
+			(inside[n] as Node3D).visible = not t.origin.is_zero_approx() or not t.basis.is_equal_approx(Basis.IDENTITY)
 
 
 func show(n: String, on: bool) -> void:

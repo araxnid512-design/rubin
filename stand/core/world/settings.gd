@@ -107,7 +107,21 @@ static func vulkan() -> bool:
 
 
 static func renderer_name() -> String:
-	return "Vulkan" if vulkan() else "OpenGL"
+	return ("Vulkan" if vulkan() else "OpenGL") + (" · отрисовка в своём потоке" if mt() else "")
+
+
+## Отрисовка в отдельном потоке (rendering/driver/threads/thread_model = 2): главный поток (скрипты, анимации,
+## физика) и подготовка отрисовки шли бы одновременно. В Godot 4.6.3 режим пробный и игру роняет: гонка при
+## загрузке букв шрифта в видеопамять (FATAL «Index p_index = 0 is out of bounds» в потоке отрисовки; на пустом
+## проекте с меняющимся текстом — 2 запуска из 3, ошибка движка godot#122206). Пока выключен. Если включить:
+## запросы, ждущие ответа от отрисовки (время кадра, число вызовов), останавливают главный поток — их реже (world.gd).
+static var _mt := -1
+
+
+static func mt() -> bool:
+	if _mt < 0:
+		_mt = 1 if int(ProjectSettings.get_setting("rendering/driver/threads/thread_model", 1)) == 2 else 0
+	return _mt == 1
 
 
 ## Отладочное (строка состояния с кадрами/с, «Враг +», «Тест FPS», «Убрать ящик», «3D», «Лаборатория») — только
@@ -139,12 +153,53 @@ static func load_cfg() -> void:
 			sharp = clampi(int(d.get("sharp", 1)), 0, 2)
 			volume = clampf(float(d.get("volume", 0.8)), 0.0, 1.0)
 			cam = clampi(int(d.get("cam", 1)), 0, CAMS.size() - 1)
+			hw_seen = String(d.get("hw", ""))
 
 
 static func save_cfg() -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"gfx": gfx, "volume": volume, "cam": cam, "res": res_pct, "shadows": shadows_o, "grass": grass_o, "ground": ground_o, "auto": auto_fps, "sharp": sharp, "am": adapt_mem}))
+		f.store_string(JSON.stringify({"gfx": gfx, "volume": volume, "cam": cam, "res": res_pct, "shadows": shadows_o, "grass": grass_o, "ground": ground_o, "auto": auto_fps, "sharp": sharp, "am": adapt_mem, "hw": hw_seen}))
+
+
+## Слабые видеочипы телефонов (имя от драйвера, RenderingServer.get_video_adapter_name): Mali-G57 MC2 (Dimensity
+## 6100+ / 700 — Oukitel WP33 Pro давал 16 кадров/с на «Средней»), G52, G51, G31, G71/G72, старые Mali-T; PowerVR;
+## Adreno 3xx–5xx и 605–616. На них с первого запуска — «Низкая» (тени, сглаживание и трава — самые лёгкие).
+const WEAK_MALI := [31, 51, 52, 57, 71, 72]
+const WEAK_GPU := ["Mali-T", "PowerVR", "IMG BXM", "IMG BXE"]
+static var hw_seen := ""                   ## видеочип, для которого уже выбрано качество (новый телефон — выбор заново)
+static var hw_note := ""                   ## что сказать в меню после выбора (один раз)
+
+
+static func weak_gpu(n: String) -> bool:
+	for w in WEAK_GPU:
+		if n.containsn(w):
+			return true
+	var mm := RegEx.create_from_string("Mali-G([0-9]+)").search(n)
+	if mm != null:
+		return int(mm.get_string(1)) in WEAK_MALI          # G57 — слабый, G610 / G710 — нет
+	var m := RegEx.create_from_string("Adreno[^0-9]*([0-9]{3})").search(n)
+	if m != null:
+		return int(m.get_string(1)) <= 616
+	return false
+
+
+## Один раз на видеочип: слабый — качество «Низкая» (свои поправки теней, травы, земли — как в пресете). Дальше
+## игрок выбирает сам: при следующих запусках с тем же видеочипом настройки не трогаются.
+static func hw_check() -> void:
+	load_cfg()
+	var n := RenderingServer.get_video_adapter_name()
+	if n == "" or n == hw_seen:
+		return
+	hw_seen = n
+	if weak_gpu(n) and (gfx > 0 or shadows_o > 0 or ground_o == 1 or grass_o > 0.0):
+		gfx = 0
+		shadows_o = -1
+		grass_o = -1.0
+		ground_o = -1
+		adapt_mem = {}
+		hw_note = "Видеочип %s — для игры слабый: включено качество «Низкая». Изменить можно в «Настройках»." % n
+	save_cfg()
 
 
 ## действующие настройки графики: пресет и свои поправки поверх
@@ -185,6 +240,8 @@ static func apply(vp: Viewport) -> void:
 	var sh := shadows()
 	if sh > 0:
 		RenderingServer.directional_shadow_atlas_set_size([1024, 1024, 2048, 4096][clampi(sh, 0, 3)], true)
+	# мелкие подробности на стенах (грязь у земли, подтёки) — со «Средней»
+	RenderingServer.global_shader_parameter_set(&"bl_detail", 1.0 if gfx >= 1 else 0.0)
 	AudioServer.set_bus_mute(0, volume <= 0.005)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.005)))
 
