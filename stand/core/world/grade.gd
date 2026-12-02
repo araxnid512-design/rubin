@@ -9,6 +9,7 @@ extends RefCounted
 const CFG := "res://data/grade.json"
 const N := 17
 static var _c := {}
+static var sat_k := 1.0          ## проверки и сравнения снимков: насыщенность всех настроений × sat_k (--as-satk=)
 
 
 static func cfg() -> Dictionary:
@@ -70,7 +71,7 @@ static func lerp_look(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
 static func apply_color(c: Color, l: Dictionary) -> Color:
 	var lift: Array = l.get("lift", [0.0, 0.0, 0.0])
 	var gain: Array = l.get("gain", [1.0, 1.0, 1.0])
-	var sat := float(l.get("sat", 1.0))
+	var sat := float(l.get("sat", 1.0)) * sat_k
 	var curve := float(l.get("curve", 0.0))
 	var fade := float(l.get("fade", 0.0))
 	var v := Vector3(c.r, c.g, c.b)

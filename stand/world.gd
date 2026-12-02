@@ -104,6 +104,12 @@ func _ready() -> void:
 			ULSettings.gfx = clampi(int(a.substr(9)), 0, ULSettings.GFX.size() - 1)    # уровень графики для проверок и снимков
 		if a.begins_with("--as-sharp="):
 			_sharp_test = clampi(int(a.substr(11)), 0, 2)                              # резкость для снимков
+		if a == "--as-ol=0":
+			ULEnemy.outline_w = 0.0                                                     # без тёмной обводки фигур (сравнение снимков)
+		if a == "--as-rim=0":
+			ULEnemy.rim_k = 0.0                                                         # без подсветки краёв врагов
+		if a.begins_with("--as-satk="):
+			ULGrade.sat_k = clampf(float(a.substr(10)), 0.0, 2.0)                       # насыщенность × (сравнение снимков)
 		if a == "--as-light=0":
 			ULBlock.light_on = false                                                    # без запечённого света интерьеров
 		if a == "--as-release=1":
