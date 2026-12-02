@@ -129,6 +129,8 @@ func _ready() -> void:
 			ULClutter.on = false                                                        # сравнение: без мусора у стен
 		if a == "--as-nomist":
 			ULWeather.extras = false                                                    # сравнение: без дымки и мусора по ветру
+		if a == "--as-nofire":
+			ULFire.on = false                                                           # сравнение: без горящих бочек и дыма
 		if a == "--as-nodecals":
 			ULDecals.on = false                                                         # сравнение: без наклеек
 		if a.begins_with("--as-cam="):
@@ -712,6 +714,7 @@ func _cowshed_enter() -> void:
 		_cs_restore(vst)
 	ULClutter.populate(self)                     # мусор у стен построек (одна сетка на постройку)
 	ULDecals.populate(self, place, ground_size)  # пятна, грязь, гарь, трещины на земле, подтёки на стенах
+	ULFire.populate(self, place, ground_size)    # горящие бочки у построек, дым из печных труб
 	if test == "aobake" or test == "shbake":
 		for cm in ULClutter.made:
 			_static_geo[(cm as Node).get_instance_id()] = true     # стоит всегда — тень и тёмные углы от него запекаются
@@ -12207,6 +12210,18 @@ func _look_test() -> void:
 	e.dead_t = 5.0
 	await get_tree().create_timer(2.5).timeout
 	var tag := "%s_g%d_r%d" % [place, int(grade_on()), int(weather_rain)]
+	if OS.get_cmdline_user_args().has("--as-firedbg"):
+		for fn in find_children("Fire*", "Node3D", true, false):
+			var info := ""
+			for ch in fn.get_children():
+				info += "%s vis=%s %s" % [ch.get_class(), str((ch as Node3D).is_visible_in_tree()), str((ch as Node3D).global_position.snapped(Vector3.ONE * 0.1))]
+				if ch is GeometryInstance3D:
+					var gi := ch as GeometryInstance3D
+					info += " слои=%d дальность=%.0f…%.0f мат=%s" % [gi.layers, gi.visibility_range_begin, gi.visibility_range_end, str(gi.material_override.get_class() if gi.material_override else "-")]
+					if gi is MeshInstance3D and (gi as MeshInstance3D).mesh:
+						info += " сетка=%s %s" % [(gi as MeshInstance3D).mesh.get_class(), str((gi as MeshInstance3D).mesh.get_aabb().size)]
+				info += "; "
+			print("[firedbg] %s в %s: %s" % [fn.get_path(), str((fn as Node3D).global_position), info])
 	await _snap("look_" + tag)
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()

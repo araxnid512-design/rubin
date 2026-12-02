@@ -856,63 +856,8 @@ func _c_debris(g: Node3D, rng: RandomNumberGenerator) -> void:
 
 ## огонь: три скрещённых языка (светятся, без источника света) и редкий дым
 func _fire(at: Vector3) -> void:
-	var sh := Shader.new()
-	sh.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, blend_add, depth_draw_never;
-uniform sampler2D noise : filter_linear, repeat_enable;
-void fragment() {
-	float n = texture(noise, vec2(UV.x * 0.5, UV.y * 0.6 + TIME * 0.5)).r;
-	float n2 = texture(noise, vec2(UV.x * 1.3 + 0.3, UV.y * 1.2 + TIME * 0.9)).r;
-	float shape = (1.0 - UV.y) * (1.0 - abs(UV.x - 0.5) * 2.0);
-	float a = smoothstep(0.25, 0.6, shape * (0.6 + n * 0.9) + n2 * 0.25 - UV.y * 0.3);
-	ALBEDO = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.85, 0.4), a * (1.0 - UV.y)) * a * 1.6;
-	ALPHA = a;
-}"""
-	var m := ShaderMaterial.new()
-	m.shader = sh
-	m.set_shader_parameter("noise", _noise_tex)
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.5, 1.7)
-	for k in 3:
-		var mi := MeshInstance3D.new()
-		mi.mesh = qm
-		mi.material_override = m
-		mi.position = at + Vector3(0, 0.5, 0)
-		mi.rotation.y = k * PI / 3.0
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 60.0
-		add_child(mi)
-	var sm := CPUParticles3D.new()
-	sm.amount = 12
-	sm.lifetime = 4.5
-	sm.direction = Vector3(0.25, 1, 0.1)
-	sm.spread = 12.0
-	sm.gravity = Vector3(0.15, 0.25, 0)
-	sm.initial_velocity_min = 0.9
-	sm.initial_velocity_max = 1.5
-	sm.scale_amount_min = 1.2
-	sm.scale_amount_max = 2.2
-	var cur := Curve.new()
-	cur.add_point(Vector2(0, 0.4))
-	cur.add_point(Vector2(1, 1.6))
-	sm.scale_amount_curve = cur
-	var gr := Gradient.new()
-	gr.set_color(0, Color(0.08, 0.08, 0.08, 0.55))
-	gr.set_color(1, Color(0.25, 0.25, 0.25, 0.0))
-	sm.color_ramp = gr
-	var pq := QuadMesh.new()
-	pq.size = Vector2(1.0, 1.0)
-	var pmat := StandardMaterial3D.new()
-	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pmat.vertex_color_use_as_albedo = true
-	pmat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	pmat.albedo_texture = _blood_tex()
-	pq.material = pmat
-	sm.mesh = pq
-	sm.position = at + Vector3(0, 1.0, 0)
-	sm.visibility_range_end = 60.0
-	add_child(sm)
+	# костёр — общий огонь (ULFire): пламя, искры, дым по ветру, отсвет на земле, мерцающий свет
+	ULFire.make(self, at + Vector3.UP * 0.05, 1.0)
 	_fires.append(at)
 
 

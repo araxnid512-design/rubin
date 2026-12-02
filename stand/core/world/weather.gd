@@ -194,6 +194,7 @@ func _make_mist(n: int) -> void:
 		mi.mesh = pm
 		var m := ShaderMaterial.new()
 		m.shader = sh
+		m.render_priority = 15                  # после покрытий земли и наклеек, до огня
 		m.set_shader_parameter("noise", _cloud_tex)
 		m.set_shader_parameter("col", Vector3(_mist_col.r, _mist_col.g, _mist_col.b))
 		mi.material_override = m
