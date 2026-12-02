@@ -11,13 +11,41 @@ const TEX := "res://assets/world/decals/decals.png"
 const SHADER := """shader_type spatial;
 render_mode unshaded, blend_mul, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
 uniform sampler2D tex : filter_linear_mipmap, repeat_disable;   // не цвет, а множитель — без перевода из sRGB
+// наклейки на стенах: UV2 = (номер постройки, этаж); видны этажи ниже предела постройки (герой внутри — стены его
+// этажа и выше срезаны или скрыты, наклейки на них висели бы в воздухе); на земле — номер −1
+uniform float bmax[64];
+varying float hide;
+void vertex() {
+	hide = 0.0;
+	if (UV2.x >= 0.0) {
+		int b = int(UV2.x + 0.5);
+		hide = (b < 64 && UV2.y > bmax[b] - 0.5) ? 1.0 : 0.0;
+	}
+}
 // выход без света переводится в линейный цвет (≈ степень 2,2) и только потом умножается на кадр: множитель 0,5
 // темнил в 4,3 раза — поэтому заранее обратная степень, и пятно темнит ровно настолько, сколько записано в атласе
-void fragment() { ALBEDO = pow(texture(tex, UV).rgb, vec3(1.0 / 2.2)); }
+void fragment() {
+	if (hide > 0.5) { discard; }
+	ALBEDO = pow(texture(tex, UV).rgb, vec3(1.0 / 2.2));
+}
 """
 static var on := true                 ## --as-nodecals — без них
 static var placed := 0                ## для проверок
 static var _mat: ShaderMaterial
+static var _limits := PackedFloat32Array()
+
+
+## постройка сменила видимость этажей (ULBlock.set_state): k < 0 — снаружи (видны все), иначе — видны этажи ниже k
+static func floor_limit(b: Node, k: int) -> void:
+	if _mat == null or not b.has_meta("decal_id"):
+		return
+	var i := int(b.get_meta("decal_id"))
+	if i < 0 or i >= _limits.size():
+		return
+	var v := 99.0 if k < 0 else float(k)
+	if _limits[i] != v:
+		_limits[i] = v
+		_mat.set_shader_parameter("bmax", _limits)
 
 
 static func cell_uv(i: int) -> Rect2:
@@ -34,6 +62,9 @@ static func populate(world: Node3D, place: String, span: float) -> MeshInstance3
 		_mat = ShaderMaterial.new()
 		_mat.shader = sh
 		_mat.set_shader_parameter("tex", load(TEX))
+		_limits.resize(64)
+		_limits.fill(99.0)
+		_mat.set_shader_parameter("bmax", _limits)
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--as-decalk="):
 				var dsh := Shader.new()
@@ -48,6 +79,9 @@ static func populate(world: Node3D, place: String, span: float) -> MeshInstance3
 			blds.append(n)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_limits.fill(99.0)
+	if _mat != null:
+		_mat.set_shader_parameter("bmax", _limits)
 	var half := span * 0.5 - 8.0
 	var want := int(span * span / 65.0)
 	var taken := {}                                   # клетка 3 м → [x, размер, z] уже лежащих
@@ -93,8 +127,11 @@ static func populate(world: Node3D, place: String, span: float) -> MeshInstance3
 				taken[key] = []
 			taken[key].append(Vector3(p.x, size, p.z))
 	# подтёки на стенах: из-под перекрытий, по одному-два на сторону этажа
-	for b in blds:
-		var bb := b as ULBlock
+	for bi_ in blds.size():
+		var bb := blds[bi_] as ULBlock
+		if bi_ >= 64:
+			break
+		bb.set_meta("decal_id", bi_)
 		for bk in bb.blocks:
 			var hl := float(bk.hl)
 			var hw := float(bk.hw)
@@ -127,9 +164,9 @@ static func populate(world: Node3D, place: String, span: float) -> MeshInstance3
 						# трещина в штукатурке: на стене этажа, на высоте 0,4–1,6 м от пола
 						var cs := rng.randf_range(0.9, 1.6)
 						var cy := f * bb.storey + rng.randf_range(0.4, 1.6) + cs
-						_quad(st, bb._w(bk, q.x, cy, q.y) - along * cs * 0.5, along * cs, Vector3.DOWN * cs, rng.randi_range(2, 3))
+						_quad(st, bb._w(bk, q.x, cy, q.y) - along * cs * 0.5, along * cs, Vector3.DOWN * cs, rng.randi_range(2, 3), Vector2(bi_, f))
 					else:
-						_quad(st, p0 - along * w * 0.5, along * w, Vector3.DOWN * h, 6)
+						_quad(st, p0 - along * w * 0.5, along * w, Vector3.DOWN * h, 6, Vector2(bi_, f))
 					placed += 1
 	if placed == 0:
 		return null
@@ -163,16 +200,18 @@ static func _ground_quad(st: SurfaceTool, space: PhysicsDirectSpaceState3D, blds
 	var uvs := [uv.position, Vector2(uv.end.x, uv.position.y), uv.end, Vector2(uv.position.x, uv.end.y)]
 	for i in [0, 1, 2, 0, 2, 3]:
 		st.set_uv(uvs[i])
+		st.set_uv2(Vector2(-1.0, 0.0))
 		st.set_normal(Vector3.UP)
 		st.add_vertex((pts[i] as Vector3) + Vector3.UP * 0.03)
 	return true
 
 
 ## квадрат на стене: p — верхний левый угол, u — вдоль стены, v — вниз
-static func _quad(st: SurfaceTool, p: Vector3, u: Vector3, v: Vector3, cell: int) -> void:
+static func _quad(st: SurfaceTool, p: Vector3, u: Vector3, v: Vector3, cell: int, bf := Vector2(-1.0, 0.0)) -> void:
 	var uv := cell_uv(cell)
 	var pts := [p, p + u, p + u + v, p + v]
 	var uvs := [uv.position, Vector2(uv.end.x, uv.position.y), uv.end, Vector2(uv.position.x, uv.end.y)]
 	for i in [0, 1, 2, 0, 2, 3]:
 		st.set_uv(uvs[i])
+		st.set_uv2(bf)
 		st.add_vertex(pts[i])

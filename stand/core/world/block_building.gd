@@ -3117,6 +3117,7 @@ func set_state(k: int) -> void:
 	if k == state:
 		return
 	state = k
+	ULDecals.floor_limit(self, k)              # наклейки на стенах: внутри — только этажи ниже героя
 	for bi in blocks.size():
 		var bk: Dictionary = blocks[bi]
 		var fl: int = bk.floors
