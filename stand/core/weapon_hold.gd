@@ -36,6 +36,7 @@ var _cur := Transform3D.IDENTITY
 var _has_cur := false
 var _twist := 0.0
 var _follow := 1.0
+var _pitch_k := 1.0               ## какую долю наклона груди вперёд-назад оружие повторяет (стойка pitch_k, сглажено)
 var _recoil_t := 99.0
 var _reload_t := -1.0
 var drawn := 1.0                  ## 0 — оружие убрано (кобура, ремень), 1 — в руках
@@ -627,10 +628,12 @@ func _process_modification_with_delta(delta: float) -> void:
 		_has_cur = true
 		_twist = tw_t
 		_follow = float(st.get("follow", 1.0))
+		_pitch_k = float(st.get("pitch_k", 1.0))
 		a = 1.0
 	_spring(tgt, delta, om, zt)
 	_twist = lerpf(_twist, tw_t, a)
 	_follow = lerpf(_follow, float(st.get("follow", 1.0)), a)
+	_pitch_k = lerpf(_pitch_k, float(st.get("pitch_k", 1.0)) if _move == "" else 1.0, a)
 	# наклон корпуса и посадка головы стойки: в прицеле — корпус вперёд, щека на прикладе, глаз за целиком
 	var hd_t: Array = st.get("head", [])
 	var hd_on := hd_t.size() == 3 and _move == ""
@@ -680,6 +683,14 @@ func _process_modification_with_delta(delta: float) -> void:
 		var yaw := atan2(cf.dot(rgt), cf.dot(fwd)) * clampf(drawn, 0.0, 1.0)
 		var Ry := Basis(upv, yaw)
 		T1 = Transform3D(Ry, Gc.origin - Ry * Gc.origin) * T1
+	if _pitch_k < 0.999 and w.mode != "melee":
+		# На бегу клип сильно наклоняет грудь вперёд, и оружие «наготове» (стволом вперёд-вниз), повторяя наклон,
+		# уходило стволом в землю — висело вдоль ноги. pitch_k < 1: оружие повторяет только часть наклона груди
+		# вперёд-назад (повороты и крен — полностью): ствол остаётся там, где его держат руки у стрелка
+		var cf0 := T1.basis * fwd
+		var pa := asin(clampf(cf0.dot(upv), -1.0, 1.0))
+		var Rc := Basis(rgt, -pa * (1.0 - _pitch_k))
+		T1 = Transform3D(Rc, Gc.origin - Rc * Gc.origin) * T1
 	var T0 := Transform3D(Basis.IDENTITY, Gc.origin - Gr.origin)
 	var W := T0.interpolate_with(T1, _follow) * pose
 	# прицел: ствол смотрит в цель, как бы ни наклонился корпус (точка опоры — приклад или рукоять — остаётся)

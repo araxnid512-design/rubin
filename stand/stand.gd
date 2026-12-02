@@ -217,11 +217,11 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--as-hero=") and a.substr(10) in ULHeroes.ids():
 			hero_id = a.substr(10)          # проверки стенда на другом персонаже
-	if test != "" and test != "enemy":
+	if test != "" and test != "enemy" and test != "zview":
 		who = "hero"
-	if test == "enemy":
+	if test == "enemy" or test == "zview":
 		who = "infected"
-	if test == "enemy" or test == "poses":
+	if test == "enemy" or test == "poses" or test == "zview":
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--as-kind=") and ULEnemy.KINDS.has(a.substr(10)):
 				who = a.substr(10)
@@ -1596,6 +1596,70 @@ func _run_test() -> void:
 			if not bool(audit_res[id].ok):
 				bad_n += 1
 		print("[poses] итог %s: движений %d, с замечаниями %d" % [who if who != "hero" else hero_id, audit_res.size(), bad_n])
+		get_tree().quit()
+		return
+	if test == "zview":
+		# покадровая раскадровка врага для фотоотчёта: разовые движения (удары, попадания, крик) — по 5 кадров по
+		# доле клипа, шаг и бег — по 3 кадра; кадр снимается при остановленном времени, сбоку-спереди и сбоку
+		ui.visible = false
+		cam.h_offset = 0.0
+		paused = true
+		var kn := who
+		var frz := func(nm: String, yv: float) -> void:
+			var was := Engine.time_scale
+			Engine.time_scale = 0.0
+			yaw = yv
+			pitch = 0.12
+			dist = 3.6 if rig.height < 2.2 else 4.6
+			look_h = rig.height * 0.5
+			_camera()
+			await get_tree().process_frame
+			await _snap("%s/%s_%s.png" % [out, kn, nm])
+			Engine.time_scale = was
+		var waitg := func(sec: float) -> void:
+			var t := 0.0
+			while t < sec:
+				await get_tree().process_frame
+				t += get_process_delta_time()
+		var only: PackedStringArray = []
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--as-only="):
+				only = a.substr(10).split(",")
+		for i in entries.size():
+			var en: Dictionary = entries[i]
+			if not only.is_empty() and not only.has(String(en.id)):
+				continue
+			select(i)
+			paused = false
+			_timer = 99.0
+			var sp := float(en.get("speed", 0.0))
+			if en.has("action"):
+				await waitg.call(0.8)
+				rig.rotation.y = 0.0
+				Engine.time_scale = 0.25
+				var d := rig.play(String(en.action), float(en.get("rate", 1.0)))
+				if rig.fx != null and en.has("hit"):
+					var ft := create_tween()
+					ft.tween_property(rig.fx, "strike", 1.0, d * float(en.hit))
+					ft.tween_property(rig.fx, "strike", 0.0, 0.5)
+				if en.has("post_pose"):
+					rig.set_pose(en.post_pose, d * 0.5)
+				var pv := 0.0
+				for fr in [0.12, 0.3, 0.48, 0.66, 0.9]:
+					await waitg.call(d * float(fr) - pv)
+					pv = d * float(fr)
+					await frz.call("%s_%02d" % [en.id, int(float(fr) * 100.0)], 0.75)
+				Engine.time_scale = 1.0
+				await waitg.call(d * 0.3 + 0.6)
+				rig.set_pose("")
+			else:
+				await waitg.call(1.4)
+				for k in 3:
+					await frz.call("%s_%d" % [en.id, k], 0.75 if k != 1 else PI * 0.5)
+					await waitg.call(0.17 if sp > 0.0 else 0.6)
+			paused = true
+			rig.set_motion(0.0, 0.0, 0.016)
+		print("[stand] zview %s: движений %d" % [kn, entries.size()])
 		get_tree().quit()
 		return
 	if test == "enemy":

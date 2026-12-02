@@ -87,27 +87,16 @@
 		},
 		"run": {
 			"src": [
-				"{set}/q_jog_slow.res"
+				"{set}/run.res"
 			],
 			"loop": true,
 			"inplace": true,
 			"blend": 0.25,
 			"rate": 1.0,
-			"speed": 2.4,
-			"phase": 0.867,
-			"strides": 1.0
-		},
-		"sprint": {
-			"src": [
-				"{set}/q_jog_run.res"
-			],
-			"loop": true,
-			"inplace": true,
-			"blend": 0.25,
-			"rate": 1.0,
-			"speed": 3.51,
-			"phase": 0.867,
-			"strides": 1.0
+			"speed": 4.22,
+			"phase": 0.233,
+			"strides": 2.0,
+			"root_smooth": 0.625
 		},
 		"start": {
 			"src": [
