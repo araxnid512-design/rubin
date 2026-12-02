@@ -1,0 +1,16 @@
+{
+  "name": "Последний рубеж",
+  "short_name": "Рубеж",
+  "description": "2D-оборона базы: солдаты против пришельцев",
+  "lang": "ru",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d0f0b",
+  "theme_color": "#0d0f0b",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

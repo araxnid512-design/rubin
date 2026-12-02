@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0d0f0b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<title>Последний рубеж</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="top">
+    <div class="side l">
+      <div class="lbl">🛡️ База</div>
+      <div class="hpbar"><i id="hp0"></i><b id="hp0t"></b></div>
+    </div>
+    <div id="mid">
+      <div id="money"><span class="coin">₵</span><b id="mon">0</b><small id="inc"></small></div>
+      <div id="wave"></div>
+    </div>
+    <div class="side r">
+      <div class="lbl">Улей 👾</div>
+      <div class="hpbar"><i id="hp1"></i><b id="hp1t"></b></div>
+    </div>
+    <div id="sys">
+      <button id="bSpeed" title="Скорость (F)">×1</button>
+      <button id="bPause" title="Пауза (Esc)"><i class="pz"></i></button>
+    </div>
+  </div>
+  <canvas id="mini"></canvas>
+  <div id="banner"></div>
+  <div id="tip"></div>
+  <div id="bottom">
+    <button id="bStance" title="Тактика (T)"></button>
+    <div id="cards"></div>
+    <div id="abils"></div>
+  </div>
+  <div id="pop" class="hidden"></div>
+</div>
+
+<div id="screen"></div>
+<div id="rotate"><div>📱↻</div>Поверните телефон горизонтально</div>
+
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
