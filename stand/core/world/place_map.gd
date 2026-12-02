@@ -13,8 +13,13 @@ static func path(place: String) -> String:
 	return "%stop_%s.jpg" % [DIR, place]
 
 
+static var _exists := {}                    ## кэш: кнопка карты спрашивает каждый кадр, а поиск в сборке — по файлам пакета
+
+
 static func exists(place: String) -> bool:
-	return ResourceLoader.exists(path(place))
+	if not _exists.has(place):
+		_exists[place] = ResourceLoader.exists(path(place))
+	return bool(_exists[place])
 
 
 ## сколько метров на карте по x и по z

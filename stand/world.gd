@@ -102,6 +102,8 @@ func _ready() -> void:
 		if a.begins_with("--as-gfx="):
 			ULSettings.load_cfg()
 			ULSettings.gfx = clampi(int(a.substr(9)), 0, ULSettings.GFX.size() - 1)    # уровень графики для проверок и снимков
+		if a == "--as-psi-check":
+			BCWeaponHold.psi_check = true                                               # локоть: сверять с полным перебором
 		if a.begins_with("--as-sharp="):
 			_sharp_test = clampi(int(a.substr(11)), 0, 2)                              # резкость для снимков
 		if a == "--as-light=0":
@@ -116,6 +118,9 @@ func _ready() -> void:
 			ULSettings.load_cfg()
 			ULSettings.cam = clampi(int(a.substr(9)), 0, ULSettings.CAMS.size() - 1)   # угол камеры для снимков
 	_cam_apply()
+	# время кадра по частям (ЦП отрисовки, ГП) — для подстройки и «Замера FPS»: видно, во что упирается телефон
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	ULBlock.hole_reset()
 	if test == "arena":
 		ULSettings.arena = true
 	if test.begins_with("cs"):
@@ -3348,6 +3353,8 @@ func _process(delta: float) -> void:
 			adapt += " · без теней"
 		if _ground_drop and ground_fast:
 			adapt += " · земля быстрая"
+		if _res_bound != "":
+			adapt += " · упор: " + ("процессор" if _res_bound == "cpu" else "видеочип")
 		info.text = "%s · %d кадров/с · разрешение %d %%%s%s" % [_where(), Engine.get_frames_per_second(), int(round(get_viewport().scaling_3d_scale * 100.0)), adapt, _perf_text]
 	_fps_tick(delta)
 	_auto_res(delta)
@@ -9526,29 +9533,49 @@ func _bench_run() -> void:
 		var tris := 0.0
 		var t_start := Time.get_ticks_usec()
 		var t_prev := t_start
+		var b_proc: Array[float] = []
+		var b_rcpu: Array[float] = []
+		var b_gpu: Array[float] = []
+		var b_dt: Array[float] = []
 		while Time.get_ticks_usec() - t_start < 3000000:
 			await get_tree().process_frame
 			var now := Time.get_ticks_usec()
 			worst = maxf(worst, float(now - t_prev) / 1000.0)
+			b_dt.append(float(now - t_prev) / 1000.0)
 			t_prev = now
 			frames += 1
 			draw = maxf(draw, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
 			tris = maxf(tris, float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)))
+			var fs := frame_split()
+			b_proc.append(float(fs.proc))
+			b_rcpu.append(float(fs.rcpu))
+			b_gpu.append(float(fs.gpu))
 		var secs := float(Time.get_ticks_usec() - t_start) / 1000000.0
-		rows.append([String(pt[0]), float(frames) / secs, worst, int(draw), int(tris)])
+		var m_proc := _median(b_proc)
+		var m_rcpu := _median(b_rcpu)
+		var m_gpu := _median(b_gpu)
+		rows.append([String(pt[0]), float(frames) / secs, worst, int(draw), int(tris), m_proc, m_rcpu, m_gpu, bound_by(_median(b_dt), m_proc, m_rcpu, m_gpu)])
 	var txt := head + "\n"
 	var min_fps := 1000.0
 	var worst_all := 0.0
+	var n_cpu := 0
+	var n_gpu := 0
 	for r in rows:
-		txt += "%-30s %5.1f к/с · худший кадр %5.1f мс · вызовов %d · треугольников %d тыс.\n" % [r[0], r[1], r[2], r[3], int(r[4]) / 1000]
+		var gp: String = ("ГП %.1f" % float(r[7])) if float(r[7]) > 0.3 else "ГП —"
+		txt += "%-30s %5.1f к/с · худший кадр %5.1f мс · вызовов %d · треуг. %d тыс. · скрипты %.1f, подготовка отрисовки %.1f, %s мс%s\n" % [r[0], r[1], r[2], r[3], int(r[4]) / 1000, r[5], r[6], gp,
+			"  ← процессор" if r[8] == "cpu" else ("  ← видеочип" if r[8] == "gpu" else "")]
 		min_fps = minf(min_fps, float(r[1]))
 		worst_all = maxf(worst_all, float(r[2]))
+		n_cpu += 1 if r[8] == "cpu" else 0
+		n_gpu += 1 if r[8] == "gpu" else 0
 	var avg := 0.0
 	for r in rows:
 		avg += float(r[1]) / float(rows.size())
 	# оценка простыми словами — по самому тяжёлому месту
 	bench_verdict = "ПЛАВНО" if min_fps >= 50.0 else ("НОРМАЛЬНО" if min_fps >= 30.0 else ("ПОДТОРМАЖИВАЕТ" if min_fps >= 20.0 else "ТОРМОЗИТ"))
 	txt += "Итог: %s — в среднем %.0f к/с, меньше всего %.1f к/с, худший кадр %.1f мс, текстуры %d МБ" % [bench_verdict, avg, min_fps, worst_all, int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576)]
+	if n_cpu + n_gpu > 0:
+		txt += "\nУпирается в: %s (мест: процессор %d, видеочип %d)" % ["процессор — снижать графику почти бесполезно" if n_cpu > n_gpu else "видеочип — поможет графика пониже", n_cpu, n_gpu]
 	var fl := FileAccess.open("user://bench_last.txt", FileAccess.WRITE)
 	if fl:
 		fl.store_string("%s, графика %s — %s, в среднем %.0f к/с, меньше всего %.0f" % [zone_name() if temp() else ("Полигон" if arena else "Дом"), gfx_names[clampi(ULSettings.gfx, 0, 3)], bench_verdict, avg, min_fps])
@@ -15100,6 +15127,14 @@ func _inv_test() -> void:
 	var g4 := adapt_step({"scale": 1.0, "msaa": false, "shadows": false, "cap": 1.0, "can_msaa": true, "can_shadows": true, "ground": true, "can_ground": true, "has_fast": false}, 25.0, true)
 	_ok("нет запечённой земли (полигон): после теней сразу разрешение", bool(g4.ground) and is_equal_approx(float(g4.scale), 0.94))
 	_ok("45 кадров/с: ничего не трогается", adapt_step(a1, 45.0, true) == a1)
+	var cb0 := {"scale": 0.7, "msaa": true, "shadows": true, "cap": 1.0, "can_msaa": true, "can_shadows": true, "ground": true, "can_ground": true, "has_fast": true, "post": true, "can_post": true, "cpu_bound": true}
+	var cb1 := adapt_step(cb0, 20.0, true)
+	_ok("упирается в процессор: сначала снимаются тени, сглаживание и разрешение не трогаются", not bool(cb1.shadows) and bool(cb1.msaa) and is_equal_approx(float(cb1.scale), 0.7))
+	var cb2 := adapt_step(cb1, 20.0, true)
+	_ok("упирается в процессор: разрешение не снижается, а возвращается к пределу (70 → 74 %), земля и резкость — как были", is_equal_approx(float(cb2.scale), 0.74) and bool(cb2.ground) and bool(cb2.post) and bool(cb2.msaa))
+	_ok("определение: видеочип занят 30 % кадра — процессор; 90 % — видеочип; без таймеров ГП: главный поток 95 % кадра — процессор, 40 % — видеочип",
+		bound_by(60.0, 12.0, 8.0, 18.0) == "cpu" and bound_by(60.0, 12.0, 8.0, 54.0) == "gpu" and bound_by(60.0, 37.0, 20.0, 0.0) == "cpu" and bound_by(60.0, 14.0, 10.0, 0.0) == "gpu")
+	_ok("без таймеров ГП: долгая подготовка отрисовки при лёгких скриптах — не «процессор» (драйвер мог ждать видеочип)", bound_by(60.0, 8.0, 48.0, 0.0) != "cpu")
 	var r1 := adapt_step(a3, 60.0, true)
 	_ok("60 кадров/с: сначала возвращается разрешение (94 → 98 %), тени ещё выключены", is_equal_approx(float(r1.scale), 0.98) and not bool(r1.shadows))
 	var r2 := adapt_step(adapt_step(r1, 60.0, true), 60.0, true)
@@ -17391,13 +17426,21 @@ func _auto_res(delta: float) -> void:
 	_res_t += delta
 	_res_n += 1
 	_res_dts.append(delta)
+	var fs := frame_split()
+	_res_proc.append(float(fs.proc))
+	_res_rcpu.append(float(fs.rcpu))
+	_res_gpu.append(float(fs.gpu))
 	_res_hold = maxf(0.0, _res_hold - delta)
 	if _res_t < 1.0:
 		return
 	# частота — по срединному кадру секунды: одиночный рывок (подгрузка, сохранение) подстройку не трогает
 	_res_dts.sort()
 	var fps := 1.0 / maxf(float(_res_dts[_res_dts.size() / 2]), 0.001)
+	_res_bound = bound_by(float(_res_dts[_res_dts.size() / 2]) * 1000.0, _median(_res_proc), _median(_res_rcpu), _median(_res_gpu))
 	_res_dts.clear()
+	_res_proc.clear()
+	_res_rcpu.clear()
+	_res_gpu.clear()
 	_res_t = 0.0
 	_res_n = 0
 	var vp := get_viewport()
@@ -17405,7 +17448,10 @@ func _auto_res(delta: float) -> void:
 		_res_wait -= 1.0
 		return                                         # после перемены — секунда передышки: смена разрешения сама даёт заминку
 	var st := adapt_state()
+	st.cpu_bound = _res_bound == "cpu"
 	var nx := adapt_step(st, fps, _res_hold <= 0.0)
+	nx.erase("cpu_bound")
+	st.erase("cpu_bound")
 	if nx == st:
 		return
 	var down: bool = float(nx.scale) < float(st.scale) or (not bool(nx.msaa) and bool(st.msaa)) or (not bool(nx.shadows) and bool(st.shadows)) or (not bool(nx.ground) and bool(st.ground)) or (not bool(nx.post) and bool(st.post))
@@ -17464,6 +17510,48 @@ var _res_fails := 0
 var _post_drop := false               ## подстройка сняла проходы поверх кадра (резкость, виньетка, зерно)
 var _res_warm := 5.0
 var _res_dts: Array[float] = []
+var _res_proc: Array[float] = []
+var _res_rcpu: Array[float] = []
+var _res_gpu: Array[float] = []
+var _res_bound := ""                  ## во что упирается кадр по последней секунде: "cpu", "gpu" или "" (не ясно)
+
+
+## Время кадра по частям, мс: cpu — главный поток (скрипты, физика, анимации и подготовка отрисовки), gpu — видеочип
+## (0 — телефон не умеет мерить: нет таймеров GL_EXT_disjoint_timer_query)
+func frame_split() -> Dictionary:
+	var rid := get_viewport().get_viewport_rid()
+	var proc := (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0
+	return {"proc": proc, "rcpu": RenderingServer.viewport_get_measured_render_time_cpu(rid), "gpu": RenderingServer.viewport_get_measured_render_time_gpu(rid)}
+
+
+func _median(a: Array[float]) -> float:
+	if a.is_empty():
+		return 0.0
+	var b := a.duplicate()
+	b.sort()
+	return float(b[b.size() / 2])
+
+
+## Во что упирается кадр (frame — срединный кадр, cpu и gpu — срединные времена, мс). Видеочип занят меньше 60 %
+## кадра, или главный поток занят почти весь кадр — значит, ждут процессор: снижать разрешение бесполезно (картинка
+## только мылится, кадров не прибавляется). Видеочип занят почти весь кадр — упирается в него.
+static func bound_by(frame: float, proc: float, rcpu: float, gpu: float) -> String:
+	if frame <= 0.0:
+		return ""
+	if gpu > 0.3:
+		if gpu < frame * 0.6:
+			return "cpu"
+		if gpu > frame * 0.8:
+			return "gpu"
+		return ""
+	# без таймеров видеочипа: главный поток занят почти весь кадр — упирается в процессор; заметно меньше —
+	# главный поток ждёт видеочип. Подготовка отрисовки может включать ожидание видеочипа внутри драйвера, поэтому
+	# «процессор» — только когда и сами скрипты занимают заметную долю кадра
+	if proc + rcpu > frame * 0.85 and proc > frame * 0.35:
+		return "cpu"
+	if proc + rcpu < frame * 0.6:
+		return "gpu"
+	return ""
 var _res_raised_t := -1.0
 var _shadow_pref := false             ## были ли у солнца тени по выбранному качеству (подстройка их только снимает и возвращает)
 
@@ -17486,6 +17574,15 @@ func post_wanted() -> bool:
 ## следующий шаг подстройки (отдельно — чтобы проверять): вниз — MSAA, тени, быстрая земля, разрешение; вверх — наоборот
 func adapt_step(st: Dictionary, fps: float, may_raise: bool) -> Dictionary:
 	var nx := st.duplicate()
+	if fps < 40.0 and bool(st.get("cpu_bound", false)):
+		# кадр ждёт процессор (скрипты, анимации, подготовку отрисовки): разрешение, землю, резкость и сглаживание
+		# не трогаем — они нагружают видеочип, который и так простаивает. Снимаются только тени солнца (у них
+		# своя отрисовка всех предметов — работа и для процессора); раньше сниженное разрешение — назад к пределу
+		if bool(st.shadows):
+			nx.shadows = false
+		elif float(st.scale) < float(st.cap) - 0.001 and may_raise:
+			nx.scale = minf(float(st.cap), float(st.scale) + 0.04)
+		return nx
 	if fps < 40.0:
 		if bool(st.msaa):
 			nx.msaa = false
@@ -20414,6 +20511,8 @@ func _run_test() -> void:
 			over += 0 if okk else 1
 			print("[perf] %s: наибольшее %s при бюджете %s — %s" % [PERF_NAMES[k], ("%.2f" % worst[k]) if k == "cpu_ms" else str(int(worst[k])), str(PERF_BUDGET[k]), "в бюджете" if okk else "ПРЕВЫШЕНО"])
 		print("[perf] итог: превышений %d" % over)
+		if BCWeaponHold.psi_check:
+			print("[perf] локоть: короткий поиск расходится с полным перебором в %d из %d случаев; расхождение, шагов по 10°: %s" % [BCWeaponHold.psi_miss, BCWeaponHold.psi_n, str(BCWeaponHold.psi_gaps)])
 		get_tree().quit()
 		return
 	if test == "case":

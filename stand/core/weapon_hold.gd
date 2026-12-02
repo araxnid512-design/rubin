@@ -1114,17 +1114,81 @@ func _eval(side: String, S: Vector3, wrist: Vector3, H: Basis, bo: Vector3, bf: 
 	return [c, ang, el]
 
 
-## лучший поворот локтя для запястья и кисти: [psi, цена, углы]
+## лучший поворот локтя для запястья и кисти: [psi, цена, углы]. Углы — сетка −30…120° через 10°.
+## Каждый кадр перебирать все 16 углов на каждую руку — треть всех скриптов в бою (на телефоне ~1 мс на стрелка),
+## а локоть от кадра к кадру почти не уходит (цена ещё и штрафует скачок). Поэтому в кадре — пять углов рядом с
+## прошлым и три дальних (края и середина сетки); лучший оказался на краю окна — окно идёт дальше, пока цена
+## падает; раз в 4 кадра — полный перебор (дальний перескок локтя запаздывает не больше чем на 3 кадра). Проверка совпадения с полным перебором — --as-test=hold (psi_check).
+static var psi_check := false          ## проверки: считать и полный перебор, сравнивать
+static var psi_miss := 0
+static var psi_n := 0
+static var psi_gaps := {}
+var _psi_cd := {"R": 0, "L": 0}
+
+
+func _psi_at(i: int, side: String, S: Vector3, wrist: Vector3, H: Basis, bo: Vector3, bf: Vector3, bu: Vector3, br: Vector3, prev: float) -> Array:
+	var psi := deg_to_rad(-30.0 + i * 10.0)
+	var r := _eval(side, S, wrist, H, bo, bf, bu, br, psi)
+	var c: float = r[0]
+	if prev > -90.0:
+		c += (psi - prev) * (psi - prev) * 6.0        # не дёргать локоть между кадрами
+	return [psi, c, r[1]]
+
+
 func _best_psi(side: String, S: Vector3, wrist: Vector3, H: Basis, bo: Vector3, bf: Vector3, bu: Vector3, br: Vector3, prev := -99.0) -> Array:
 	var best := [0.0, 1e12, []]
+	if prev > -90.0 and int(_psi_cd.get(side, 0)) > 0:
+		_psi_cd[side] = int(_psi_cd[side]) - 1
+		var i0 := clampi(int(round((rad_to_deg(prev) + 30.0) / 10.0)), 0, 15)
+		var lo := maxi(0, i0 - 2)
+		var hi := mini(15, i0 + 2)
+		var bi := lo
+		for i in range(lo, hi + 1):
+			var r := _psi_at(i, side, S, wrist, H, bo, bf, bu, br, prev)
+			if float(r[1]) < float(best[1]):
+				best = r
+				bi = i
+		while bi == lo and lo > 0:
+			lo -= 1
+			var r := _psi_at(lo, side, S, wrist, H, bo, bf, bu, br, prev)
+			if float(r[1]) >= float(best[1]):
+				break
+			best = r
+			bi = lo
+		while bi == hi and hi < 15:
+			hi += 1
+			var r := _psi_at(hi, side, S, wrist, H, bo, bf, bu, br, prev)
+			if float(r[1]) >= float(best[1]):
+				break
+			best = r
+			bi = hi
+		# дальние углы (края и середина сетки): изредка лучший локоть перескакивает на другой край — при вскидывании
+		# оружия; так он находится в тот же кадр, а не через несколько
+		for i in [0, 7, 15]:
+			if i < lo or i > hi:
+				var r := _psi_at(i, side, S, wrist, H, bo, bf, bu, br, prev)
+				if float(r[1]) < float(best[1]):
+					best = r
+					bi = i
+		if psi_check:
+			var full := _best_psi_full(side, S, wrist, H, bo, bf, bu, br, prev)
+			psi_n += 1
+			if not is_equal_approx(float(full[0]), float(best[0])):
+				psi_miss += 1
+				var gap := absf(rad_to_deg(float(full[0]) - float(best[0])))
+				psi_gaps[int(round(gap / 10.0))] = int(psi_gaps.get(int(round(gap / 10.0)), 0)) + 1
+		return best
+	if prev > -90.0:
+		_psi_cd[side] = 3
+	return _best_psi_full(side, S, wrist, H, bo, bf, bu, br, prev)
+
+
+func _best_psi_full(side: String, S: Vector3, wrist: Vector3, H: Basis, bo: Vector3, bf: Vector3, bu: Vector3, br: Vector3, prev: float) -> Array:
+	var best := [0.0, 1e12, []]
 	for i in 16:
-		var psi := deg_to_rad(-30.0 + i * 10.0)
-		var r := _eval(side, S, wrist, H, bo, bf, bu, br, psi)
-		var c: float = r[0]
-		if prev > -90.0:
-			c += (psi - prev) * (psi - prev) * 6.0        # не дёргать локоть между кадрами
-		if c < float(best[1]):
-			best = [psi, c, r[1]]
+		var r := _psi_at(i, side, S, wrist, H, bo, bf, bu, br, prev)
+		if float(r[1]) < float(best[1]):
+			best = r
 	return best
 
 

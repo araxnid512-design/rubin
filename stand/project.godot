@@ -99,3 +99,11 @@ wet_k={
 "type": "float",
 "value": 0.0
 }
+bl_hole={
+"type": "vec4",
+"value": Vector4(0.5, 0.5, 0, 0)
+}
+bl_hole_y={
+"type": "float",
+"value": -100.0
+}

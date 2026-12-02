@@ -54,8 +54,8 @@ uniform float rusty = 0.0;
 uniform bool sheet = false;           // кровля из листов профнастила: волна вдоль ската, листы разного тона, нахлёсты
 uniform float storey = 3.3;
 uniform float cut_y = 1000.0;
-uniform vec4 hole = vec4(0.5, 0.5, 0.0, 0.0);
-uniform float hole_y = -100.0;
+global uniform vec4 bl_hole;          // окно вокруг героя — общий параметр всех построек (ULBlock.set_hole)
+global uniform float bl_hole_y;
 varying vec3 wpos;
 varying vec3 wnrm;
 void vertex() {
@@ -68,9 +68,9 @@ void fragment() {
 	if (wpos.y > cut_y) { discard; }
 #endif
 	// окно вокруг героя: всё, что между ним и камерой и выше его ног, растворяется кругом
-	if (hole.z > 0.0 && wpos.y > hole_y && -VERTEX.z < hole.w) {
-		vec2 d = (SCREEN_UV - hole.xy) * vec2(VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, 1.0);
-		float r = length(d) / hole.z;
+	if (bl_hole.z > 0.0 && wpos.y > bl_hole_y && -VERTEX.z < bl_hole.w) {
+		vec2 d = (SCREEN_UV - bl_hole.xy) * vec2(VIEWPORT_SIZE.x / VIEWPORT_SIZE.y, 1.0);
+		float r = length(d) / bl_hole.z;
 		if (r < 1.0 && dith(FRAGCOORD.xy) > smoothstep(0.62, 1.0, r)) { discard; }
 	}
 	vec3 an = abs(wnrm);
@@ -349,17 +349,27 @@ static func set_cut(y: float) -> void:
 			(m as ShaderMaterial).set_shader_parameter("cut_y", y)
 
 
+## Окно вокруг героя — общие параметры шейдеров (global uniform bl_hole, bl_hole_y в project.godot): два вызова на
+## кадр вместо четырёх на каждый материал построек (раньше ~0,2 мс на кадр, на телефоне втрое больше)
+static var _hole_last := Vector4(-1, -1, -1, -1)
+static var _hole_y_last := -1e9
+
+
+## новая локация: окна нет, пока её постройки сами его не поставят (параметр общий и переживает смену сцены)
+static func hole_reset() -> void:
+	_hole_last = Vector4(-1, -1, -1, -1)
+	_hole_y_last = -1e9
+	set_hole(Vector2(0.5, 0.5), 0.0, 0.0, -100.0)
+
+
 static func set_hole(screen: Vector2, radius: float, depth: float, feet_y: float) -> void:
-	for k in mats:
-		var m = mats[k]
-		if m is ShaderMaterial:
-			(m as ShaderMaterial).set_shader_parameter("hole", Vector4(screen.x, screen.y, radius, depth))
-			(m as ShaderMaterial).set_shader_parameter("hole_y", feet_y)
-	for k in cut_mats:
-		var m = cut_mats[k]
-		if m is ShaderMaterial:
-			(m as ShaderMaterial).set_shader_parameter("hole", Vector4(screen.x, screen.y, radius, depth))
-			(m as ShaderMaterial).set_shader_parameter("hole_y", feet_y)
+	var h := Vector4(screen.x, screen.y, radius, depth)
+	if h != _hole_last:
+		_hole_last = h
+		RenderingServer.global_shader_parameter_set(&"bl_hole", h)
+	if feet_y != _hole_y_last:
+		_hole_y_last = feet_y
+		RenderingServer.global_shader_parameter_set(&"bl_hole_y", feet_y)
 
 
 # ---------------- блок: система координат ----------------
