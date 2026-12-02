@@ -84,8 +84,9 @@ function genBg(theme, night) {
   for (let i = 0; i < 9; i++) { const p = [r() * 170, -r() * 170]; const c = [p[0], p[1]]; for (let j = 0; j < 4; j++) { p[0] += r() * 24 - 12; p[1] += r() * 22 - 5; c.push(p[0], p[1]); } o.cracks.push(c); }
   for (let i = 0; i < 9; i++) o.veins.push([r() * 60 + 10, 30 - r() * 20, r() * 200 - 40, -r() * 160, 40 + r() * 170, -60 - r() * 150, 30 + r() * 180, -r() * 200]);
   o.pat = groundPattern(T, r);
+  o.rain = !T.snow && (theme === 'forest' || theme === 'port' || (night && theme === 'highway')) ? Array.from({length: 130}, () => ({x: r(), y: r(), s: .7 + r() * .6})) : null;
   o.flakes = T.snow ? Array.from({length: 90}, () => ({x: r(), y: r(), s: .6 + r() * 1.6, p: r() * 6})) : null;
-  o.ash = T.snow ? null : Array.from({length: 40}, () => ({x: r(), y: r(), s: .5 + r() * 1.3, p: r() * 6, e: r() < .35}));
+  o.ash = T.snow || o.rain ? null : Array.from({length: 40}, () => ({x: r(), y: r(), s: .5 + r() * 1.3, p: r() * 6, e: r() < .35}));
   return o;
 }
 function midItem(th, x, r, pk) {
@@ -480,6 +481,7 @@ function drawUnit(g, u) {
   if (u.dead) {
     const k = Math.min(1, u.dead * 3.5);
     g.globalAlpha = clamp((life - u.dead) / .8, 0, 1);
+    if (u.blown && !d.mech && !d.boss && !d.fly && !d.nest) { const q = Math.min(1, u.dead * 2.2); g.translate(u.blowDir * (1 - (1 - q) * (1 - q)) * 18, -Math.sin(q * Math.PI) * 13); } // отброшен взрывом
     if (d.fly) g.rotate(dir * k * .9);
     else if (u.side === 0 && !d.mech && DRAW[u.id] !== drawSoldier) g.rotate(-dir * k * 1.45);
     else if (u.side === 1) { if (!d.boss && !d.nest) g.rotate(dir * k * .5); g.scale(1, 1 - k * .45); }
@@ -590,6 +592,16 @@ function drawFx(g) {
       case 'mflash': mflash(g, f.x, f.y, f.s); break;
       case 'ring': g.strokeStyle = `rgba(255,240,210,${.6 * (1 - k)})`; g.lineWidth = 3 * (1 - k) + .5; g.beginPath(); g.ellipse(f.x, f.y, f.r * k, f.r * k * .7, 0, 0, 6.28); g.stroke(); break;
       case 'flash': glow(g, f.x, f.y, f.r * (.6 + .4 * k), f.c, 1 - k); break;
+      case 'fball': { // огненный шар: клубы от бело-жёлтого к тёмно-красному, поднимаются и гаснут
+        const e = 1 - (1 - k) * (1 - k), R0 = f.r * (.3 + .7 * e);
+        for (let i = 0; i < 7; i++) {
+          const a = f.seed * 6.28 + i * .9, d = i ? R0 * .5 : 0, px = f.x + Math.cos(a) * d, py = f.y - R0 * .25 - Math.abs(Math.sin(a)) * d * .7 - k * f.r * .5;
+          const r = R0 * (i ? .5 : .68) * (1 - k * .25), hot = clamp(1 - k * 1.6 - i * .05, 0, 1);
+          circ(g, px, py, r, `rgba(${Math.round(120 + 135 * Math.min(1, hot + .4))},${Math.round(40 + 190 * hot)},${Math.round(20 + 150 * hot * hot)},${(1 - k) * .85})`);
+        }
+        if (k < .5) glow(g, f.x, f.y - R0 * .3, R0 * 2.2, '#ffc060', (1 - k * 2) * .9);
+        break;
+      }
       case 'beam': {
         g.save(); g.globalCompositeOperation = 'lighter'; const w = 12 * (1 - k) + 1;
         ln(g, [f.x, f.y, f.x2, f.y2], w * 2.2, `rgba(255,60,220,${.35 * (1 - k)})`); ln(g, [f.x, f.y, f.x2, f.y2], w, `rgba(255,120,240,${.8 * (1 - k)})`); ln(g, [f.x, f.y, f.x2, f.y2], w * .35, `rgba(255,255,255,${1 - k})`);
@@ -643,6 +655,7 @@ function drawFx(g) {
     for (const p of B.parts) {
       if (!!p.add !== !!add) continue;
       const a = 1 - p.t / p.life, c = p.col;
+      if (p.mag) { g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.globalAlpha = Math.min(1, a * 2); g.fillStyle = '#2c2a22'; g.fillRect(-1.2, -2.6, 2.4, 5.2); g.restore(); g.globalAlpha = 1; continue; }
       if (p.gun) { g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.globalAlpha = Math.min(1, a * 2); g.fillStyle = '#25272a'; g.fillRect(-8, -1.3, p.gun === 'rpg' ? 20 : p.gun === 'sniper' ? 22 : 15, p.gun === 'rpg' ? 4 : 2.6); g.fillRect(-2, 0, 2.5, 4); g.restore(); g.globalAlpha = 1; continue; }
       if (p.plus) { g.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${a})`; g.fillRect(p.x - 3, p.y - 1, 6, 2); g.fillRect(p.x - 1, p.y - 3, 2, 6); continue; }
       g.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${p.smoke ? a * .5 : a})`;
@@ -654,6 +667,59 @@ function drawFx(g) {
   g.textAlign = 'center';
   for (const f of B.fx) if (f.k === 'text') { const k = f.t / f.life; g.globalAlpha = 1 - k * k; g.font = `800 ${f.big ? 16 : 13}px system-ui,sans-serif`; g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeText(f.s, f.x, f.y - k * 26); g.fillStyle = f.c; g.fillText(f.s, f.x, f.y - k * 26); }
   g.globalAlpha = 1;
+}
+
+// ---------- ночное освещение ----------
+// Слой темноты в половинном разрешении; вспышки, взрывы, пожары, фары и свечение пришельцев «вырезают» в нём свет
+let LC = null, LQ = null, lightSpr = null;
+function lightSprite() {
+  if (!lightSpr) {
+    lightSpr = document.createElement('canvas'); lightSpr.width = lightSpr.height = 64;
+    const q = lightSpr.getContext('2d'), gr = q.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    q.fillStyle = gr; q.fillRect(0, 0, 64, 64);
+  }
+  return lightSpr;
+}
+function drawLighting(shx, shy) {
+  if (!bg.T.night || !QUAL) return;
+  const k = .5, w = Math.ceil(W * k), h = Math.ceil(H * k);
+  if (!LC) { LC = document.createElement('canvas'); LQ = LC.getContext('2d'); }
+  if (LC.width !== w || LC.height !== h) { LC.width = w; LC.height = h; }
+  const q = LQ, spr = lightSprite();
+  q.globalCompositeOperation = 'source-over'; q.globalAlpha = 1; q.clearRect(0, 0, w, h);
+  q.fillStyle = `rgba(4,6,18,${.46 * (1 - Math.min(1, B.flash * 2))})`; q.fillRect(0, 0, w, h);
+  q.globalCompositeOperation = 'destination-out';
+  const L = (x, y, r, a) => {
+    if (a <= .02) return;
+    const R = r * zoom * k, X = ((x - camX) * zoom + shx) * k, Y = (groundY + y * zoom + shy) * k;
+    if (X < -R || X > w + R || Y < -R || Y > h + R) return;
+    q.globalAlpha = Math.min(1, a); q.drawImage(spr, X - R, Y - R, R * 2, R * 2);
+  };
+  q.globalAlpha = .55; const mr = 60 * zoom * k * 3; q.drawImage(spr, (W * bg.T.sunX - camX * zoom * .02) * k - mr, groundY * bg.T.sunY * k - mr, mr * 2, mr * 2); // луна
+  L(X0 - 40, -90, 260, .75); L(X1 + 100, -90, 280, .6); // прожекторы базы, свечение улья
+  for (const u of B.units) {
+    const d = u.def, yy = u.y - u.alt - d.h * .5;
+    if (u.dead) { if (d.mech && u.dead < 3) L(u.x, yy, 80, .5 * (1 - u.dead / 3)); continue; } // горящий остов
+    if (u.flash > 0) L(u.x + dirOf(u) * d.w * .5, yy, d.w > 40 ? 160 : 95, 1);
+    if (u.side && (d.boss || d.nest || d.jam || u.id === 'spitter' || u.id === 'bomber' || u.id === 'carrier' || u.id === 'weaver' || u.id === 'dropship')) L(u.x, yy, d.boss ? 170 : 60, .45);
+    else if (!u.side && d.mech && !d.fly) L(u.x + dirOf(u) * d.w * .6, u.y - 14, 75, .38); // фары
+    if (u.burn > 0) L(u.x, yy, 55, .6);
+  }
+  for (const p of B.proj) L(p.x, p.y, p.k === 'plasma' ? 55 : p.k === 'shell' || p.k === 'flak' ? 32 : 65, .55);
+  for (const f of B.fx) {
+    const t = f.t / f.life;
+    if (f.k === 'flash') L(f.x, f.y, f.r * 3.2, (1 - t) * 1.2);
+    else if (f.k === 'fball') L(f.x, f.y - f.r * .3, f.r * 3, (1 - t) * .8);
+    else if (f.k === 'mflash') L(f.x, f.y, 95, 1);
+    else if (f.k === 'beam' || f.k === 'rail') { L(f.x, f.y, 90, 1 - t); L(f.x2, f.y2, 130, 1 - t); L((f.x + f.x2) / 2, (f.y + f.y2) / 2, 110, (1 - t) * .8); }
+    else if (f.k === 'emp') L(f.x, f.y - 40, f.r * 1.2, (1 - t) * .8);
+    else if (f.k === 'nuke') L(f.x, -100, 900, clamp(1 - f.t / 7, 0, 1) * 1.2);
+  }
+  let n = 0; for (const p of B.parts) if (p.add && p.size > 3 && (n++ & 1) === 0) L(p.x, p.y, p.size * 7, .4 * (1 - p.t / p.life));
+  for (const c of B.drops) L(c.x, c.y - 20, 70, .5);
+  q.globalAlpha = 1; q.globalCompositeOperation = 'source-over';
+  ctx.drawImage(LC, 0, 0, W, H);
 }
 
 // ---------- кадр ----------
@@ -684,10 +750,17 @@ function render() {
   }
   // экранные слои
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawLighting(shx, shy);
   const vg = g.createRadialGradient(W / 2, H * .45, Math.min(W, H) * .4, W / 2, H * .45, Math.max(W, H) * .75);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
   if (bg.T.night) { g.fillStyle = 'rgba(10,10,40,.12)'; g.fillRect(0, 0, W, H); }
   if (bg.ash && B.mode !== 'demo') for (const f of bg.ash) { const x = ((f.x * W + time * 22 * f.s + Math.sin(time * .7 + f.p) * 20 - camX * zoom * .25) % W + W) % W, y = ((f.y * H - time * (f.e ? 30 : 10) * f.s) % H + H) % H; g.fillStyle = f.e ? `rgba(255,${150 + f.p * 10 | 0},70,${.5 + .3 * Math.sin(time * 6 + f.p)})` : 'rgba(170,165,160,.35)'; g.fillRect(x, y, f.s * 1.4, f.s * 1.4); }
+  if (bg.rain) { // косой дождь
+    g.strokeStyle = bg.T.night ? 'rgba(170,190,225,.28)' : 'rgba(200,210,225,.32)'; g.lineWidth = 1; g.beginPath();
+    for (const f of bg.rain) { const x = ((f.x * W - time * 70 * f.s - camX * zoom * .4) % W + W) % W, y = (f.y * (H + 60) + time * 560 * f.s) % (H + 60) - 30; g.moveTo(x, y); g.lineTo(x - 5 * f.s, y + 17 * f.s); }
+    g.stroke();
+    if (bg.T.night && hsh(Math.floor(time * 7), 5) > .993) { g.fillStyle = 'rgba(220,230,255,.22)'; g.fillRect(0, 0, W, H); } // молния
+  }
   if (bg.flakes) { g.fillStyle = 'rgba(245,250,255,.75)'; for (const f of bg.flakes) { const x = ((f.x * W + time * 18 * f.s + Math.sin(time + f.p) * 14 - camX * zoom * .3) % W + W) % W, y = ((f.y * H + time * 36 * f.s) % H); g.fillRect(x, y, f.s * 1.6, f.s * 1.6); } }
   if (B.mode !== 'demo' && B.base[0].hp < B.base[0].max * .3 && !B.over) {
     const rg = g.createLinearGradient(0, 0, W * .35, 0); rg.addColorStop(0, `rgba(200,20,20,${.25 + .15 * Math.sin(time * 6)})`); rg.addColorStop(1, 'rgba(200,20,20,0)');

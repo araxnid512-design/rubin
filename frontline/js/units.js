@@ -58,7 +58,24 @@ const SPAL = {
 // куда ложатся руки: g — рукоять (ближняя рука), s — цевьё (дальняя)
 const WPN = {rifle: {g: [3, 4.4], s: [10.6, 3.4]}, mg: {g: [2.6, 4.8], s: [8.4, 4.6]}, rpg: {g: [1.8, 2.4], s: [6.6, 2]},
   sniper: {g: [2.6, 4.6], s: [11.8, 3.3]}, medic: {g: [3, 4.4], s: [8.6, 3.3]}, eng: {g: [3, 4.4], s: [8.6, 3.3]}, shield: {g: [3, 4.4], s: null}};
-const SKIN = '#d6a682';
+const SKIN = '#d6a682', SKINS = ['#d6a682', '#c8946c', '#e0b590', '#b27f5a'];
+// камуфляж «цифра»: пиксельные пятна поверх светотени, свой узор для каждой формы
+function camoPat(g, P) {
+  if (!QUAL || HIT || CHAR) return null;
+  const m = gcache(g), key = 'camo' + P.uni;
+  if (m.has(key)) return m.get(key);
+  let p = null;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 12; const q = c.getContext('2d');
+    const cols = [hexMul(P.uni, .7), hexMul(P.uni, 1.25), P.camo, hexMul(P.camo, .68)];
+    let s = 11; const rn = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+    for (let y = 0; y < 12; y += 2) for (let x = 0; x < 12; x += 2) if (rn() < .55) { q.fillStyle = cols[Math.floor(rn() * 4)]; q.fillRect(x, y, 2, 2); }
+    p = g.createPattern(c, 'repeat');
+    if (p && p.setTransform && window.DOMMatrix) p.setTransform(new DOMMatrix().scale(.55));
+  } catch (e) { p = null; }
+  m.set(key, p); return p;
+}
+function camoFill(g, cp, a = .55) { if (!cp) return; g.save(); g.globalAlpha *= a; g.fillStyle = cp; g.fill(); g.restore(); }
 function glove(g, x, y, far) { circV(g, x, y, 1.75, far ? '#25261f' : '#33342b', true); }
 function woodLG(g, x, y, h) { return LG(g, '#6e4a28', x, y, x, y + h, 1.35, .6); }
 // автомат (укороченный — у медика)
@@ -123,14 +140,16 @@ function gunSaiga(g) {
   metal(g, 13, .6, 5.4, 1.8, '#1e2024'); metal(g, 17.6, .4, 1, 2.2, '#141518');
 }
 // ноги: стопы → колени по длине бедра и голени
-function legsIK(g, hipY, feet, P, kn, de) {
+function legsIK(g, hipY, feet, P, kn, de, fs = 1) {
+  const cp = camoPat(g, P);
   for (const [fx, fy, back] of feet) {
-    const [kx, ky] = ik(0, hipY, fx, fy - 1.4, 8.6, 8.6, -1);
+    const [kx, ky] = ik(0, hipY, fx, fy - 1.4, 8.6, 8.6, -fs);
     const col = back ? hexMul(P.uni, .7) : hexMul(P.uni, .9);
     limb(g, [0, hipY, kx, ky, fx, fy - 1.4], back ? 4 : 4.4, col);
+    if (cp && !back) { g.save(); g.globalAlpha *= .45; ln(g, [0, hipY, kx, ky, fx, fy - 1.4], 3.6, cp); g.restore(); }
     if (!back) ellV(g, kx + .5, ky, 1.9, 2.3, '#2a2e24', 0, true);
     const ba = back ? kn * .9 : 0, lift = fy < -.5 && !kn && !de ? (fy + .5) * .12 : 0;
-    g.save(); g.translate(fx, fy); g.rotate(ba - de * 1.2 + lift);
+    g.save(); g.translate(fx, fy); g.rotate(ba - de * 1.2 * fs + lift);
     boxV(g, -2.2, -3.3, 6.8, 3.5, 1.4, back ? '#1d1e19' : '#2a2b24');
     if (!HIT && !CHAR) { g.fillStyle = '#111210'; g.fillRect(-2.2, -.6, 6.8, .8); }
     g.restore();
@@ -140,6 +159,9 @@ function drawSoldier(g, u) {
   const id = u.id, d = u.def, P = SPAL[id] || SPAL.rifle, dead = u.dead ? Math.min(1, u.dead * 2.2) : 0, de = dead * dead * (3 - 2 * dead);
   const walking = u.walking && !dead, firing = !!u.tgt && !walking && !dead, kn = dead ? 0 : (u.kneel || 0);
   const ph = u.anim * 10.5 * (d.sp / 50), bob = walking ? -Math.abs(Math.cos(ph)) * 1.3 : 0;
+  const sd = u.sd == null ? .37 : u.sd, skin = SKINS[Math.floor(sd * 4) % 4], beard = (sd * 7) % 1 > .6, specs = (sd * 13) % 1 > .55;
+  const helm = hexMul(P.helm, .88 + ((sd * 17) % 1) * .26);
+  const fs = dead && (u.blown ? u.blowDir < 0 : (sd * 5) % 1 < .3) ? -1 : 1; // −1 — падает лицом вниз
   // поза: стоя / шаг → на колене → навзничь
   const hipY = lerp(lerp(-17 + bob, -9.6, kn), -3.2, de), feet = [];
   for (const back of [1, 0]) {
@@ -147,12 +169,12 @@ function drawSoldier(g, u) {
     if (walking) { const p = ph + (back ? Math.PI : 0); fx = Math.sin(p) * 5.6; fy = -Math.max(0, Math.cos(p)) * 3.4; }
     else if (firing) { fx = back ? -4.2 : 4.6; fy = 0; }
     else { fx = back ? -1.6 : 2.6; fy = 0; }
-    fx = lerp(lerp(fx, back ? -7.4 : 8.6, kn), back ? 14.6 : 16.4, de); fy = lerp(lerp(fy, back ? -1.6 : 0, kn), back ? -1 : 0, de);
+    fx = lerp(lerp(fx, back ? -7.4 : 8.6, kn), (back ? 14.6 : 16.4) * fs, de); fy = lerp(lerp(fy, back ? -1.6 : 0, kn), back ? -1 : 0, de);
     feet.push([fx, fy, back]);
   }
-  legsIK(g, hipY, feet, P, kn, de);
+  legsIK(g, hipY, feet, P, kn, de, fs);
   g.save();
-  const lean = (walking ? .08 + Math.sin(ph * 2) * .015 : firing ? -.02 : 0) - (id === 'rpg' ? 0 : u.rec * .05) + kn * .05 - de * 1.5;
+  const lean = (walking ? .08 + Math.sin(ph * 2) * .015 : firing ? -.02 : 0) - (id === 'rpg' ? 0 : u.rec * .05) + kn * .05 - de * 1.5 * fs;
   g.translate(0, hipY); g.rotate(lean);
   if (!dead && !walking) g.scale(1, 1 + Math.sin(u.anim * 2.3) * .014); // дыхание
   g.translate(0, 17);
@@ -164,31 +186,35 @@ function drawSoldier(g, u) {
   if (id === 'rifle') ln(g, [-8.6, -33, -10 - Math.sin(u.anim * 3) * .8 - (walking ? 1.5 : 0), -44], .6, C('#1e1f1a')); // антенна рации
   // корпус
   polyV(g, [-4.6, -17.6, -5.4, -28.8, -3.6, -31.4, 3.4, -31.4, 5.2, -29, 4.4, -17.6], P.uni);
-  if (QUAL && !HIT && !CHAR) { g.fillStyle = P.camo; for (const [x, y, rx, ry] of [[-2.6, -26, 1.8, 1], [2.2, -20.4, 1.6, .9], [-1, -19.4, 1.2, .7]]) { g.beginPath(); g.ellipse(x, y, rx, ry, .4, 0, 6.28); g.fill(); } }
+  camoFill(g, camoPat(g, P));
   boxV(g, -5, -29.8, 10.4, 10.6, 2, P.vest);
   for (let i = 0; i < 3; i++) boxV(g, -4 + i * 3.1, -22.6, 2.7, 3.7, .6, hexMul(P.vest, .8), true);
   ln(g, [-3.2, -29.8, -2.4, -31.4], 1.2, C(hexMul(P.vest, .8)));
   g.fillStyle = C('#22241c'); g.fillRect(-4.8, -18.8, 9.4, 1.7);
   boxV(g, -6.2, -19.6, 3, 3.8, .6, hexMul(P.vest, .9), true);
+  rr(g, -4.6, -30.2, 2.6, 2.8, .5, C('#34402a')); if (!HIT && !CHAR) { g.fillStyle = '#c8a830'; g.fillRect(-4.3, -28.9, 2, .55); g.fillStyle = '#7a1e1e'; g.fillRect(-4.3, -28.2, 2, .45); } // шеврон
   if (id === 'medic') { boxV(g, 2.4, -19.4, 4, 3.6, .8, '#e4e0d2', true); g.fillStyle = C('#c83030'); g.fillRect(3.9, -18.8, 1, 2.4); g.fillRect(3.2, -18.1, 2.4, 1); }
   shine(g, -2, -27.6, 1.6, 3, .14);
   // голова: следит за целью, в покое осматривается
   const look = dead ? 0 : clamp(u.aim, -1, .5) * .35 + (!firing && !walking ? Math.sin(u.anim * .7) * .12 : 0);
   g.save(); g.translate(1, -31); g.rotate(look); g.translate(-1, 31);
-  boxV(g, -.2, -33.2, 2.8, 2.8, .8, hexMul(SKIN, .82), true);
-  circV(g, 1, -35.3, 3.5, SKIN);
-  poly(g, [4.1, -36, 5.4, -34.6, 4.2, -34.1], C(hexMul(SKIN, .9)));
-  ell(g, 3.2, -32.7, 1.5, .95, C(hexMul(SKIN, .88)));
-  ell(g, -.1, -35, .75, 1.1, C(hexMul(SKIN, .78)));
+  boxV(g, -.2, -33.2, 2.8, 2.8, .8, hexMul(skin, .82), true);
+  circV(g, 1, -35.3, 3.5, skin);
+  poly(g, [4.1, -36, 5.4, -34.6, 4.2, -34.1], C(hexMul(skin, .9)));
+  ell(g, 3.2, -32.7, 1.5, .95, C(hexMul(skin, .88)));
+  ell(g, -.1, -35, .75, 1.1, C(hexMul(skin, .78)));
+  if (beard && !HIT && !CHAR) { g.fillStyle = 'rgba(52,36,24,.55)'; g.beginPath(); g.moveTo(1, -33.8); g.lineTo(4.7, -33.6); g.lineTo(4.2, -31.8); g.lineTo(1.4, -31.5); g.fill(); }
   if (!dead) { circ(g, 3.4, -35.8, .48, C('#16140f')); ln(g, [2.6, -36.8, 4.2, -36.9], .45, C('#3a2a1c')); }
   else ln(g, [2.7, -35.8, 4, -35.8], .45, C('#3a2a1c'));
+  if (specs && id !== 'shield') { rr(g, 2.2, -36.5, 3.2, 1.4, .6, C('rgba(18,22,26,.9)')); shine(g, 3.6, -36.1, .8, .3, .5); }
   if (id === 'shield') { // штурмовой шлем с забралом
     g.beginPath(); g.moveTo(-3.2, -33.6); g.quadraticCurveTo(-3.8, -41, 1.6, -41); g.quadraticCurveTo(6.4, -40.8, 5.8, -35.6); g.lineTo(-2.4, -33); g.closePath(); g.fillStyle = RG(g, P.helm, 0, -38, 6.5); g.fill(); ol(g);
     rr(g, 3.2, -38, 3.4, 6.2, 1.4, HIT ? '#fff' : CHAR ? '#222' : 'rgba(40,56,66,.86)'); shine(g, 4.4, -36.6, .7, 1.6, .4);
   } else {
     g.beginPath(); g.moveTo(-3, -34.2); g.quadraticCurveTo(-3.4, -40.4, 1.6, -40.5); g.quadraticCurveTo(5.7, -40.3, 5.3, -36.3); g.lineTo(4.6, -36); g.lineTo(-2.4, -33.6); g.closePath();
-    g.fillStyle = RG(g, P.helm, 0, -38, 6.5); g.fill(); ol(g);
-    ln(g, [-2.8, -36.6, 4.9, -37.4], .8, C(hexMul(P.helm, .7)));
+    g.fillStyle = RG(g, helm, 0, -38, 6.5); g.fill(); ol(g);
+    ln(g, [-2.8, -36.6, 4.9, -37.4], .8, C(hexMul(helm, .7)));
+    if (id !== 'sniper') { circV(g, -.3, -35.2, 1.7, '#2a2c2e', true); if (id === 'rifle' || id === 'eng') ln(g, [-.3, -34, 1.6, -32.4, 3.8, -32.6], .45, C('#1e2022')); } // гарнитура
     ln(g, [-.4, -34.4, 2.8, -31.8], .5, C('#1e1f1a'));
     shine(g, .4, -39.2, 1.8, .9, .3);
     if (id === 'medic') { circ(g, .6, -38.3, 1.5, C('#e8e4d8')); g.fillStyle = C('#c83030'); g.fillRect(.25, -39.4, .7, 2.2); g.fillRect(-.5, -38.65, 2.2, .7); }
@@ -204,11 +230,21 @@ function drawSoldier(g, u) {
     g.restore(); return;
   }
   const W = WPN[id], reload = id === 'rpg' ? clamp((u.cd - d.rate * .45) / (d.rate * .3), 0, 1) : 0;
-  const a = u.aim - u.rec * .1 + reload * .55 + (walking ? Math.sin(ph) * .045 : Math.sin(u.anim * 1.3) * .012);
+  const rl = u.rl > 0 && W.s ? 1 - u.rl / 1.4 : -1; // смена магазина: отстегнуть, достать новый из подсумка, вставить
+  const a = u.aim - u.rec * .1 + reload * .55 + (rl >= 0 ? Math.sin(rl * Math.PI) * .45 : 0) + (walking ? Math.sin(ph) * .045 : Math.sin(u.anim * 1.3) * .012);
+  let sh = W.s, magIn = false;
+  if (rl >= 0) {
+    const mw = [6.4, 4.2], po = [1.4, 10.4];
+    if (rl < .2) sh = [lerp(W.s[0], mw[0], rl / .2), lerp(W.s[1], mw[1], rl / .2)];
+    else if (rl < .45) sh = [lerp(mw[0], po[0], (rl - .2) / .25), lerp(mw[1], po[1], (rl - .2) / .25)];
+    else if (rl < .72) { sh = [lerp(po[0], mw[0], (rl - .45) / .27), lerp(po[1], mw[1] + 1.5, (rl - .45) / .27)]; magIn = true; }
+    else if (rl < .85) sh = [mw[0], mw[1] + (rl < .78 ? 1.4 : 0)];
+    else sh = [lerp(mw[0], W.s[0], (rl - .85) / .15), lerp(mw[1], W.s[1], (rl - .85) / .15)];
+  }
   // дальняя рука держит щит (штурмовик) — рисуется до оружия
   if (id === 'shield') { const [ex, ey] = ik(1.2, -28.6, 10.6, -22, 6.2, 6.4, 1); limb(g, [1.2, -28.6, ex, ey, 10.6, -22], 3, hexMul(P.uni, .68)); }
   g.save(); g.translate(0, -28); g.rotate(a); g.translate(-u.rec * 2.2, 0);
-  if (W.s) { const [ex, ey] = ik(1.2, -.6, W.s[0], W.s[1], 6.2, 6.4, 1); limb(g, [1.2, -.6, ex, ey, W.s[0], W.s[1]], 3, hexMul(P.uni, .68)); glove(g, W.s[0], W.s[1], 1); }
+  if (sh) { const [ex, ey] = ik(1.2, -.6, sh[0], sh[1], 6.2, 6.4, 1); limb(g, [1.2, -.6, ex, ey, sh[0], sh[1]], 3, hexMul(P.uni, .68)); if (magIn) { g.save(); g.translate(sh[0], sh[1]); g.rotate(.3); boxV(g, -1, -2.6, 2.4, 5, .5, id === 'mg' ? '#4c5434' : '#6a4224', true); g.restore(); } glove(g, sh[0], sh[1], 1); }
   if (id === 'rifle') gunAK(g); else if (id === 'medic' || id === 'eng') gunAK(g, 1); else if (id === 'mg') gunPKM(g, u);
   else if (id === 'rpg') gunRPG(g, u, d); else if (id === 'sniper') gunSVD(g); else gunSaiga(g);
   const [ex2, ey2] = ik(-.6, .2, W.g[0], W.g[1], 5.6, 5.5, 1);

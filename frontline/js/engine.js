@@ -168,7 +168,7 @@ function spawn(side, id, x, noElite) {
   const u = {side, id, def, x: x != null ? x : side ? X1 + 25 : X0 - 15, y: rnd(5, 30), alt, alt0: alt,
     hp: def.hp * hm, max: def.hp * hm, dmg: def.dmg * dm, cd: rnd(.1, .6), anim: R() * 10, walking: false, elite,
     rec: 0, flash: 0, hit: 0, stun: 0, dead: 0, hcd: 0, drop: 0, tgt: null, step: 0, vis: 0, spT: def.spawnT || 0,
-    aim: def.piv ? .25 : 0, born: 0, kick: 0, shots: 0, cd2: 1, bashCd: 0, burn: 0};
+    aim: def.piv ? .25 : 0, sd: R(), born: 0, kick: 0, shots: 0, cd2: 1, bashCd: 0, burn: 0};
   B.units.push(u);
   if (side && def.dig && !noElite) { u.dig = 1; u.emergeX = X0 + rnd(150, 330); } // копатель уходит под землю
   if (side && def.jam && B.mode !== 'demo' && !B.jamSeen) { B.jamSeen = 1; banner('ПОМЕХИ', 'Глушитель замедляет способности и исследования — уничтожьте его', 'bad'); }
@@ -237,13 +237,14 @@ function splash(x, y, r, a, side, src, groundOnly) {
   for (const e of B.units) {
     if (e.side === side || e.dead || e.drop > 0 || (groundOnly && e.def.fly)) continue;
     const ey = e.y - e.alt - e.def.h * .4, dd = Math.hypot(e.x - x, (ey - y) * 1.25) - e.def.w * .3;
-    if (dd < r) damage(e, a * (1 - .5 * Math.max(0, dd) / r), src);
+    if (dd < r) { e.blast = B.t; e.blastX = x; damage(e, a * (1 - .5 * Math.max(0, dd) / r), src); }
   }
   const b = side ? 0 : 1, bx = b ? X1 + 30 : X0 - 20;
   if (Math.abs(x - bx) < r + 40 && y > -260) damage(BT[b], a * .8, src);
 }
 function kill(u) {
   u.dead = .001; u.hp = 0;
+  if (u.blast === B.t) { u.blown = 1; u.blowDir = u.x >= u.blastX ? 1 : -1; } // убит взрывом — отбросит
   const cy = u.y - u.alt - u.def.h * .5;
   if (u.side === 1) {
     B.kills++;
@@ -279,6 +280,8 @@ function explode(x, y, r, col) {
   const big = r > 70;
   B.fx.push({k: 'ring', x, y, r: r * 1.3, t: 0, life: .35});
   B.fx.push({k: 'flash', x, y, r: r * 1.8, t: 0, life: .18, c: col || '#ffb050'});
+  if (!col && QUAL) B.fx.push({k: 'fball', x, y, r: r * .55, t: 0, life: .5 + Math.min(.4, r / 300), seed: R()});
+  if (big || r > 45) for (let i = 0; i < (big ? 5 : 3); i++) part(x, y - 4, rnd(-1, 1) * r * 3, rnd(-r * 6, -r * 3), rnd(.9, 1.5), rnd(2, 3), [36, 32, 28], {g: 700, floor: rnd(10, 30), trail: 1}); // обломки с дымным следом
   for (let i = 0; i < Math.min(60, r / 2.5); i++) { const a = rnd(0, 6.28), s = rnd(.3, 1) * r * 4; part(x, y, Math.cos(a) * s, Math.sin(a) * s * .7 - r, rnd(.2, .45), rnd(3, 7) * r / 50, col ? [200, 80, 255] : [255, ri(120, 200), 40], {add: 1, drag: 4, grow: -8}); }
   for (let i = 0; i < Math.min(26, r / 7); i++) smoke(x + rnd(-r / 3, r / 3), y - rnd(0, r / 3), rnd(7, 12) * r / 60, rnd(1, 2.2));
   for (let i = 0; i < Math.min(20, r / 8); i++) part(x, y, rnd(-1, 1) * r * 4, rnd(-r * 7, -r * 2), rnd(.6, 1.2), rnd(1.5, 3), [40, 36, 30], {g: 900, floor: 30});
@@ -340,7 +343,7 @@ function rail(u) {
 }
 function fire(u, t) {
   const d = u.def, m = muzzle(u);
-  u.rec = 1; u.flash = .07;
+  u.rec = 1; u.flash = .07; u.fired = (u.fired || 0) + 1;
   if (d.cloak) u.vis = 2;
   if (d.fire === 'rail') { rail(u); sfx('rail', u.x); return; }
   if (d.fire === 'kamikaze') { // FPV-дрон врезается и взрывается
@@ -506,6 +509,10 @@ function updUnit(u, dt) {
     const tw = tgt ? 1 : 0, t0 = u.turn || 0;
     u.turn = clamp(t0 + Math.sign(tw - t0) * dt / 1.1, 0, 1); u.face = u.turn > .5 ? -1 : 1;
     if (u.turn !== t0 && R() < dt * 10) part(u.x + rnd(-30, 30), u.y - 1, rnd(-30, 30), rnd(-24, -6), rnd(.5, .9), rnd(3, 5), [124, 110, 88], {grow: 10, drag: 2, smoke: 1});
+  }
+  if (d.piv && !d.mech && !u.side && u.id !== 'rpg') { // после стрельбы боец меняет магазин
+    if (u.rl > 0) { u.rl -= dt; if (tgt) u.rl = 0; }
+    else if (!tgt && (u.fired || 0) >= 6) { u.rl = 1.4; u.fired = 0; const sc = d.sc || 1; part(u.x + 7 * sc, u.y - u.alt - 22 * sc + kneelDY(u), rnd(5, 25), -30, 2.4, 1, [40, 38, 30], {g: 700, floor: u.y, mag: 1, rot: .3, vr: rnd(-6, 6), drag: .5}); }
   }
   if (d.kneel) { const kw = !u.walking && (tgt || u.healing) ? 1 : 0; u.kneel = (u.kneel || 0) + (kw - (u.kneel || 0)) * Math.min(1, dt * 6); }
   if (d.w2 && (u.cd2 -= dt) <= 0) { // второе оружие: пулемёт на башне, пушка, ракеты дрона
@@ -679,6 +686,7 @@ function updFx(dt) {
     if (p.t >= p.life) { B.parts.splice(i, 1); continue; }
     if (p.drag) { const k = Math.max(0, 1 - p.drag * dt); p.vx *= k; p.vy *= k; }
     p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.size = Math.max(.2, p.size + p.grow * dt);
+    if (p.trail && p.y < (p.floor || 0) - 2 && R() < dt * 30) part(p.x, p.y, rnd(-8, 8), rnd(-20, -5), rnd(.5, .9), rnd(2, 3.5), [72, 66, 60], {grow: 7, drag: 1.5, smoke: 1});
     if (p.floor != null && p.y > p.floor) { p.y = p.floor; p.vy *= -.25; p.vx *= .5; }
     if (p.vr) { p.rot += p.vr * dt; if (p.floor != null && p.y >= p.floor - .5) { p.vr *= .8; p.vx *= .9; } }
   }
@@ -892,7 +900,7 @@ function nukeBlast(n) {
   for (let i = 0; i < 6; i++) decal(x + rnd(-r * .8, r * .8), rnd(8, 30), rnd(60, 110), 'scorch');
   for (const e of B.units) {
     if (e.dead) continue;
-    const d = Math.abs(e.x - x);
+    const d = Math.abs(e.x - x); e.blast = B.t; e.blastX = x;
     if (e.side === 1 && d < r) damage(e, n.dmg * (1 - .5 * d / r) + (e.def.boss ? e.max * .25 : 0), {def: {}});
     else if (e.side === 0 && d < r * .35) damage(e, e.max * .6, {def: {}});
   }
