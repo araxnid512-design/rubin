@@ -12163,6 +12163,346 @@ func _arm_audit() -> void:
 	print("[arm] проверено сочетаний %d, с замечаниями %d" % [rows, bad])
 
 
+## Раскадровка героя с оружием для фотоотчёта (--as-test=gunview, --as-arm=id,id; --as-out=папка):
+## по каждому оружию — покой, наготове на ходу, бег, прицел, выстрел покадрово (время замедлено), перезарядка
+## по долям, шаг назад и боком с огнём, и для сравнения — кадр игровой камерой. Кадры — своей камерой у героя
+## (спереди-справа, 3,2 м), вырезка вокруг героя; время на снимке стоит (Engine.time_scale = 0).
+func _gun_view() -> void:
+	DirAccess.make_dir_recursive_absolute(out)
+	hp_lock = true
+	_hud.visible = false
+	var ids := []
+	for id in ULItems.ITEMS:
+		var dd: Dictionary = ULItems.ITEMS[id]
+		if dd.has("weapon") and String(dd.get("kind", "")) in ["primary", "pistol", "melee"]:
+			ids.append(id)
+	ids.push_front("")
+	for a9 in OS.get_cmdline_user_args():
+		if a9.begins_with("--as-arm="):
+			ids = Array(a9.trim_prefix("--as-arm=").split(","))
+	var parts := "rest,move,aim,fire,reload,dir"
+	for a9 in OS.get_cmdline_user_args():
+		if a9.begins_with("--as-seq="):
+			parts = a9.substr(9)
+	var home_p := Vector3(-30, 0.05, 40)
+	var mc := Camera3D.new()
+	player.add_child(mc)
+	mc.fov = 30.0
+	var view := {"v": "q"}
+	var place_cam := func() -> void:
+		# q — спереди-справа, s — справа, b — сзади-справа, l — спереди-слева
+		var a: float = {"q": 0.75, "s": PI * 0.5, "b": 2.3, "l": -0.75}[String(view.v)] as float
+		var d := Vector3(sin(a), 0.0, cos(a))
+		mc.position = d * 3.4 + Vector3.UP * 1.45
+		mc.look_at(player.global_position + Vector3.UP * 1.05, Vector3.UP)
+		mc.current = true
+	var shot := func(nm: String) -> void:
+		var was := Engine.time_scale
+		Engine.time_scale = 0.0
+		if rig.hold.node != null:
+			var wp: Vector3 = player.global_basis.inverse() * (rig.hold.node.global_position - player.global_position)
+			print("[gunview] кадр %s: стойка %s, достано %.2f, оружие (вправо %.2f, вверх %.2f, вперёд %.2f), шаг «%s», ладони %.1f / %.1f см" % [nm, rig.hold.stance_now(), rig.hold.drawn, -wp.x, wp.y, wp.z, rig.hold.reload_step, rig.hold.err_r * 100.0, rig.hold.err_l * 100.0])
+		place_cam.call()
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var w := img.get_width()
+		var h := img.get_height()
+		var cw := int(h * 0.8)
+		img = img.get_region(Rect2i(w / 2 - cw / 2, 0, cw, h))
+		img.save_png("%s/%s.png" % [out, nm])
+		# игровая камера: вырезка вокруг героя
+		cam.current = true
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var g := get_viewport().get_texture().get_image()
+		var sp := cam.unproject_position(player.global_position + Vector3.UP * 0.9)
+		var gs := int(g.get_height() * 0.42)
+		var gx := clampi(int(sp.x) - gs / 2, 0, g.get_width() - gs)
+		var gy := clampi(int(sp.y) - gs / 2, 0, g.get_height() - gs)
+		g.get_region(Rect2i(gx, gy, gs, gs)).save_png("%s/%s_g.png" % [out, nm])
+		mc.current = true
+		Engine.time_scale = was
+	var wait := func(sec: float) -> void:
+		var t := 0.0
+		while t < sec:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+	var tgt: ULEnemy = null
+	# ход «на беговой дорожке»: герой идёт к точке впереди, каждый кадр возвращается назад к home_p
+	# (скорость и шаг не трогаются) — окружение не мешает, камера у героя
+	var move_for := func(sec: float, dirv: Vector3, kk: float, shots: Array, fire: bool) -> void:
+		var t := 0.0
+		var si := 0
+		_auto_k = kk
+		while t < sec:
+			var off := player.global_position - home_p
+			off.y = 0.0
+			player.global_position -= off
+			if tgt != null and is_instance_valid(tgt):
+				tgt.global_position -= off
+			_auto = [player.global_position + dirv * 30.0]
+			if fire and _hand_item() != null:
+				_hud_touch[99] = "fire"
+				_hand_item().mag = maxi(int(_hand_item().get("mag", 0)), 5)
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			if si < shots.size() and t >= float(shots[si][0]):
+				if rig.hold.node != null:
+					var bd: Vector3 = player.global_basis.inverse() * (-rig.hold.node.global_basis.z.normalized())
+					print("[gunview] %s: стойка %s, ствол (вправо %.2f, вверх %.2f, вперёд %.2f), ладони %.1f / %.1f см, скорость %.2f" % [String(shots[si][1]), rig.hold.stance_now(), -bd.x, bd.y, bd.z, rig.hold.err_r * 100.0, rig.hold.err_l * 100.0, Vector3(player.velocity.x, 0, player.velocity.z).length()])
+				view.v = String(shots[si][2])
+				await shot.call(String(shots[si][1]))
+				si += 1
+		_hud_touch.erase(99)
+		_auto = []
+		player.velocity = Vector3.ZERO
+	for id in ids:
+		var d: Dictionary = ULItems.get_def(id) if id != "" else {}
+		var kind := String(d.get("kind", ""))
+		var gun := kind in ["primary", "pistol"]
+		var slot := "primary" if kind == "primary" else "pistol"
+		var nm: String = id if id != "" else "none"
+		clear_enemies()
+		inv.from_dict({})
+		if id != "":
+			inv.set(slot, ULItems.make(id))
+			if gun:
+				inv.get(slot).mag = int(d.get("mag", 1))
+				inv.add(ULItems.make(String(d.ammo), int(d.get("mag", 1)) * 3))
+			inv.hand = slot
+		else:
+			inv.hand = ""
+		set_sneak(false)
+		_auto = []
+		player.global_position = home_p
+		player.rotation.y = PI * 0.5
+		player.velocity = Vector3.ZERO
+		_aim_t = 99.0
+		_apply_gear()
+		if id != "":
+			await _wait_drawn()
+		view.v = "q"
+		# 1. покой (стоит, не целится)
+		await wait.call(2.4)
+		if "rest" in parts:
+			await shot.call("%s_01_rest" % nm)
+		# 2. лёгкий бег наготове (самый медленный ход героя) и 3. бег — спереди-справа и сбоку
+		if "move" in parts:
+			await move_for.call(2.6, Vector3(1, 0, 0), 0.2, [[1.2, "%s_02_jog" % nm, "q"], [1.5, "%s_02s_jog" % nm, "s"]], false)
+			await move_for.call(2.4, Vector3(1, 0, 0), 1.0, [[1.2, "%s_03_run" % nm, "q"], [1.45, "%s_03s_run" % nm, "s"], [1.7, "%s_03b_run" % nm, "q"]], false)
+		view.v = "q"
+		await wait.call(0.8)
+		player.global_position = home_p
+		player.rotation.y = PI * 0.5
+		# цель — неподвижный пустыш в 7 м перед героем
+		tgt = spawn_enemy("infected", home_p + Vector3(7, 0, 0))
+		tgt.hp = 100000.0
+		tgt.set_meta("hp", 100000.0)
+		tgt.def = tgt.def.duplicate()
+		tgt.def.see = 0.0
+		tgt.def.hear = 0.0
+		tgt.def.walk = 0.0
+		await wait.call(0.5)
+		if id == "":
+			# кулаки: удар покадрово
+			Engine.time_scale = 0.2
+			_atk_cd = 0.0
+			attack()
+			var pv := 0.0
+			for tm in [0.03, 0.07, 0.12, 0.2, 0.3]:
+				await wait.call(float(tm) - pv)
+				pv = tm
+				await shot.call("%s_10_punch_%03d" % [nm, int(float(tm) * 100.0)])
+			Engine.time_scale = 1.0
+			continue
+		if kind == "melee":
+			Engine.time_scale = 0.2
+			_atk_cd = 0.0
+			attack()
+			var pv2 := 0.0
+			for tm in [0.03, 0.07, 0.12, 0.18, 0.26, 0.4]:
+				await wait.call(float(tm) - pv2)
+				pv2 = tm
+				await shot.call("%s_10_slash_%03d" % [nm, int(float(tm) * 100.0)])
+			Engine.time_scale = 1.0
+			continue
+		if not "aim" in parts and not "fire" in parts and not "reload" in parts and not "dir" in parts:
+			continue
+		# 4. прицел
+		_aim_t = 0.0
+		rig.hold.set_stance("aim")
+		var ta := 0.0
+		while ta < 1.0:
+			_aim_t = 0.0
+			rig.hold.set_stance("aim")
+			await get_tree().process_frame
+			ta += get_process_delta_time()
+		if "aim" in parts:
+			await shot.call("%s_04_aim" % nm)
+			view.v = "s"
+			await shot.call("%s_04s_aim" % nm)
+		view.v = "q"
+		# 5. выстрел покадрово
+		if "fire" in parts:
+			Engine.time_scale = 0.1
+			_atk_cd = 0.0
+			attack()
+			var pv3 := 0.0
+			for tm in [0.015, 0.04, 0.08, 0.14, 0.25]:
+				await wait.call(float(tm) - pv3)
+				pv3 = tm
+				_aim_t = 0.0
+				await shot.call("%s_05_fire_%03d" % [nm, int(float(tm) * 1000.0)])
+			Engine.time_scale = 1.0
+			await wait.call(0.6)
+		# 6. перезарядка по долям
+		if "reload" in parts:
+			inv.get(slot).mag = 0
+			_aim_t = 99.0
+			await wait.call(0.5)
+			Engine.time_scale = 0.3
+			reload_weapon()
+			for fr in [0.08, 0.22, 0.38, 0.52, 0.68, 0.85]:
+				while rig.hold._reload_t >= 0.0 and rig.hold._reload_t / rig.hold._reload_len() < float(fr):
+					await get_tree().process_frame
+				await shot.call("%s_06_reload_%02d" % [nm, int(float(fr) * 100.0)])
+			Engine.time_scale = 1.0
+			await wait.call(1.0)
+			inv.get(slot).mag = int(d.get("mag", 1))
+		if not "dir" in parts:
+			continue
+		# 7. назад с огнём, 8. боком с огнём (цель — впереди, ход — назад и влево)
+		player.global_position = home_p
+		player.rotation.y = PI * 0.5
+		tgt.global_position = home_p + Vector3(7, 0, 0)
+		await wait.call(0.3)
+		await move_for.call(1.7, Vector3(-1, 0, 0), 1.0, [[1.0, "%s_07_back_a" % nm, "q"], [1.3, "%s_07_back_b" % nm, "s"]], true)
+		await wait.call(0.5)
+		player.global_position = home_p
+		await move_for.call(1.7, Vector3(0, 0, -1), 1.0, [[1.0, "%s_08_strafe_a" % nm, "q"], [1.3, "%s_08_strafe_b" % nm, "b"]], true)
+		view.v = "q"
+		await wait.call(0.6)
+	mc.queue_free()
+	clear_enemies()
+	print("[gunview] готово: %d видов" % ids.size())
+
+## Раскадровка боя с монстром для фотоотчёта (--as-test=fightview, --as-kind=infected,lottery,ruber; --as-out=папка):
+## погоня, попадания на бегу, удар по герою (время замедлено), гибель. Камера сбоку от пары «герой — монстр».
+## Кадр снимается при остановленном времени.
+func _fight_view() -> void:
+	DirAccess.make_dir_recursive_absolute(out)
+	hp_lock = true
+	_hud.visible = false
+	var kinds := ["infected", "lottery", "ruber"]
+	for a9 in OS.get_cmdline_user_args():
+		if a9.begins_with("--as-kind="):
+			kinds = Array(a9.substr(10).split(","))
+	var home_p := Vector3(-30, 0.05, 40)
+	var mc := Camera3D.new()
+	add_child(mc)
+	mc.fov = 38.0
+	var foe := {"e": null}
+	var place_cam := func() -> void:
+		var e: ULEnemy = foe.e
+		if e == null or not is_instance_valid(e):
+			return
+		var mid := (player.global_position + e.global_position) * 0.5
+		var ax := e.global_position - player.global_position
+		ax.y = 0.0
+		var side := ax.normalized().cross(Vector3.UP)
+		var span := clampf(ax.length(), 1.5, 12.0)
+		mc.global_position = mid + side * (2.6 + span * 0.95) + Vector3.UP * 1.6
+		mc.look_at(mid + Vector3.UP * 0.95, Vector3.UP)
+		mc.current = true
+	var shot := func(nm: String) -> void:
+		var was := Engine.time_scale
+		Engine.time_scale = 0.0
+		place_cam.call()
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, nm])
+		var e: ULEnemy = foe.e
+		print("[fightview] %s: состояние %s, действие «%s», до героя %.2f м" % [nm, e.state, e.rig._action, e.global_position.distance_to(player.global_position)])
+		Engine.time_scale = was
+	var wait := func(sec: float) -> void:
+		var t := 0.0
+		while t < sec:
+			place_cam.call()
+			await get_tree().process_frame
+			t += get_process_delta_time()
+	for kind in kinds:
+		clear_enemies()
+		inv.from_dict({})
+		inv.set("primary", ULItems.make("ak74m"))
+		inv.primary.mag = 30
+		inv.hand = "primary"
+		player.global_position = home_p
+		player.rotation.y = PI * 0.5
+		player.velocity = Vector3.ZERO
+		_apply_gear()
+		await _wait_drawn()
+		# Рубер с 11 м бросает камень — ставим ближе, чтобы увидеть его удар вплотную
+		var e := spawn_enemy(String(kind), home_p + Vector3(11 if kind != "ruber" else 8, 0, 0))
+		e.hp = 100000.0
+		e.set_meta("hp", 100000.0)
+		foe.e = e
+		e._notice(player.global_position)
+		# погоня
+		var t := 0.0
+		var n := 0
+		while t < 10.0 and e.global_position.distance_to(player.global_position) > 6.5:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		await shot.call("%s_01_run_a" % kind)
+		await wait.call(0.13)
+		await shot.call("%s_01_run_b" % kind)
+		# попадания на бегу: одиночные выстрелы, кадр сразу после попадания
+		var hp0 := float(e.get_meta("hp"))
+		t = 0.0
+		while t < 4.0 and n < 2 and e.global_position.distance_to(player.global_position) > 2.2:
+			if _atk_cd <= 0.0:
+				_aim_t = 0.0
+				attack()
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			if float(e.get_meta("hp")) < hp0:
+				hp0 = float(e.get_meta("hp"))
+				Engine.time_scale = 0.3
+				await wait.call(0.04)
+				await shot.call("%s_02_hit%d_a" % [kind, n])
+				await wait.call(0.07)
+				await shot.call("%s_02_hit%d_b" % [kind, n])
+				Engine.time_scale = 1.0
+				n += 1
+				await wait.call(0.25)
+		# удар по герою: ждём замаха (у врага назначен миг удара), дальше — 6 кадров в замедлении
+		t = 0.0
+		while t < 10.0 and not (e._hit_due >= 0.0 and e.state == "attack"):
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		var an := String(e.rig._action)
+		var al: float = maxf(e._hit_due + 0.35, 0.3)
+		Engine.time_scale = 0.3
+		for k in 6:
+			await shot.call("%s_03_atk%d_%s" % [kind, k, an])
+			await wait.call(al / 5.0)
+		Engine.time_scale = 1.0
+		await wait.call(0.5)
+		# гибель: тяжёлое попадание спереди
+		e.set_meta("hp", 10.0)
+		e.hp = 10.0
+		_damage(e, 500.0, e.global_position + Vector3.UP * 1.2)
+		var pv := 0.0
+		for tm in [0.12, 0.35, 0.7, 1.3, 2.6]:
+			await wait.call(float(tm) - pv)
+			pv = tm
+			await shot.call("%s_04_death_%03d" % [kind, int(float(tm) * 100.0)])
+	mc.queue_free()
+	clear_enemies()
+	print("[fightview] готово")
+
+
 func _reload_test() -> void:
 	if temp():
 		var t0 := Time.get_ticks_msec()
@@ -23860,9 +24200,16 @@ func _run_test() -> void:
 		add_child(c2)
 		c2.fov = 34.0
 		c2.current = true
+		# --as-cam=3.5 — камера ближе (раскадровка движений мура для фотоотчёта), интерфейс скрыт
+		var cdist := 7.5
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--as-cam="):
+				cdist = float(a.substr(9))
+				_hud.visible = false
 		var follow := func() -> void:
 			var t: Vector3 = m.global_position + Vector3.UP * 0.9
-			c2.global_position = t + Vector3(sin(CAM_YAW) * cos(0.62), sin(0.62), cos(CAM_YAW) * cos(0.62)) * 7.5
+			var cp := 0.62 if cdist > 6.0 else 0.25
+			c2.global_position = t + Vector3(sin(CAM_YAW) * cos(cp), sin(cp), cos(CAM_YAW) * cos(cp)) * cdist
 			c2.look_at(t, Vector3.UP)
 		var measure := func(sec: float, tag: String, shots: Array) -> void:
 			var sk: Skeleton3D = m.rig.skel
@@ -24075,6 +24422,14 @@ func _run_test() -> void:
 		return
 	if test == "actaudit":
 		await _act_audit()
+		get_tree().quit()
+		return
+	if test == "fightview":
+		await _fight_view()
+		get_tree().quit()
+		return
+	if test == "gunview":
+		await _gun_view()
 		get_tree().quit()
 		return
 	if test == "armaudit":
@@ -24783,14 +25138,16 @@ func _run_test() -> void:
 		var hp0 := hp
 		z.damage(20.0, player.global_position)
 		var bar_on: bool = z._mini != null and z._mini.visible
-		var flash_on: bool = z._meshes.size() > 0 and (z._meshes[0] as GeometryInstance3D).material_overlay == ULEnemy._flash_mat
+		var flash_on: bool = ULEnemy._flash_mat != null and z._meshes.size() > 0 and (z._meshes[0] as GeometryInstance3D).material_overlay == ULEnemy._flash_mat
 		await get_tree().create_timer(0.25).timeout
 		var away := Vector2(z.global_position.x - p0.x, z.global_position.z - p0.z).dot(Vector2(p0.x - player.global_position.x, p0.z - player.global_position.z).normalized())
 		var flash_off: bool = (z._meshes[0] as GeometryInstance3D).material_overlay != ULEnemy._flash_mat
 		_ok("заражённый начал удар с вытянутой руки (%.2f м между центрами), а не вплотную" % closest, wind and closest > 0.85)
 		_ok("удар на замахе сбил его удар (сбит %d раз), герой не ранен" % z.interrupts, z.interrupts == 1 and z._hit_due < 0.0 and hp >= hp0)
-		_ok("отброшен от удара на %.2f м" % away, away > 0.12)
-		_ok("вспыхнул на миг и погас", flash_on and flash_off)
+		# отброс смягчён 02.12 (0,4…1,7 м/с вместо 0,6…3,2 — «не аркадно»): от 20 урона — 7–10 см, было больше 12
+		_ok("отброшен от удара на %.2f м" % away, away > 0.06)
+		# красная вспышка всей фигуры убрана 02.12 (ULEnemy.HIT_FLASH = false — аркадный приём): её быть не должно
+		_ok("не вспыхивает красным (попадание видно по крови, вздрагиванию и отбросу)", not flash_on)
 		_ok("над головой заражённого ничего не висит (полоски здоровья нет)", not bar_on and z._mini == null)
 		z.damage(1000.0, player.global_position)
 		_test_done()

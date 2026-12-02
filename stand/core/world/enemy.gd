@@ -45,6 +45,9 @@ var _atk_rate := 1.0              ## своя скорость клипа уда
 var _snap_rate := 1.0             ## во сколько раз рывок быстрее клипа
 var force_clip := ""              ## проверки: бить только этим ударом
 var _menace := false
+var _stun_t := 0.0                ## сбит с ног (stagger): пока идёт клип, не бежит — раньше тело ехало вперёд в позе падения
+var _slow_t := 0.0                ## попадание на бегу: на миг сбивается с шага (скорость ниже), корпус дёргается (BCFlinch)
+var _flinch: BCFlinch = null
 var _still := 0.0
 var _fx_t := 99.0                 ## сколько прошло с начала удара (для когтей и выпада головы)
 var _fx_len := 1.0
@@ -579,9 +582,12 @@ func damage(d: float, from := Vector3.INF) -> void:
 		state = "chase"
 		_last = from if from != Vector3.INF else _last
 		_unseen = 0.0
-	if d >= float(def.get("stagger_dmg", minf(float(def.hp) * 0.3, 60.0))) and rig.has_clip("stagger"):
+	# порог «сбит с ног» по умолчанию — 45 % прочности (не больше 60): автомат (26) пустыша не сбивает — тот
+	# дёргается на бегу; СВД, FAL, дробовик в упор — сбивают (было 30 %: каждая пуля АК валила пустыша)
+	if d >= float(def.get("stagger_dmg", minf(float(def.hp) * 0.45, 60.0))) and rig.has_clip("stagger"):
 		# сильное попадание (СВД, дробовик в упор) сбивает с ног: удар, который он готовил, срывается
-		rig.play("stagger", 1.3)
+		var stl := rig.play("stagger", 1.3)
+		_stun_t = stl * 0.8
 		_hit_due = -1.0
 		_snap_at = -1.0
 		_lunge_t = 0.0
@@ -604,9 +610,22 @@ func damage(d: float, from := Vector3.INF) -> void:
 		if rig.has_clip(hc0):
 			rig.play(hc0, 1.5)
 	elif not rig.busy() and not bool(def.get("no_flinch", false)):
-		var hc := "hit_back" if side == "back" and rig.has_clip("hit_back") else "hit_front"
-		if rig.has_clip(hc):
-			rig.play(hc, 1.4)
+		var run_v := Vector2(velocity.x, velocity.z).length()
+		if run_v > 1.2 and from != Vector3.INF and rig.skel != null:
+			# На бегу клип попадания (стоя, ноги на месте) шёл поверх бега, а тело продолжало ехать вперёд с прежней
+			# скоростью — «катился» в позе вздрагивания. Теперь ноги бегут дальше, корпус и голова дёргаются от пули
+			# (BCFlinch, как у героя), шаг на четверть секунды сбивается
+			if _flinch == null:
+				_flinch = BCFlinch.new()
+				_flinch.name = "Flinch"
+				rig.skel.add_child(_flinch)
+			var pv := global_position - from
+			_flinch.hit(pv, clampf(d / maxf(float(def.hp), 1.0) * 5.0, 0.5, 1.3))
+			_slow_t = 0.28
+		else:
+			var hc := "hit_back" if side == "back" and rig.has_clip("hit_back") else "hit_front"
+			if rig.has_clip(hc):
+				rig.play(hc, 1.4)
 
 
 ## кадр: p — где герой, can_see — видит ли его сейчас (без стены между ними), hero_alive — жив ли герой
@@ -875,6 +894,18 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 		_esc_t -= delta
 		if speed > 0.1 and _hit_due < 0.0:
 			_face(_esc_dir, delta, 18.0)
+	if (state == "attack" or state == "chase") and hero_alive and dist < _close() + 1.5:
+		# не влезать в героя: за кадр — не ближе «касания» close (на редких кадрах бег 3–4 м/с проскакивал его на
+		# 0,3–0,4 м, и крупный враг — Рубер — входил телом в героя: центры сходились до 0,66 м при close 1,05)
+		var fw0 := Vector3(sin(rotation.y), 0, cos(rotation.y))
+		if fw0.dot(to.normalized()) > 0.3 and delta > 0.0:
+			speed = minf(speed, maxf(0.0, dist - _close() + 0.03) / delta)
+	if _stun_t > 0.0:
+		_stun_t -= delta
+		speed = 0.0
+	if _slow_t > 0.0:
+		_slow_t -= delta
+		speed *= 0.55
 	var fwd := Vector3(sin(rotation.y), 0, cos(rotation.y))
 	# разгон (accel, м/с²): из стойки в бег — не рывком, а через шаг; тормозит сразу (удар с подбега — как прежде)
 	if def.has("accel") and speed > _spd_s:

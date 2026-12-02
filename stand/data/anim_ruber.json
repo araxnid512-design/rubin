@@ -317,7 +317,6 @@
 		},
 		"menace": {
 			"src": [
-				"{set}/z_menace.res",
 				"res://assets/anim/lottery/z_menace.res"
 			],
 			"loop": true,
