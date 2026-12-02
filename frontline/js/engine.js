@@ -131,7 +131,7 @@ function newBattle(mode, li) {
   for (const id of UNIT_ORDER) defs[id] = demo ? UNITS[id] : applyRanks(UNITS[id], 'u:' + id, rk('u:' + id));
   for (const id of TURRET_ORDER) tdefs[id] = demo ? TURRETS[id] : applyRanks(TURRETS[id], 't:' + id, rk('t:' + id));
   for (const id of ABIL_ORDER) { adefs[id] = applyRanks(ABILS[id], 'a:' + id, demo ? 0 : rk('a:' + id)); adefs[id].cd *= 1 - .15 * lv('sky'); }
-  B = {mode, li, M, ul, defs, tdefs, adefs, nukes: [], flash: 0, drops: [], planes: [], pods: [], amb: [], bgJets: [], dropT: 40, ambT: 2, jetT: 12, emitT: 0, nestKills: 0, supplies: 0, t: 0, tier: mode === 'demo' ? 4 : 1, res: null, tierAt: [], field: {wpn: 0, arm: 0, log: 0}, money: 300 + 100 * lv('budget'), income: 6 + lv('supply'),
+  B = {mode, li, M, ul, defs, tdefs, adefs, nukes: [], flash: 0, drops: [], mines: [], jam: false, planes: [], pods: [], amb: [], bgJets: [], dropT: 40, ambT: 2, jetT: 12, emitT: 0, nestKills: 0, supplies: 0, t: 0, tier: mode === 'demo' ? 4 : 1, res: null, tierAt: [], field: {wpn: 0, arm: 0, log: 0}, money: 300 + 100 * lv('budget'), income: 6 + lv('supply'),
     units: [], proj: [], fx: [], parts: [], decals: [], jets: [],
     base: [{hp: bh, max: bh, hit: 0}, {hp: M.ebase || 1, max: M.ebase || 1, hit: 0}],
     slotN: mode === 'demo' ? 5 : S.slots, turrets: [null, null, null, null, null], spire: {cd: 3, ang: Math.PI, flash: 0},
@@ -147,7 +147,7 @@ function newBattle(mode, li) {
     for (const f of xs) { const n = spawn(1, 'nest', Math.round(X0 + (X1 - X0) * f), true); n.y = 16; n.born = 9; n.spT = rnd(2, n.def.spawnT); }
   }
   if (mode !== 'demo' && !M.endless) { // гарнизон у улья
-    const pool = M.pool.filter(q => !ALIENS[q[0]].fly && q[0] !== 'carrier' && q[0] !== 'crawler').map(q => q[0]);
+    const pool = M.pool.filter(q => !ALIENS[q[0]].fly && !ALIENS[q[0]].dig && q[0] !== 'carrier' && q[0] !== 'crawler').map(q => q[0]);
     const n = Math.min(14, 3 + Math.floor((M.L || 1) * .6));
     for (let i = 0; i < n; i++) { const g = spawn(1, pick(pool), X1 - 70 - i * 22 - rnd(0, 20), true); g.guard = true; g.born = 9; }
   }
@@ -170,6 +170,8 @@ function spawn(side, id, x, noElite) {
     rec: 0, flash: 0, hit: 0, stun: 0, dead: 0, hcd: 0, drop: 0, tgt: null, step: 0, vis: 0, spT: def.spawnT || 0,
     aim: def.piv ? .25 : 0, born: 0, kick: 0, shots: 0, cd2: 1, bashCd: 0, burn: 0};
   B.units.push(u);
+  if (side && def.dig && !noElite) { u.dig = 1; u.emergeX = X0 + rnd(150, 330); } // копатель уходит под землю
+  if (side && def.jam && B.mode !== 'demo' && !B.jamSeen) { B.jamSeen = 1; banner('ПОМЕХИ', 'Глушитель замедляет способности и исследования — уничтожьте его', 'bad'); }
   if (side && x == null && B.mode !== 'demo') for (let i = 0; i < 6; i++) part(u.x - 10, u.y - rnd(5, 40), rnd(-120, -20), rnd(-80, 20), rnd(.3, .6), rnd(2, 4), [130, 255, 70], {add: 1, g: 200});
   if (!side && def.troops) for (let i = 0; i < def.troops; i++) { const t = spawn(0, 'rifle', u.x - 20 - i * 16); t.y = clamp(u.y + rnd(-8, 8), 4, 32); }
   if (side && B.mode !== 'demo' && (id === 'brute' || def.boss)) sfx(def.boss ? 'roar' : 'screech', u.x);
@@ -188,7 +190,7 @@ function aimPt(t) {
   if (t.isBase) return {x: t.x + rnd(-25, 25), y: -rnd(30, 130)};
   return {x: t.x, y: t.y - t.alt - t.def.h * .55};
 }
-const hidden = e => e.def.cloak && e.vis <= 0 && !e.dead;
+const hidden = e => (e.def.cloak && e.vis <= 0 && !e.dead) || e.dig > 0;
 function canHit(u, e) {
   if (e.dead || e.drop > 0 || hidden(e)) return false;
   if (e.def.fly) return !!(u.def.air || u.def.fly) && !u.def.noAir;
@@ -197,6 +199,10 @@ function canHit(u, e) {
 function findTarget(u) {
   const d = u.def, dir = dirOf(u), r = d.range;
   let best = null, bd = 1e9;
+  if (d.airFirst) { // зенитчики сначала ищут летающих
+    for (const e of B.units) { if (e.side === u.side || !e.def.fly || !canHit(u, e)) continue; const ad = Math.abs(e.x - u.x); if (ad <= r * 1.15 && ad < bd) { bd = ad; best = e; } }
+    if (best) return best;
+  }
   for (const e of B.units) {
     if (e.side === u.side || !canHit(u, e)) continue;
     if ((e.x - u.x) * dir < -30) continue;
@@ -216,9 +222,11 @@ function damage(t, a, src) {
     if (t.side === 1 && B.nestsAlive > 0) { a *= .25; B.shieldHit = .3; }
     const b = B.base[t.side]; b.hp = Math.max(0, b.hp - a); b.hit = .12; b.last = B.t; return;
   }
-  if (t.dead) return;
+  if (t.dead || t.dig > 0) return;
   const sd = src && src.def;
   if (sd && sd.anti && t.def.armored) a *= sd.anti;
+  if (sd && sd.antiAir && t.def.fly) a *= sd.antiAir;
+  if (t.def.kaz && sd && sd.fire && R() < t.def.kaz) { a *= .25; part(t.x + dirOf(t) * t.def.w * .3, t.y - t.def.h * .7, rnd(-60, 60), rnd(-90, -20), .3, 3, [255, 220, 140], {add: 1}); } // активная защита
   if (t.def.armor) a *= 1 - t.def.armor * (1 - ((sd && sd.ap) || 0));
   if (t.side === 1 && B.shielders.length && !t.def.boss) for (const s of B.shielders) if (s !== t && Math.abs(s.x - t.x) < s.def.aura) { a *= .7; t.shielded = .25; break; }
   t.hp -= a; if ((t.hcool || 0) <= 0) { t.hit = .07; t.hcool = t.def.w > 40 ? .45 : .15; t.kick = Math.min(1, a / t.max * 6 + .3); }
@@ -251,7 +259,7 @@ function kill(u) {
       banner(u.id === 'queen' ? 'КОРОЛЕВА ПОВЕРЖЕНА' : 'ТИТАН ПОВЕРЖЕН', 'Отличная работа, командир!', 'gold');
     }
   } else {
-    B.lost++;
+    if (!u.boom) B.lost++;
     if (u.def.mech) explode(u.x, cy, u.def.w > 60 ? 60 : 42);
     else { for (let i = 0; i < 6; i++) part(u.x, cy, rnd(-80, 80), rnd(-150, -30), rnd(.3, .6), rnd(1.5, 3), [150, 20, 20], {g: 600, floor: u.y}); if (u.def.piv) part(u.x + 6, cy, rnd(10, 60), rnd(-160, -90), 2.4, 1, [30, 32, 34], {g: 700, floor: u.y + 2, gun: u.id, rot: 0, vr: rnd(-9, 9), drag: .5}); }
   }
@@ -335,6 +343,10 @@ function fire(u, t) {
   u.rec = 1; u.flash = .07;
   if (d.cloak) u.vis = 2;
   if (d.fire === 'rail') { rail(u); sfx('rail', u.x); return; }
+  if (d.fire === 'kamikaze') { // FPV-дрон врезается и взрывается
+    const p = aimPt(t); splash(p.x, p.y, d.splash, u.dmg, u.side, u, false);
+    explode(p.x, p.y, d.splash, '#ffb050'); sfx('boom', u.x); u.boom = 1; kill(u); return;
+  }
   if (d.fire === 'flame') {
     const dir = dirOf(u);
     for (const e of B.units) {
@@ -378,13 +390,34 @@ function fireFx(u, m) {
     const bx = m.x - dir * 30 * (d.sc || 1), by = m.y + 1;
     for (let i = 0; i < 5; i++) part(bx, by, -dir * rnd(80, 200), rnd(-30, 20), rnd(.4, .8), rnd(4, 7), [190, 182, 168], {grow: 14, drag: 2.4, smoke: 1});
     part(bx, by, -dir * 120, 0, .12, 9, [255, 200, 120], {add: 1, grow: -20});
-  } else if (d.fire === 'shell') { // облако у дульного тормоза и пыль под танком
+  } else if (d.fire === 'shell' || d.arty) { // облако у дульного тормоза и пыль под танком
     for (let i = 0; i < 6; i++) part(m.x + dir * rnd(-4, 10), m.y + rnd(-4, 4), dir * rnd(20, 90) + rnd(-30, 30), rnd(-50, 20), rnd(.6, 1.2), rnd(5, 8), [170, 164, 150], {grow: 16, drag: 1.8, smoke: 1});
     for (let i = 0; i < 4; i++) part(u.x + rnd(-30, 30), u.y - 2, rnd(-40, 40), rnd(-30, -8), rnd(.5, .9), rnd(4, 6), [130, 116, 92], {grow: 10, drag: 2, smoke: 1});
   } else if (d.fire === 'salvo' || (d.fire === 'rocket' && d.mech)) {
     for (let i = 0; i < 4; i++) part(m.x - dir * rnd(10, 40), m.y + rnd(-3, 6), -dir * rnd(30, 100), rnd(-30, 10), rnd(.6, 1.1), rnd(5, 8), [184, 176, 160], {grow: 14, drag: 2, smoke: 1});
   } else if (d.fire === 'bullet' && !d.mech && !d.fly && (u.id === 'sniper' || u.id === 'shield') && QUAL) {
     for (let i = 0; i < 2; i++) part(m.x + dir * 4, m.y, dir * rnd(10, 40), rnd(-20, 5), .5, 2.5, [190, 186, 176], {grow: 8, drag: 2, smoke: 1});
+  }
+}
+
+// босс переходит в новую фазу
+function bossPhase(u, ph) {
+  u.phase = (u.phase || 0) + 1; u.def = Object.assign({}, u.def, ph.set); if (ph.over) u.over = 1;
+  banner(ph.n, ph.s, 'bad'); sfx('roar', u.x); B.shake = Math.min(24, B.shake + 12);
+  explode(u.x, u.y - u.def.h * .6, 70, u.id === 'queen' ? '#a0ff50' : '#ff40ff');
+  if (ph.plates) for (let i = 0; i < 14; i++) part(u.x + rnd(-50, 50), u.y - rnd(90, 150), rnd(-160, 160), rnd(-260, -60), rnd(1.2, 2), rnd(5, 9), [40, 22, 52], {g: 700, floor: u.y + rnd(0, 20)});
+  if (ph.summon) for (const [id, n] of ph.summon) for (let i = 0; i < n; i++) { const c = spawn(1, id, u.x + rnd(-60, 80), true); c.y = clamp(u.y + rnd(-10, 10), 4, 32); if (c.def.fly) c.alt = rnd(110, 160); }
+  if (ph.stun) {
+    B.fx.push({k: 'emp', x: u.x, y: 10, r: ph.stun[0], t: 0, life: 1});
+    for (const e of B.units) if (e.side !== u.side && !e.dead && Math.abs(e.x - u.x) < ph.stun[0]) e.stun = Math.max(e.stun, ph.stun[1]);
+  }
+}
+// мины инженеров
+function updMines(dt) {
+  for (let i = B.mines.length - 1; i >= 0; i--) {
+    const m = B.mines[i]; m.t += dt; if (m.arm > 0) { m.arm -= dt; continue; }
+    const e = B.units.find(e => e.side === 1 && !e.dead && !e.def.fly && !e.dig && !e.def.nest && e.drop <= 0 && Math.abs(e.x - m.x) < 16 + e.def.w * .3);
+    if (e) { splash(m.x, m.y - 4, 55, m.dmg, 0, {def: {anti: 1.5}}, true); explode(m.x, m.y - 4, 40); sfx('boom', m.x); B.mines.splice(i, 1); }
   }
 }
 
@@ -400,6 +433,34 @@ function updUnit(u, dt) {
   if (u.burn > 0) { u.burn -= dt; u.hp -= u.burnD * dt; if (R() < dt * 14) part(u.x + rnd(-8, 8), u.y - u.alt - rnd(4, d.h), rnd(-10, 10), rnd(-60, -30), .4, rnd(2, 4), [255, ri(110, 180), 40], {add: 1, grow: -5}); if (u.hp <= 0) { kill(u); return; } } u.rec = Math.max(0, u.rec - dt * 5); u.flash = Math.max(0, u.flash - dt);
   if (u.shielded) u.shielded = Math.max(0, u.shielded - dt);
   if (u.drop > 0) { u.drop -= 120 * dt; u.alt = Math.max(0, u.drop); return; }
+  if (d.phases && u.phase !== d.phases.length) { const ph = d.phases[u.phase || 0]; if (ph && u.hp < u.max * ph.at) bossPhase(u, ph); }
+  if (u.dig) { // копатель идёт под землёй к нашей базе
+    u.x -= d.digSp * dt; u.walking = true; u.tgt = null;
+    if (R() < dt * 14) part(u.x + rnd(-8, 8), u.y - 2, rnd(-30, 30), rnd(-80, -30), .5, rnd(2, 3.5), [110, 92, 70], {g: 400, floor: u.y});
+    if (u.x <= u.emergeX) {
+      u.dig = 0; u.born = 0; B.shake = Math.min(14, B.shake + 4); sfx('stomp', u.x);
+      for (let i = 0; i < 16; i++) part(u.x + rnd(-14, 14), u.y - 4, rnd(-120, 120), rnd(-260, -80), rnd(.5, 1), rnd(2.5, 5), [120, 100, 76], {g: 700, floor: u.y + 2});
+      decal(u.x, u.y, 26, 'scorch');
+      if (!B.digSeen) { B.digSeen = 1; banner('КОПАТЕЛЬ В ТЫЛУ', 'Пришелец вылез из-под земли у самой базы', 'bad'); }
+    }
+    return;
+  }
+  if (d.cargo) { // десантный корабль: сброс на передовую и уход обратно
+    if (!u.dropped) {
+      let front = X0 + 200; for (const v of B.units) if (v.side === 0 && !v.dead && !v.def.fly) front = Math.max(front, v.x);
+      if (u.x <= Math.max(X0 + 420, front - 30)) {
+        u.dropped = 1; u.flip = 1;
+        for (let i = 0; i < d.cargo; i++) { const c = spawn(1, d.carry, u.x + rnd(-26, 26), true); c.drop = u.alt + rnd(0, 30); c.alt = c.drop; c.y = clamp(u.y + rnd(-8, 8), 4, 32); }
+        sfx('plasma', u.x); if (!B.shipSeen) { B.shipSeen = 1; toast('Десант пришельцев на передовой!'); }
+      }
+    } else { u.x += d.sp * 1.2 * dt; u.walking = true; if (u.x > X1 - 20) u.dead = 99; return; }
+  }
+  if (d.fire === 'kamikaze') { // FPV снижается к ближайшей цели
+    let best = null, bd = 240;
+    for (const e of B.units) if (e.side !== u.side && canHit(u, e) && (e.x - u.x) * dirOf(u) > -10) { const ad = Math.abs(e.x - u.x); if (ad < bd) { bd = ad; best = e; } }
+    const ta = best ? best.alt + best.def.h * .45 : u.alt0;
+    u.alt += (ta - u.alt) * Math.min(1, dt * (best ? 3.5 : 1));
+  }
   if (d.cloak) {
     u.vis = Math.max(0, u.vis - dt);
     for (const e of B.units) if (e.side !== u.side && !e.dead && Math.abs(e.x - u.x) < 120 && !e.def.fly) { u.vis = Math.max(u.vis, .4); break; }
@@ -409,13 +470,14 @@ function updUnit(u, dt) {
   if (d.heal && (u.hcd -= dt) <= 0) {
     u.hcd = .5; let best = null, br = 1;
     for (const v of B.units) {
-      if (v.side !== u.side || v.dead || v === u || v.hp >= v.max || Math.abs(v.x - u.x) > d.healR) continue;
+      if (v.side !== u.side || v.dead || v === u || v.hp >= v.max || Math.abs(v.x - u.x) > d.healR || (d.fixMech && !v.def.mech)) continue;
       const r = v.hp / v.max; if (r < br) { br = r; best = v; }
     }
     u.healing = best;
     if (best) {
       best.hp = Math.min(best.max, best.hp + d.heal * .5);
-      part(best.x + rnd(-6, 6), best.y - best.alt - best.def.h * .7, 0, -30, .6, 3, u.side ? [255, 90, 230] : [90, 255, 120], {add: 1, plus: 1});
+      if (d.fixMech) for (let i = 0; i < 2; i++) part(best.x + rnd(-best.def.w * .3, best.def.w * .3), best.y - best.alt - rnd(4, best.def.h * .7), rnd(-60, 60), rnd(-90, -20), .3, 1.6, [255, 220, 120], {add: 1, g: 300}); // искры сварки
+      else part(best.x + rnd(-6, 6), best.y - best.alt - best.def.h * .7, 0, -30, .6, 3, u.side ? [255, 90, 230] : [90, 255, 120], {add: 1, plus: 1});
       sfx('heal', u.x);
     }
   }
@@ -425,11 +487,15 @@ function updUnit(u, dt) {
     if (alive < (d.boss ? 55 : 42)) { const n = d.boss ? 2 : 1; for (let i = 0; i < n; i++) { const c = spawn(1, d.spawn, u.x - dir * rnd(10, 30), true); c.y = clamp(u.y + rnd(-6, 6), 4, 32); } part(u.x, u.y - d.h * .4, 0, -40, .5, 8, [150, 255, 90], {add: 1, grow: 20}); }
   }
   if (d.nest) { u.walking = false; u.tgt = null; return; }
+  if (d.mine && B.mode !== 'demo' && (u.mineT = (u.mineT == null ? 3 : u.mineT) - dt) <= 0) { // инженер ставит мину перед собой
+    u.mineT = d.mine;
+    if (B.mines.length < 12) B.mines.push({x: clamp(u.x + dirOf(u) * rnd(30, 70), X0 + 80, X1 - 300), y: clamp(u.y + rnd(-6, 6), 4, 32), arm: 1.2, dmg: d.mineDmg * u.dmg / d.dmg, t: R() * 5});
+  }
   u.cd -= dt;
   const tgt = findTarget(u);
   u.tgt = tgt;
   if (d.piv) { // плавное прицеливание оружия
-    let want = d.fire === 'salvo' ? .04 : u.walking ? .3 : .15;
+    let want = d.fire === 'salvo' ? .04 : d.arty ? -.2 : u.walking ? .3 : .15;
     if (tgt) {
       const p = tgt.isBase ? {x: tgt.x, y: -60} : {x: tgt.x, y: tgt.y - tgt.alt - tgt.def.h * .55}, px = u.x + dir * d.piv[0], py = u.y - u.alt + d.piv[1] + kneelDY(u);
       want = d.fire === 'salvo' ? (d.turn && u.turn < 1 ? .04 : .35 + clamp(Math.abs(p.x - px) / 1600, 0, .5)) : clamp(Math.atan2(p.y - py, Math.abs(p.x - px) + 1), d.aimMin != null ? d.aimMin : -1.3, d.aimMax != null ? d.aimMax : .5);
@@ -445,7 +511,7 @@ function updUnit(u, dt) {
   if (d.w2 && (u.cd2 -= dt) <= 0) { // второе оружие: пулемёт на башне, пушка, ракеты дрона
     const w = d.w2; let best = null, bd = w.range;
     for (const e of B.units) {
-      if (e.side === u.side || e.dead || e.drop > 0 || hidden(e) || (e.def.fly && !w.air)) continue;
+      if (e.side === u.side || e.dead || e.drop > 0 || hidden(e) || (e.def.fly && !w.air) || (w.airOnly && !e.def.fly)) continue;
       const ad = Math.abs(e.x - u.x); if (ad < bd) { bd = ad; best = e; }
     }
     if (best) { u.cd2 = w.rate; const m = {x: u.x + dir * d.w * .2, y: u.y - u.alt - d.h * .75}; shoot(w.fire, m, best, w.dmg * u.dmg / d.dmg, u.side, u, {splash: w.splash}); sfx(w.snd, u.x); }
@@ -472,7 +538,14 @@ function updUnit(u, dt) {
         if (front > 0) lim = Math.min(lim, front - 90);
       }
       if (nx > lim) nx = u.x > lim ? u.x : lim;
-    } else if (nx < X0 + 15) nx = X0 + 15;
+    } else {
+      if (nx < X0 + 15) nx = X0 + 15;
+      if (d.back) { // глушитель держится за спинами своих
+        let front = 1e9;
+        for (const v of B.units) if (v.side === 1 && !v.dead && !v.def.back && !v.def.fly && !v.def.nest && !v.guard && !v.dig && v.x < front) front = v.x;
+        if (front < 1e9) nx = u.x < front + 90 ? u.x : Math.max(nx, front + 90);
+      }
+    }
     u.walking = Math.abs(nx - u.x) > 1e-4;
     u.x = nx;
   } else u.walking = false;
@@ -627,7 +700,8 @@ function baseSmoke(dt) {
 
 // ---------- ИИ пришельцев ----------
 function pickAlien() {
-  const D = B.dir, pool = B.M.pool.filter(p => D.wave >= p[2]);
+  const D = B.dir, cnt = id => B.units.filter(u => u.id === id && !u.dead).length + D.queue.filter(q => q === id).length + (D.next === id ? 1 : 0);
+  const pool = B.M.pool.filter(p => D.wave >= p[2] && (!ALIENS[p[0]].cap || cnt(p[0]) < ALIENS[p[0]].cap));
   let tot = 0; for (const p of pool) tot += p[1];
   let r = R() * tot; for (const p of pool) { r -= p[1]; if (r <= 0) return p[0]; }
   return pool[0][0];
@@ -785,11 +859,11 @@ function cast(id, x) {
     let front = X0 + 160;
     for (const u of B.units) if (u.side === 0 && !u.dead && !u.def.fly) front = Math.max(front, u.x);
     front = Math.min(front - 40, X1 - 300);
-    for (let i = 0; i < A.n + A.rpg; i++) { const u = spawn(0, i < A.rpg ? 'rpg' : 'rifle', front - i * 28 + rnd(-8, 8)); u.drop = 300 + i * 34; u.alt = u.drop; }
+    for (let i = 0; i < A.cnt + A.rpg; i++) { const u = spawn(0, i < A.rpg ? 'rpg' : 'rifle', front - i * 28 + rnd(-8, 8)); u.drop = 300 + i * 34; u.alt = u.drop; }
     sfx('jet', front);
   } else if (id === 'missile') {
     x = clamp(x, X0 + 120, X1 + 60);
-    for (let i = 0; i < A.n; i++) { const tx = x + (A.n > 1 ? (i - 1) * A.r * .9 : 0); B.proj.push({k: 'missile', x: tx - 700, y: -1100 - i * 260, tx, ty: 18, sp: 1500, dmg: A.dmg * (1 + .1 * lv('ammo')), side: 0, src: {def: {}}, r: A.r}); }
+    for (let i = 0; i < A.cnt; i++) { const tx = x + (A.cnt > 1 ? (i - 1) * A.r * .9 : 0); B.proj.push({k: 'missile', x: tx - 700, y: -1100 - i * 260, tx, ty: 18, sp: 1500, dmg: A.dmg * (1 + .1 * lv('ammo')), side: 0, src: {def: {}}, r: A.r}); }
     B.fx.push({k: 'target', x, r: A.r, t: 0, life: 1.1, c: '#ff4040'});
     sfx('jet', x);
   } else if (id === 'nuke') {
@@ -932,16 +1006,17 @@ function update(dt) {
     if (B.mode !== 'demo') {
       const bonus = Math.min(6, Math.floor(B.t / 120)), inc = 6 + lv('supply') + bonus + 2 * B.field.log;
       if (inc > B.income) { B.income = inc; toast(`Тыл усилил снабжение: +${B.income} ₵/с`); }
-      updResearch(dt);
+      updResearch(dt * (B.jam ? .65 : 1));
       B.money += B.income * dt;
     }
     for (const k in B.cards) if (B.cards[k] > 0) B.cards[k] -= dt;
-    for (const k in B.abil) if (B.abil[k] > 0) B.abil[k] -= dt;
+    B.jam = B.units.some(u => u.def.jam && !u.dead);
+    for (const k in B.abil) if (B.abil[k] > 0) B.abil[k] -= dt * (B.jam ? .65 : 1);
     director(dt);
     if (B.mode === 'demo') demoAI(dt);
   }
   for (const u of B.units) updUnit(u, dt);
-  updTurrets(dt); updSpire(dt); updProj(dt); updJets(dt); updNukes(dt); updDrops(dt); updPods(dt); updAmbience(dt); updFx(dt); baseSmoke(dt);
+  updTurrets(dt); updSpire(dt); updProj(dt); updJets(dt); updNukes(dt); updDrops(dt); updPods(dt); updMines(dt); updAmbience(dt); updFx(dt); baseSmoke(dt);
   B.flash = Math.max(0, B.flash - dt * .7); if (B.shieldHit) B.shieldHit = Math.max(0, B.shieldHit - dt);
   if (B.units.some(u => u.dead > (u.def.mech || u.def.boss ? 4 : 2.6))) B.units = B.units.filter(u => !u.dead || u.dead <= (u.def.mech || u.def.boss ? 4 : 2.6));
   checkEnd(dt);

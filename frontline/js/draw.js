@@ -476,7 +476,7 @@ function drawUnit(g, u) {
   if (!hid) ell(g, 0, 0, d.w * .55 * sh + 4, 3.5 * sh + (d.boss ? 4 : 0), `rgba(0,0,0,${.32 * sh})`);
   g.translate(0, -u.alt);
   if (u.elite && !u.dead && !hid) glow(g, 0, -d.h * .5 - (HOVER[u.id] || 0) * (d.sc || 1), d.h * .9 + 10, '#ffc040', .3 + .1 * Math.sin(time * 5));
-  if (hid) g.globalAlpha = .13 + .07 * Math.sin(time * 9 + u.x);
+  if (hid && !u.dig) g.globalAlpha = .13 + .07 * Math.sin(time * 9 + u.x);
   if (u.dead) {
     const k = Math.min(1, u.dead * 3.5);
     g.globalAlpha = clamp((life - u.dead) / .8, 0, 1);
@@ -494,13 +494,16 @@ function drawUnit(g, u) {
   }
   const sc = d.sc || 1;
   let fx = 1; if (d.turn && u.turn) { const c = Math.cos(Math.PI * u.turn); fx = (c < 0 ? -1 : 1) * Math.max(.16, Math.abs(c)); } // разворот на месте
-  g.scale(dir * sc * fx, sc);
+  g.scale(dir * sc * fx * (u.flip ? -1 : 1), sc);
   HIT = u.hit > 0 && !u.dead; CHAR = !!u.dead && !!d.mech;
   DRAW[u.id](g, u);
   HIT = CHAR = false;
   g.restore();
   if (u.shielded > 0 && !u.dead) { g.save(); g.globalCompositeOperation = 'lighter'; g.strokeStyle = `rgba(120,220,255,${u.shielded * 2.4})`; g.lineWidth = 2; g.beginPath(); g.ellipse(u.x, u.y - u.alt - d.h * .5 - (HOVER[u.id] || 0) * (d.sc || 1), d.w * .7 + 6, d.h * .6 + 4, 0, 0, 6.28); g.stroke(); g.restore(); }
-  if (u.drop > 0) drawChute(g, u.x, u.y - u.alt - 34);
+  if (u.drop > 0) {
+    if (!u.side) drawChute(g, u.x, u.y - u.alt - 34);
+    else { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = .35; g.fillStyle = '#80ff50'; g.beginPath(); g.moveTo(u.x - 5, u.y - u.alt - 70); g.lineTo(u.x + 5, u.y - u.alt - 70); g.lineTo(u.x + 14, u.y - u.alt); g.lineTo(u.x - 14, u.y - u.alt); g.fill(); g.restore(); glow(g, u.x, u.y - u.alt - d.h * .5, 18, '#90ff60', .5); } // луч сброса
+  }
   if (u.healing && !u.dead && !u.healing.dead && Math.sin(time * 20) > -.5) {
     const h = u.healing, c = u.side ? '#ff70e0' : '#60ff80';
     g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = .45; ln(g, [u.x, u.y - u.alt - d.h * .6 - (HOVER[u.id] || 0) * (d.sc || 1), h.x, h.y - h.alt - h.def.h * .5], 1.6, c); g.restore();
@@ -509,6 +512,7 @@ function drawUnit(g, u) {
     const w = d.boss ? 120 : clamp(d.w + 6, 20, 60), y = u.y - u.alt - d.h - (HOVER[u.id] || 0) * (d.sc || 1) - 10 - (d.boss ? 6 : 0);
     rr(g, u.x - w / 2 - 1, y - 1, w + 2, d.boss ? 7 : 5, 2, 'rgba(0,0,0,.7)');
     rr(g, u.x - w / 2, y, w * u.hp / u.max, d.boss ? 5 : 3, 1.5, u.side ? (d.boss ? '#ff40c0' : u.elite ? '#ffc040' : '#e8504a') : '#86d84e');
+    if (d.phases) for (const ph of d.phases) rr(g, u.x - w / 2 + w * ph.at - .6, y - 2, 1.2, 9, 0, 'rgba(255,255,255,.85)'); // отметки фаз
   }
   if (u.stun > 0 && !u.dead) for (let i = 0; i < 3; i++) { const a = time * 5 + i * 2.09; circ(g, u.x + Math.cos(a) * 9, u.y - u.alt - d.h - 4 + Math.sin(a) * 3, 1.6, '#90d8ff'); }
 }
@@ -663,6 +667,10 @@ function render() {
   if (camX < 260) { g.save(); drawHQ(g); g.restore(); }
   if (camX + viewW > X1 - 200) drawHive(g);
   drawSlots(g);
+  for (const m of B.mines) { // мины инженеров
+    ell(g, m.x, m.y, 5.5, 2.2, '#2a2c24'); ell(g, m.x, m.y - .6, 4, 1.4, '#4a4e3a');
+    if (m.arm <= 0 && Math.sin(m.t * 6) > .3) { circ(g, m.x, m.y - 1, 1, '#ff3020'); glow(g, m.x, m.y - 1, 5, '#ff3020', .6); }
+  }
   const x0 = camX - 140, x1 = camX + viewW + 140;
   const list = B.units.filter(u => u.x > x0 && u.x < x1).sort((a, b) => (a.def.fly ? 1000 : 0) + a.y - (b.def.fly ? 1000 : 0) - b.y);
   for (const u of list) drawUnit(g, u);
@@ -694,11 +702,11 @@ function render() {
 function portrait(canvas, id, side) {
   const g = canvas.getContext('2d'), cw = canvas.width, ch = canvas.height;
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
-  const d = side ? ALIENS[id] : UNITS[id], hh = d.fly ? (id === 'heli' ? 44 : 34) : d.h + 8 + (HOVER[id] || 0) + (id === 'tank' ? 22 : 0) + (id === 'queen' ? 30 : 0), ww = d.w + 22 + (id === 'tank' ? 30 : 0) + (id === 'heli' ? 30 : 0) + (id === 'queen' ? 40 : 0) + (id === 'mech' ? 30 : 0);
+  const d = side ? ALIENS[id] : UNITS[id], hh = d.fly ? (id === 'heli' ? 44 : 34) : d.h + 8 + (HOVER[id] || 0) + (id === 'tank' || id === 't90' || id === 'zsu' || id === 'msta' ? 22 : 0) + (id === 'queen' ? 30 : 0), ww = d.w + 22 + (id === 'tank' || id === 't90' || id === 'msta' ? 30 : 0) + (id === 'heli' ? 30 : 0) + (id === 'queen' ? 40 : 0) + (id === 'mech' ? 30 : 0);
   const s = Math.min((ch - 4) / hh, (cw - 4) / ww);
   const fake = {id, def: d, side, x: 0, y: 0, alt: 0, anim: 1.3, walking: false, rec: 0, flash: 0, hit: 0, dead: 0, cd: 9, drop: 0};
   const sc = d.sc || 1;
-  g.translate(cw / 2 - (id === 'tank' ? 10 * s : id === 'mech' ? 8 * s : 0) + (id === 'queen' ? 14 * s : 0), ch - 3 - (d.fly ? (id === 'heli' ? 18 : 14) * s : 0)); g.scale((side ? -s : s) * sc, s * sc);
+  g.translate(cw / 2 - (id === 'tank' || id === 't90' || id === 'msta' ? 10 * s : id === 'mech' ? 8 * s : 0) + (id === 'queen' ? 14 * s : 0), ch - 3 - (d.fly ? (id === 'heli' ? 18 : 14) * s : 0)); g.scale((side ? -s : s) * sc, s * sc);
   DRAW[id](g, fake);
 }
 function turretIcon(canvas, id) {

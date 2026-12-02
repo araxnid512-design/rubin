@@ -53,10 +53,11 @@ const SPAL = {
   medic:  {uni: '#6a7454', camo: '#525c40', vest: '#4a5236', helm: '#56603e', pack: '#dcd8c8'},
   sniper: {uni: '#4e5a3a', camo: '#38422a', vest: '#3a4228', helm: '#4e5a3a', pack: '#3a4228'},
   shield: {uni: '#40464a', camo: '#30363a', vest: '#2a2e32', helm: '#353b40', pack: '#2c3034'},
+  eng:    {uni: '#5c6440', camo: '#454c30', vest: '#4c4630', helm: '#4c5634', pack: '#3c3a30'},
 };
 // куда ложатся руки: g — рукоять (ближняя рука), s — цевьё (дальняя)
 const WPN = {rifle: {g: [3, 4.4], s: [10.6, 3.4]}, mg: {g: [2.6, 4.8], s: [8.4, 4.6]}, rpg: {g: [1.8, 2.4], s: [6.6, 2]},
-  sniper: {g: [2.6, 4.6], s: [11.8, 3.3]}, medic: {g: [3, 4.4], s: [8.6, 3.3]}, shield: {g: [3, 4.4], s: null}};
+  sniper: {g: [2.6, 4.6], s: [11.8, 3.3]}, medic: {g: [3, 4.4], s: [8.6, 3.3]}, eng: {g: [3, 4.4], s: [8.6, 3.3]}, shield: {g: [3, 4.4], s: null}};
 const SKIN = '#d6a682';
 function glove(g, x, y, far) { circV(g, x, y, 1.75, far ? '#25261f' : '#33342b', true); }
 function woodLG(g, x, y, h) { return LG(g, '#6e4a28', x, y, x, y + h, 1.35, .6); }
@@ -159,6 +160,7 @@ function drawSoldier(g, u) {
   boxV(g, -10, -30.6, 6, 12.8, 2, P.pack);
   if (id === 'medic') { g.fillStyle = C('#c83030'); g.fillRect(-8, -26.4, 2, 5.4); g.fillRect(-9.7, -24.7, 5.4, 2); }
   else { g.fillStyle = C('rgba(0,0,0,.25)'); g.fillRect(-10, -22.4, 6, 1.3); boxV(g, -9.6, -33.4, 4.6, 3, 1.2, hexMul(P.pack, 1.1), true); }
+  if (id === 'eng') { boxV(g, -12, -23.6, 5, 6.2, 1, '#8a4026'); ln(g, [-11, -33, -9, -25], 1.2, C('#9aa0a4')); circ(g, -11.2, -33.4, 1.3, C('#9aa0a4')); } // ящик с инструментом и ключ
   if (id === 'rifle') ln(g, [-8.6, -33, -10 - Math.sin(u.anim * 3) * .8 - (walking ? 1.5 : 0), -44], .6, C('#1e1f1a')); // антенна рации
   // корпус
   polyV(g, [-4.6, -17.6, -5.4, -28.8, -3.6, -31.4, 3.4, -31.4, 5.2, -29, 4.4, -17.6], P.uni);
@@ -191,6 +193,7 @@ function drawSoldier(g, u) {
     shine(g, .4, -39.2, 1.8, .9, .3);
     if (id === 'medic') { circ(g, .6, -38.3, 1.5, C('#e8e4d8')); g.fillStyle = C('#c83030'); g.fillRect(.25, -39.4, .7, 2.2); g.fillRect(-.5, -38.65, 2.2, .7); }
     else if (id === 'sniper') for (let i = 0; i < 6; i++) ln(g, [-3 + i * 1.6, -39.6 + Math.abs(i - 2.5) * .3, -4 + i * 1.9 + Math.sin(u.anim * 2.5 + i) * .7, -35.4 + (i % 2) * 1.4], 1, C(i % 2 ? '#5c6c36' : '#4a5a2c'));
+    else if (id === 'eng') { boxV(g, 3.4, -39.4, 2.2, 1.8, .6, '#2a2c2e', true); if (!HIT && !CHAR) { circ(g, 5.4, -38.5, .7, '#fff4c0'); if (QUAL) glow(g, 6, -38.5, 5, '#fff0b0', .5); } }
     else { rr(g, -1.6, -38.2, 4.8, 1.7, .8, C('#26282a')); if (!HIT && !CHAR) { circ(g, .2, -37.4, .55, '#7ab8c8'); circ(g, 2.2, -37.4, .55, '#7ab8c8'); } }
   }
   g.restore();
@@ -206,7 +209,7 @@ function drawSoldier(g, u) {
   if (id === 'shield') { const [ex, ey] = ik(1.2, -28.6, 10.6, -22, 6.2, 6.4, 1); limb(g, [1.2, -28.6, ex, ey, 10.6, -22], 3, hexMul(P.uni, .68)); }
   g.save(); g.translate(0, -28); g.rotate(a); g.translate(-u.rec * 2.2, 0);
   if (W.s) { const [ex, ey] = ik(1.2, -.6, W.s[0], W.s[1], 6.2, 6.4, 1); limb(g, [1.2, -.6, ex, ey, W.s[0], W.s[1]], 3, hexMul(P.uni, .68)); glove(g, W.s[0], W.s[1], 1); }
-  if (id === 'rifle') gunAK(g); else if (id === 'medic') gunAK(g, 1); else if (id === 'mg') gunPKM(g, u);
+  if (id === 'rifle') gunAK(g); else if (id === 'medic' || id === 'eng') gunAK(g, 1); else if (id === 'mg') gunPKM(g, u);
   else if (id === 'rpg') gunRPG(g, u, d); else if (id === 'sniper') gunSVD(g); else gunSaiga(g);
   const [ex2, ey2] = ik(-.6, .2, W.g[0], W.g[1], 5.6, 5.5, 1);
   limb(g, [-.6, .2, ex2, ey2, W.g[0], W.g[1]], 3.4, hexMul(P.uni, .92)); glove(g, W.g[0], W.g[1]);
@@ -246,28 +249,27 @@ function roadWheel(g, x, y, r, roll) {
   if (!HIT && !CHAR) { g.strokeStyle = 'rgba(20,22,16,.65)'; g.lineWidth = .9; g.beginPath(); for (let i = 0; i < 3; i++) { const a = roll + i * 1.047; g.moveTo(x + Math.cos(a) * r * .7, y + Math.sin(a) * r * .7); g.lineTo(x - Math.cos(a) * r * .7, y - Math.sin(a) * r * .7); } g.stroke(); }
   circ(g, x, y, r * .25, C('#2e3226'));
 }
-function drawTank(g, u) {
-  const camo = '#4f5838', mv = u.walking && !u.dead, X = u.x, bob = mv ? Math.sin(u.anim * 14) * .45 : 0;
-  g.translate(-u.rec * 2, 0);
-  // гусеница огибает ведущее колесо и ленивец
-  g.beginPath(); g.moveTo(-36, 0); g.lineTo(37, 0); g.quadraticCurveTo(44.5, -.5, 45, -8); g.quadraticCurveTo(44.5, -15, 38, -15.4); g.lineTo(-38, -15.4); g.quadraticCurveTo(-45, -14.5, -45, -8); g.quadraticCurveTo(-44.5, -.5, -36, 0); g.closePath();
+// гусеничный ход: обвод гусеницы, траки, катки, ведущее колесо и ленивец
+function tracks(g, X, L, n, r) {
+  g.beginPath(); g.moveTo(-L + 8, 0); g.lineTo(L - 7, 0); g.quadraticCurveTo(L + .5, -.5, L + 1, -8); g.quadraticCurveTo(L + .5, -15, L - 6, -15.4); g.lineTo(-L + 6, -15.4); g.quadraticCurveTo(-L - 1, -14.5, -L - 1, -8); g.quadraticCurveTo(-L - .5, -.5, -L + 8, 0); g.closePath();
   g.fillStyle = LG(g, '#2c2d27', 0, -15, 0, 0, 1.3, .55); g.fill(); ol(g);
-  if (!HIT && !CHAR) { // траки: нижняя ветвь стоит на земле, верхняя бежит вперёд
-    const o = ((X % 4.4) + 4.4) % 4.4; g.fillStyle = '#44453c';
-    for (let x = -36 + 4.4 - o; x < 37; x += 4.4) g.fillRect(x, -1.7, 2.3, 1.7);
-    for (let x = -38 + o; x < 38; x += 4.4) g.fillRect(x, -15.4, 2.3, 1.4);
-  }
-  const roll = X / 5.4;
-  for (let i = 0; i < 6; i++) roadWheel(g, -31 + i * 12.4, -6.6, 5.5, roll);
-  circV(g, -39.6, -8.2, 4.8, '#34362e'); circV(g, 40.2, -8.4, 4.2, '#3a3c32');
-  if (!HIT && !CHAR) { g.fillStyle = '#22231e'; for (let i = 0; i < 8; i++) { const a = roll * 1.15 + i * .785; g.fillRect(-39.6 + Math.cos(a) * 4.6 - .8, -8.2 + Math.sin(a) * 4.6 - .8, 1.6, 1.6); } }
-  for (const x of [-20, 0, 20]) circ(g, x, -13.2, 1.4, C('#3c3e34'));
+  if (!HIT && !CHAR) { const o = ((X % 4.4) + 4.4) % 4.4; g.fillStyle = '#44453c'; for (let x = -L + 8 + 4.4 - o; x < L - 7; x += 4.4) g.fillRect(x, -1.7, 2.3, 1.7); for (let x = -L + 6 + o; x < L - 6; x += 4.4) g.fillRect(x, -15.4, 2.3, 1.4); }
+  const roll = X / r, step = (2 * L - 26) / (n - 1);
+  for (let i = 0; i < n; i++) roadWheel(g, -L + 13 + i * step, -6.6, r, roll);
+  circV(g, -L + 4.4, -8.2, 4.8, '#34362e'); circV(g, L - 3.8, -8.4, 4.2, '#3a3c32');
+  if (!HIT && !CHAR) { g.fillStyle = '#22231e'; for (let i = 0; i < 8; i++) { const a = roll * 1.15 + i * .785; g.fillRect(-L + 4.4 + Math.cos(a) * 4.6 - .8, -8.2 + Math.sin(a) * 4.6 - .8, 1.6, 1.6); } }
+  for (const x of [-L * .45, 0, L * .45]) circ(g, x, -13.2, 1.4, C('#3c3e34'));
+}
+function drawTank(g, u) {
+  const t9 = u.id === 't90', camo = t9 ? '#585e3a' : '#4f5838', mv = u.walking && !u.dead, X = u.x, bob = mv ? Math.sin(u.anim * 14) * .45 : 0;
+  g.translate(-u.rec * 2, 0);
+  tracks(g, X, 44, 6, 5.5);
   g.save(); g.translate(0, bob); g.translate(-44, -12); g.rotate(-u.rec * .028); g.translate(44, 12);
   // бортовые экраны с резиновыми фартуками
   polyV(g, [-45, -20.5, 44, -20.5, 42.6, -12.2, -43.6, -12.2], hexMul(camo, .82));
   if (!HIT && !CHAR) { g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = .8; g.beginPath(); for (let i = 1; i < 7; i++) { g.moveTo(-45 + i * 12.6, -20.5); g.lineTo(-45 + i * 12.6, -12.2); } g.stroke();
     g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(-44, -20.3, 87, 1); }
-  for (let i = 0; i < 3; i++) boxV(g, 22 + i * 7, -19.6, 6, 6.6, .8, hexMul(camo, .95), true); // динамическая защита
+  for (let i = 0; i < (t9 ? 6 : 3); i++) boxV(g, (t9 ? 1 : 22) + i * 7, -19.6, 6, 6.6, .8, hexMul(camo, .95), true); // динамическая защита
   // верхний корпус: наклонный лоб, моторное отделение, бочки
   polyV(g, [-44, -20, -42.6, -26, 24, -26.8, 46, -20.4], camo);
   if (!HIT && !CHAR) { g.fillStyle = 'rgba(0,0,0,.28)'; for (let i = 0; i < 5; i++) g.fillRect(-38 + i * 3.2, -25.6, 1.6, 3.6); }
@@ -276,8 +278,13 @@ function drawTank(g, u) {
   // башня: литая, с блоками динамической защиты
   g.beginPath(); g.moveTo(-22, -26.4); g.bezierCurveTo(-23, -34, -16, -38.6, -2, -39.2); g.bezierCurveTo(12, -39.4, 22, -35, 23.4, -26.6); g.closePath();
   g.fillStyle = RG(g, hexMul(camo, 1.12), -4, -32, 26, 1.55, .55); g.fill(); ol(g);
-  for (let i = 0; i < 3; i++) polyV(g, [9 + i * 4.4, -37.4 + i * 1.6, 13 + i * 4.4, -36.6 + i * 1.8, 14.4 + i * 4.6, -29 + i * .6, 10.2 + i * 4.4, -29.4 + i * .6], hexMul(camo, .92), true);
+  for (let i = 0; i < (t9 ? 4 : 3); i++) polyV(g, [9 + i * 4.4, -37.4 + i * 1.6, 13 + i * 4.4, -36.6 + i * 1.8, 14.4 + i * 4.6, -29 + i * .6, 10.2 + i * 4.4, -29.4 + i * .6], hexMul(camo, .92), true);
   boxV(g, -27, -34, 8, 7.4, 1.2, '#3e4430'); // ящик ЗИП на корме башни
+  if (t9) { // решётка от гранат на корме, «Штора» с красными прожекторами
+    if (!HIT && !CHAR) { g.strokeStyle = 'rgba(30,32,24,.85)'; g.lineWidth = .7; g.beginPath(); for (let i = 0; i < 6; i++) { g.moveTo(-31 + i * 1.6, -36); g.lineTo(-31 + i * 1.6, -26.6); } g.moveTo(-31.4, -35.6); g.lineTo(-22, -35.6); g.stroke(); }
+    boxV(g, 15, -36.4, 4.4, 3.2, .8, '#2a2e22', true); if (!HIT && !CHAR) { circ(g, 18.6, -34.8, 1.1, '#ff3a30'); if (QUAL) glow(g, 19, -34.8, 5, '#ff3020', .6); }
+    if (!HIT && !CHAR) { ell(g, -8, -33, 5, 1.6, '#3a4028'); ell(g, 30, -22.6, 5, 1.6, '#3a4028'); ell(g, -30, -23, 6, 1.8, '#6c7044'); }
+  }
   if (!HIT && !CHAR) { g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = .7; g.beginPath(); g.moveTo(-27, -30.4); g.lineTo(-19, -30.4); g.stroke(); }
   for (let i = 0; i < 4; i++) metal(g, -3 + i * 2.6, -38.4 - i * .3, 1.8, 3.4, '#2a2e22'); // гранатомёты дымовых гранат
   shine(g, -6, -36, 9, 1.4, .18);
@@ -559,7 +566,9 @@ function drawTitan(g, u) {
   g.translate(0, bob);
   ellV(g, 0, -112, 60, 30, '#30183a');
   ell(g, -6, -122, 48, 16, RG(g, '#44225a', -6, -122, 48));
-  for (let i = 0; i < 6; i++) polyV(g, [-40 + i * 14, -132, -34 + i * 14, -152 - (i % 2) * 8, -28 + i * 14, -132], '#180a1c', true);
+  if (!u.phase) for (let i = 0; i < 6; i++) polyV(g, [-40 + i * 14, -132, -34 + i * 14, -152 - (i % 2) * 8, -28 + i * 14, -132], '#180a1c', true);
+  else if (!HIT && !CHAR) { g.save(); g.globalCompositeOperation = 'lighter'; g.strokeStyle = `rgba(255,90,230,${.45 + .35 * P})`; g.lineWidth = 2.4; g.beginPath(); for (let i = 0; i < 5; i++) { g.moveTo(-36 + i * 16, -134); g.lineTo(-30 + i * 16, -124); g.lineTo(-34 + i * 16, -116); } g.stroke(); g.restore(); }
+  if (u.over && !HIT && !CHAR) glow(g, 0, -112, 90, '#ff3060', .22 + .22 * P);
   if (!HIT && !CHAR) { g.save(); g.globalCompositeOperation = 'lighter'; g.strokeStyle = `rgba(255,60,220,${.3 + .3 * P})`; g.lineWidth = 2; g.beginPath(); g.moveTo(-44, -100); g.quadraticCurveTo(0, -86, 44, -100); g.moveTo(-30, -94); g.lineTo(-10, -104); g.stroke(); g.restore(); shine(g, -20, -128, 16, 4, .14); }
   ellV(g, 48, -112, 17, 14, '#3c1c4a');
   boxV(g, 52 - u.rec * 5, -124, 22, 7, 2, '#1e0e26');
@@ -606,7 +615,8 @@ function drawQueen(g, u) {
   if (typeof ag !== 'string') { ag.addColorStop(0, `rgba(190,255,110,${.8 + .2 * P})`); ag.addColorStop(.45, '#4a7a2a'); ag.addColorStop(1, '#2a1234'); }
   ell(g, -52, -70, 50, 34, ag, .15); ol(g, 1.2);
   g.strokeStyle = C('#2a1234'); g.lineWidth = 3; for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(-52, -70, 18 + i * 9, 30, .15, Math.PI * .4, Math.PI * 1.6); g.stroke(); }
-  if (!HIT && !CHAR) glow(g, -52, -70, 60, '#a0ff50', .25 + .2 * P);
+  if (!HIT && !CHAR) glow(g, -52, -70, 60, '#a0ff50', .25 + .2 * P + (u.phase ? .2 : 0));
+  if (u.over && !HIT && !CHAR) glow(g, 10, -80, 90, '#ff3048', .2 + .2 * P);
   ellV(g, 8, -74, 30, 24, '#4c225a'); ell(g, 4, -82, 22, 10, RG(g, '#622c72', 4, -82, 22));
   ellV(g, 50, -88, 19, 15, '#5c2c6c'); shine(g, 44, -95, 6, 2.5, .2);
   for (let i = 0; i < 5; i++) polyV(g, [36 + i * 6, -98, 38 + i * 6 + (i - 2) * 2, -124 - (i === 2 ? 10 : 0) + Math.abs(i - 2) * 4, 42 + i * 6, -98], '#2c1036', true);
@@ -629,7 +639,133 @@ function drawNest(g, u) {
   for (let i = 0; i < 5; i++) polyV(g, [-24 + i * 12, -40 + Math.abs(i - 2) * 6, -20 + i * 12, -56 + Math.abs(i - 2) * 8, -16 + i * 12, -40 + Math.abs(i - 2) * 6], '#1c0a20', true);
 }
 
+// FPV-дрон с гранатой от РПГ: пикирует носом вниз на цель
+function drawFPV(g, u) {
+  const dive = clamp(((u.alt0 || u.alt) - u.alt) / 60, 0, .75);
+  g.translate(0, Math.sin(u.anim * 9) * .8); g.rotate(.1 + dive);
+  metal(g, -9, -1.2, 18, 2, '#2a2c30');
+  for (const x of [-8, 8]) { metal(g, x - 1.2, -3.4, 2.4, 2.4, '#3a3c40'); ell(g, x, -3.8, 6.5 * Math.abs(Math.sin(time * 70 + x)) + 1.5, .9, HIT ? '#fff' : 'rgba(210,215,220,.6)'); }
+  boxV(g, -4.4, -4.6, 8, 3.4, 1, '#c8a030');
+  boxV(g, 3, -1.6, 3, 2.8, .8, '#1e2024', true); if (!HIT && !CHAR) circ(g, 6, -.3, .6, '#80d0ff');
+  metal(g, -6.4, .9, 6.6, 1.6, '#4a4a3a');
+  polyV(g, [0, .3, 1.4, -.9, 5, -.9, 7.8, 1.7, 5, 4.4, 1.4, 4.4, 0, 3.2], '#5e6440');
+  ln(g, [-6, 1.4, -9, 3], .6, C('#c02020'));
+  const bl = Math.sin(time * 9 + u.x) > 0; circ(g, -9, -.3, .8, bl ? '#ff3030' : '#401010');
+}
+// ЗПРК «Тунгуска»: спаренные пушки, ракеты, вращающийся радар
+function drawZSU(g, u) {
+  const c = '#5a6440', mv = u.walking && !u.dead, bob = mv ? Math.sin(u.anim * 14) * .4 : 0;
+  g.translate(-u.rec * .8, 0);
+  tracks(g, u.x, 40, 6, 5.2);
+  g.save(); g.translate(0, bob);
+  polyV(g, [-41, -19.5, 40, -19.5, 38.6, -12, -40, -12], hexMul(c, .8));
+  polyV(g, [-40, -19.4, -39, -26, 26, -26.6, 41, -19.4], c);
+  if (!HIT && !CHAR) { g.fillStyle = 'rgba(0,0,0,.28)'; for (let i = 0; i < 4; i++) g.fillRect(-36 + i * 3.2, -25.4, 1.6, 3.4); ell(g, 10, -22.6, 7, 1.8, '#6c7648'); }
+  g.beginPath(); g.moveTo(-25, -26.2); g.lineTo(-23, -39); g.quadraticCurveTo(-4, -42, 12, -39.4); g.lineTo(18, -31.6); g.lineTo(17, -26.2); g.closePath();
+  g.fillStyle = RG(g, hexMul(c, 1.1), -4, -34, 24, 1.5, .55); g.fill(); ol(g);
+  shine(g, -8, -38.2, 9, 1.3, .16);
+  // РЛС обнаружения на корме башни вращается
+  metal(g, -17.2, -47, 2, 8.4, '#2a2e22');
+  const rw = Math.abs(Math.cos(time * 2.2)) * 9 + 1.2;
+  ell(g, -16.2, -49.6, rw, 3.8, LG(g, '#6e7654', -16 - rw, -53, -16 + rw, -46, 1.4, .6)); ol(g, .6);
+  if (!HIT && !CHAR && rw > 4) { g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = .6; g.beginPath(); g.moveTo(-16.2 - rw * .7, -49.6); g.lineTo(-16.2 + rw * .7, -49.6); g.stroke(); }
+  // РЛС сопровождения смотрит на цель
+  g.save(); g.translate(13, -35); g.rotate(u.aim * .6); circV(g, 3.6, 0, 4.4, '#4e5638'); circ(g, 4.6, 0, 2.6, C('#3a4029')); g.restore();
+  // пушки и ракетные контейнеры на цапфе
+  g.save(); g.translate(4, -36); g.rotate(u.aim);
+  boxV(g, -12, -8.6, 24, 4, 1, '#4c5438'); boxV(g, -12, -4.4, 24, 3.6, 1, '#454c32');
+  if (!HIT && !CHAR) { const ready = (u.cd2 || 0) > .5 || !u.tgt; for (const y of [-6.6, -2.6]) circ(g, 12, y, 1.3, ready ? '#b8a870' : '#141512'); }
+  const R = -u.rec * 3;
+  metal(g, 6 + R, .4, 30, 1.5, '#1e2024'); metal(g, 6 + R, 2.6, 28, 1.5, '#1a1c1e');
+  metal(g, 34 + R, .1, 3, 2.1, '#141518'); metal(g, 32 + R, 2.3, 3, 2.1, '#141518');
+  boxV(g, -2, -.6, 10, 6, 1, hexMul(c, .9), true);
+  if (u.flash > 0 && !u.dead) mflash(g, 37 + R, 1.5, 1.1);
+  g.restore(); g.restore();
+}
+// САУ «Мста-С»: большая башня, длинный ствол 152 мм с дульным тормозом
+function drawMsta(g, u) {
+  const c = '#55603c', mv = u.walking && !u.dead, bob = mv ? Math.sin(u.anim * 13) * .45 : 0;
+  g.translate(-u.rec * 2.4, 0);
+  tracks(g, u.x, 46, 6, 5.5);
+  g.save(); g.translate(0, bob); g.translate(-46, -12); g.rotate(-u.rec * .035); g.translate(46, 12);
+  polyV(g, [-47, -20.5, 46, -20.5, 44.6, -12.2, -45.6, -12.2], hexMul(c, .82));
+  if (!HIT && !CHAR) { g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = .8; g.beginPath(); for (let i = 1; i < 7; i++) { g.moveTo(-47 + i * 13.2, -20.5); g.lineTo(-47 + i * 13.2, -12.2); } g.stroke(); }
+  polyV(g, [-46, -20, -45, -26, 30, -26.8, 47, -20.4], c);
+  if (!HIT && !CHAR) { circ(g, 43, -22.2, 1.1, '#e8e0b0'); ell(g, 18, -23.4, 7, 1.8, '#3c4429'); }
+  // башня
+  g.beginPath(); g.moveTo(-39, -26.4); g.lineTo(-38, -46); g.lineTo(4, -47.6); g.lineTo(18, -41); g.lineTo(18.6, -26.4); g.closePath();
+  g.fillStyle = LG(g, hexMul(c, 1.08), -39, -48, -20, -26, 1.35, .6); g.fill(); ol(g);
+  if (!HIT && !CHAR) { ell(g, -22, -38, 8, 2.4, '#3c4429'); ell(g, 2, -32, 6, 2, '#6a7446'); g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = .7; g.strokeRect(-30, -42, 9, 12); g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(-37, -46.4, 40, 1.1); }
+  boxV(g, -42, -40, 4, 12, 1, hexMul(c, .8), true); // транспортёр боеприпасов
+  for (let i = 0; i < 4; i++) metal(g, 6 + i * 2.6, -49.6 + i * .5, 1.8, 3.4, '#2a2e22');
+  boxV(g, -20, -51, 8, 3.8, 1.4, '#2e3423'); metal(g, -13, -50.4, 8, 1.4, '#1a1a1a');
+  ln(g, [-34, -46, -40 + Math.sin(u.anim * 3) * 1.4 - (mv ? 2 : 0) + u.rec * 3, -68], .9, C('#1e1f1a'));
+  g.save(); g.translate(8, -35); g.rotate(u.aim);
+  const R = -u.rec * 9;
+  g.fillStyle = LG(g, '#3e452b', 0, -2, 0, 2.4, 1.7, .55); g.fillRect(10 + R, -2, 58, 4.2);
+  boxV(g, 32 + R, -3.1, 10, 6.4, 2.8, '#3a4128', true);
+  boxV(g, 66 + R, -3.4, 8.6, 6.8, 1.2, '#2a2f20');
+  if (!HIT && !CHAR) { g.fillStyle = '#141510'; for (const x of [68, 71]) g.fillRect(x + R, -3.4, 1.2, 6.8); }
+  boxV(g, 4, -4.8, 11, 9.4, 2.2, hexMul(c, .88));
+  if (u.flash > 0 && !u.dead) mflash(g, 75 + R, 0, 2.6);
+  g.restore(); g.restore();
+}
+// копатель: под землёй — бегущий холм, на поверхности — бронированный крот с когтями-бурами
+function drawBurrower(g, u) {
+  if (u.dig) {
+    const s = Math.sin(u.anim * 20);
+    g.beginPath(); g.ellipse(0, 0, 18, 7 + s, 0, Math.PI, 0); g.fillStyle = LG(g, '#6a5640', -18, -8, -18, 0, 1.25, .6); g.fill(); ol(g);
+    for (let i = 0; i < 4; i++) circ(g, -12 + i * 7 + s, -3 - (i % 2) * 2, 2, C('#54432f'));
+    if (s > .2) polyV(g, [12, -5, 19, -10, 15, -3], '#d8d0c0', true);
+    return;
+  }
+  const a = u.walking ? u.anim * 11 : 0, bob = u.walking ? Math.sin(a * 2) * .7 : 0;
+  for (const far of [1, 0]) for (let i = 0; i < 2; i++) { const ph = a + i * 2.4 + far * Math.PI, lift = Math.max(0, Math.sin(ph)) * 2.6; limb(g, [-8 + i * 12, -8 + bob, -6 + i * 12 + Math.cos(ph) * 3, -3 - lift * .5, -5 + i * 12 + Math.cos(ph) * 4, -lift * .4], 3.4, far ? '#2e1c24' : '#4a2c34'); }
+  g.translate(0, bob);
+  ellV(g, -2, -12, 16, 10.5, '#5a3a3e');
+  for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(-12 + i * 6.5, -16, 6.5, 6, 0, Math.PI * 1.05, Math.PI * 1.95); g.fillStyle = C(i % 2 ? '#3a2228' : '#42282e'); g.fill(); ol(g, .6); }
+  shine(g, -6, -19, 5, 1.4, .2);
+  ellV(g, 13, -9, 7, 6, '#6a4448');
+  eye(g, 16, -12, 1, '#ffb040'); eye(g, 14, -13, .8, '#ffb040');
+  const sw = u.rec > 0 ? -u.rec * 1.1 : Math.sin(u.anim * 3) * .15, spin = u.walking || u.rec > 0 ? Math.sin(u.anim * 30) * .3 : 0;
+  g.save(); g.translate(16, -6); g.rotate(sw);
+  limb(g, [0, 0, 6, 2], 3.2, '#4a2c34');
+  g.save(); g.translate(6, 2); g.rotate(spin); polyV(g, [0, -3, 9, 0, 0, 3], '#ddd4c2'); polyV(g, [0, 1, 7, 5, -1, 4], '#c4baa6'); g.restore();
+  g.restore();
+}
+// десантный корабль: живой транспорт с воинами в светящемся трюме
+function drawDropship(g, u) {
+  const P = .5 + .5 * Math.sin(u.anim * 3), f = Math.sin(u.anim * 16);
+  g.translate(0, Math.sin(u.anim * 2) * 2); g.rotate(u.flip ? -.05 : .04);
+  if (!HIT && !CHAR) glow(g, -36, 1, 14, '#90ff60', .45 + .3 * P);
+  polyV(g, [-30, -2, -45, -11, -39, 1], '#2c1e3a', true); polyV(g, [-30, 3, -42, 12, -34, 6], '#24182e', true);
+  poly(g, [-12, -4, 8, -4, 3, -6 - f * 11, -18, -5 - f * 9], HIT ? '#fff' : CHAR ? '#222' : 'rgba(120,80,170,.65)'); ol(g, .6);
+  ellV(g, 0, 0, 34, 10, '#3c2a52');
+  ell(g, -2, 6.6, 22, 6.4, HIT ? '#fff' : CHAR ? '#222' : RG(g, '#6aa040', -2, 6.6, 22, 1.5, .55)); ol(g, .6);
+  if (!u.dropped && !HIT && !CHAR) { for (let i = 0; i < 4; i++) { const x = -13 + i * 7.5; ell(g, x, 7.6, 2.4, 3.4, 'rgba(30,14,40,.75)'); circ(g, x + 1.4, 3.8, 1.6, 'rgba(30,14,40,.75)'); } if (QUAL) glow(g, -2, 7, 24, '#a0ff50', .2 + .2 * P); }
+  for (let i = 0; i < 4; i++) polyV(g, [-22 + i * 11, -8, -16 + i * 11, -13.5, -10 + i * 11, -8], '#28183a', true);
+  shine(g, -6, -6, 10, 1.6, .2);
+  poly(g, [-4, -5, 12, -5, 8, -7 - f * 9, -10, -6 - f * 7], HIT ? '#fff' : CHAR ? '#222' : 'rgba(150,110,200,.75)'); ol(g, .6);
+  ellV(g, 30, -1, 8, 6, '#4a3462'); eye(g, 35, -2.4, 1.6, '#80ff60'); eye(g, 32.6, -3.6, 1, '#80ff60');
+}
+// глушитель: на трёх ногах, над головой — излучатель, от которого расходятся волны помех
+function drawJammer(g, u) {
+  const a = u.walking ? u.anim * 6 : 0, P = .5 + .5 * Math.sin(u.anim * 5);
+  for (let i = 0; i < 3; i++) { const s = Math.sin(a + i * 2.1), lift = u.walking ? Math.max(0, Math.cos(a + i * 2.1)) * 2.4 : 0; limb(g, [-3 + i * 3, -14, -8 + i * 7 + s * 2, -7, -9 + i * 8 + s * 3, -lift], 2, i === 1 ? '#2a1e36' : '#3a2a4a'); }
+  g.translate(0, u.walking ? Math.sin(a * 2) * .6 : 0);
+  ellV(g, 0, -21, 8.4, 11, '#3a2a48'); ell(g, -1.4, -23, 4, 7, RG(g, '#4c3a60', -1.4, -23, 7));
+  shine(g, -2.4, -27, 2, 3, .2);
+  eye(g, 5, -24, 1.2, '#ff80f0');
+  limb(g, [1, -31, 3, -38], 2, '#2a1e36');
+  ellV(g, 3.6, -40.6, 7.4, 3, '#5a3a78', -.3);
+  if (!HIT && !CHAR && !u.dead) {
+    glow(g, 3.6, -40.6, 8, '#ff60e0', .4 + .4 * P);
+    g.lineWidth = 1.2; for (let k = 0; k < 3; k++) { const r = (u.anim * 34 + k * 15) % 45; g.strokeStyle = `rgba(255,110,230,${.55 * (1 - r / 45)})`; g.beginPath(); g.arc(3.6, -40.6, r + 6, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
+  }
+}
+
 const DRAW = {rifle: drawSoldier, rpg: drawSoldier, mg: drawSoldier, medic: drawSoldier, sniper: drawSoldier, shield: drawSoldier, drone: drawDrone, exo: drawExo, tank: drawTank,
   apc: drawAPC, mlrs: drawMLRS, heli: drawHeli, mech: drawMech,
   crawler: drawCrawler, warrior: drawWarrior, spitter: drawSpitter, flyer: drawFlyer, weaver: drawWeaver, brute: drawBrute, titan: drawTitan,
-  stalker: drawWarrior, bomber: drawBomber, shielder: drawShielder, carrier: drawCarrier, queen: drawQueen, nest: drawNest};
+  stalker: drawWarrior, bomber: drawBomber, shielder: drawShielder, carrier: drawCarrier, queen: drawQueen, nest: drawNest,
+  eng: drawSoldier, fpv: drawFPV, zsu: drawZSU, msta: drawMsta, t90: drawTank, burrower: drawBurrower, dropship: drawDropship, jammer: drawJammer};

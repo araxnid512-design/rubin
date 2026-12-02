@@ -78,6 +78,7 @@ function hud() {
     a.classList.toggle('poor', !!A.cost && cd <= 0 && B.money < A.cost);
     a.classList.toggle('ready', cd <= 0); a.classList.toggle('on', B.targeting === id);
   }
+  $('#abils').classList.toggle('jam', !!B.jam); $('#bTech').classList.toggle('jam', !!B.jam);
   const st = $('#bStance'), hold = B.stance === 'hold';
   st.classList.toggle('hold', hold); st.innerHTML = hold ? '🛡️<small>Оборона</small>' : '⚔️<small>В атаку</small>';
   $('#bSpeed').textContent = '×' + B.speed;
@@ -252,7 +253,7 @@ const SCREENS = {
     <button class="btn" data-a="hq">🎖 Штаб и арсенал <span class="pill">${S.medals}</span>${aff ? `<span class="pill new">+${aff}</span>` : ''}</button>
     <button class="btn ${S.done >= 5 ? '' : 'lock'}" data-a="endless">♾ Бесконечная оборона ${S.done >= 5 ? (S.best ? `<span class="pill">рекорд ${S.best}</span>` : '') : '🔒 после 5 уровня'}</button>
     <button class="btn" data-a="help">❓ Как играть</button></div></div>
-    <button class="snd" data-a="sound">${S.sound ? '🔊' : '🔇'}</button>`;
+    <button class="snd" data-a="sound">${S.sound ? '🔊' : '🔇'}</button><button class="snd mus" data-a="music" title="Музыка">${S.music !== 0 ? '🎵' : '<s>🎵</s>'}</button>`;
   },
   campaign: () => {
     const sel = ui.sel, M = LEVELS[sel], open = sel <= S.done, aff = affordable();
@@ -291,6 +292,8 @@ const SCREENS = {
     <li>Слева — ваша база, справа — <b>улей пришельцев</b>. Разрушьте улей раньше, чем пришельцы разрушат базу.</li>
     <li><b>Кредиты ₵</b> поступают постоянно и за каждого убитого пришельца. Тратьте их на бойцов и технику — карточки внизу.</li>
     <li><b>Развитие базы 🔬</b>: бой начинается с пехоты (уровень базы I). За кредиты исследуйте уровни II–IV — откроются спецназ и лёгкая броня, тяжёлая техника, авиация и шагоходы, а база станет крепче. Там же <b>полевые улучшения</b> оружия, брони и логистики до конца боя.</li>
+    <li><b>Боссы меняются</b>: титан сбрасывает броню и уходит в перегрузку, Королева зовёт рой и бьёт пси-волной. Белые отметки на полосе здоровья показывают, когда это случится.</li>
+    <li>Опасные пришельцы: <b>копатель</b> проходит под землёй и вылезает у самой базы, <b>десантный корабль</b> сбрасывает воинов на передовую (сбивайте зениткой и «Тунгуской»), <b>глушитель</b> замедляет способности и исследования, пока жив.</li>
     <li>Улей тоже растёт по ходу боя: на первых волнах идут простые пришельцы, затем он <b>эволюционирует</b> — появляются громилы, бомбардиры, хранители и носители.</li>
     <li><b>Турели</b> ставятся на базе: нажмите на позицию «+». Их можно улучшать до 3 уровня и продавать.</li>
     <li><b>Тактика</b>: «В атаку» — войска идут к улью; «Оборона» — держат позицию у базы, пока вы копите силы.</li>
@@ -306,7 +309,7 @@ const SCREENS = {
     <li>Телефон: проведите пальцем по полю боя или по полосе карты сверху, чтобы осмотреться.</li></ul></div></div>`,
   pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.endless ? B.M.n : `Уровень ${B.M.L} · ${B.M.n}`} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
     <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">↻ Начать заново</button><button class="btn" data-a="help">❓ Как играть</button>
-    <button class="btn" data-a="sound">${S.sound ? '🔊 Звук включён' : '🔇 Звук выключен'}</button><button class="btn" data-a="gfx">${QUAL ? '✨ Графика: полная' : '⚡ Графика: быстрая'}</button><button class="btn red" data-a="quit">⏏ Выйти из боя</button></div></div>`,
+    <button class="btn" data-a="sound">${S.sound ? '🔊 Звук включён' : '🔇 Звук выключен'}</button><button class="btn" data-a="music">${S.music !== 0 ? '🎵 Музыка включена' : '🎵 Музыка выключена'}</button><button class="btn" data-a="gfx">${QUAL ? '✨ Графика: полная' : '⚡ Графика: быстрая'}</button><button class="btn red" data-a="quit">⏏ Выйти из боя</button></div></div>`,
   result: (r) => {
     const aff = affordable(), hqBtn = `<button class="btn" data-a="hq">🎖 Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button>`;
     if (r.endless) return `<div class="win narrow"><div class="res win"><h1>РУБЕЖ ПАЛ</h1><p>Вы продержались до волны</p><div class="stars" style="font-size:54px">${r.wave}</div>
@@ -378,6 +381,7 @@ $('#screen').addEventListener('click', e => {
     case 'help': return openScreen('help');
     case 'reset': if (confirm('Сбросить весь прогресс кампании, медали и покупки?')) { const snd = S.sound; S = defSave(); S.sound = snd; save(); } return openScreen('hq');
     case 'sound': S.sound = S.sound ? 0 : 1; save(); return openScreen(ui.screen);
+    case 'music': S.music = S.music !== 0 ? 0 : 1; save(); return openScreen(ui.screen);
     case 'gfx': QUAL = QUAL ? 0 : 1; S.gfx = QUAL; save(); return openScreen(ui.screen);
     case 'pause': return openScreen('pause');
     case 'resume': return closeScreen();
@@ -484,6 +488,7 @@ function frame(ts) {
     camera(dt); render();
     if (B.mode !== 'demo') { if ((hudT -= dt) <= 0) { hud(); hudT = .1; } drawMini(); }
   }
+  musTick();
   requestAnimationFrame(frame);
 }
 resize();
