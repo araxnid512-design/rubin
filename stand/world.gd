@@ -172,7 +172,7 @@ func _ready() -> void:
 			sc.lottery = [sc.lottery[1], sc.lottery[1]]
 			sc.ruber_chances = [0, 0, 1]                 # и два Рубера — всего 57
 			ULSanatorium._cfg = sc
-	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "deathview" or test == "ambview" or test == "lodview" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
+	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "deathview" or test == "ambview" or test == "lodview" or test == "feedview" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
 		# сравнение чёткости (gqview), запекание карты локации (mapbake), проверка карты (pmap): место — --as-place=
 		ULSettings.arena = false
 		for a in OS.get_cmdline_user_args():
@@ -341,6 +341,8 @@ func _ready() -> void:
 	_load_profile()
 	inv = ULInventory.new()
 	inv.swapped.connect(func(t: String) -> void: _swap_show.call_deferred("Обмен при оплате: " + t))
+	inv.quiet = true                             # загрузка сохранения и выдача снаряжения — без всплывающих строк
+	inv.gained.connect(_feed_add)
 	_weather_setup()
 	_ui()
 	_sun_shadow_apply()
@@ -348,6 +350,7 @@ func _ready() -> void:
 		_crate_scene = load(MODELS + "ul_crate.glb")
 	_load()
 	_garage_gift()
+	_feed_quiet_off.call_deferred()
 	if test == "" and not lvl and not temp() and not arena and ULCase.pending() != null:
 		# награда из оружейного сундука не выдана (не было места, закрыли игру) — окно выдачи сразу дома
 		_case_show.call_deferred(ULCase.pending(), true)
@@ -3289,6 +3292,7 @@ func _process(delta: float) -> void:
 	_loot_marks_tick(delta)
 	_life_tick(delta)
 	_amb_tick(delta)
+	_feed_tick(delta)
 	var iv := _input_vec()
 	# «вверх» на джойстике — от камеры вперёд (на север)
 	var fwd := Vector3(-sin(CAM_YAW), 0, -cos(CAM_YAW))
@@ -4469,6 +4473,7 @@ func do_action() -> void:
 		say("Нет места")
 		return
 	snd.play("cloth", (g.node as Node3D).global_position, -6.0)
+	_feed_fly(String(it.id), (g.node as Node3D).global_position + Vector3.UP * 0.3)
 	if left == 0:
 		_remove_ground(g)
 		say("Подобрано: " + ULItems.get_def(String(it.id)).n)
@@ -19340,6 +19345,140 @@ func x_travel(lv: int) -> void:
 		_leave_to("res://world.tscn", "лифт: %s → %s" % [place, ULSettings.place])
 
 
+# ---------------- лента добычи: что подобрано (как в мобильных выживалках) ----------------
+# Слева над джойстиком — столбик строк «значок +N Название» цветом редкости; одинаковое подряд складывается в одну
+# строку (+5, потом +8…); строка держится 2,6 с и гаснет; не больше FEED_MAX строк. Значок подпрыгивает при
+# появлении и прибавке. На земле — ещё и значок летит от места к рюкзаку (кнопка инвентаря).
+const FEED_MAX := 5
+var _feed: VBoxContainer
+var _feed_rows := {}                 ## id → [строка, надпись, значок, сколько, срок]
+var feed_shown := 0                  ## для проверок: строк показано за всё время
+
+
+func _feed_quiet_off() -> void:
+	await get_tree().create_timer(1.0).timeout
+	if inv != null and (test == "" or test == "feedview"):
+		inv.quiet = false
+
+
+func _feed_add(id: String, n: int) -> void:
+	if _hud == null:
+		return
+	if _feed == null:
+		_feed = VBoxContainer.new()
+		_feed.name = "LootFeed"
+		_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_feed.add_theme_constant_override("separation", 4)
+		_hud.get_parent().add_child(_feed)
+		_feed.position = Vector2(22, get_viewport().get_visible_rect().size.y - 300)
+		_feed.custom_minimum_size = Vector2(340, 0)
+	var d := ULItems.get_def(id)
+	var rc := ULItems.rarity_color(id)
+	var col := Color(0.95, 0.95, 0.9) if rc.a <= 0.0 or ULItems.rarity_of(id) == "common" else rc.lightened(0.25)
+	if _feed_rows.has(id) and is_instance_valid(_feed_rows[id][0]):
+		var r: Array = _feed_rows[id]
+		r[3] = int(r[3]) + n
+		r[4] = 2.6
+		(r[1] as Label).text = "+%d  %s" % [int(r[3]), String(d.get("n", id))]
+		(r[0] as Control).modulate.a = 1.0
+		_feed_bump(r[2])
+		return
+	var row := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.04, 0.05, 0.62)
+	sb.border_color = rc if rc.a > 0.0 else Color(0.6, 0.85, 1.0, 0.35)
+	sb.border_width_left = 4
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 10
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	row.add_theme_stylebox_override("panel", sb)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 8)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(hb)
+	var ic := TextureRect.new()
+	ic.texture = ULItems.icon(id)
+	ic.modulate = ULItems.tint(id)
+	ic.custom_minimum_size = Vector2(34, 34)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.pivot_offset = Vector2(17, 17)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(ic)
+	var lb := Label.new()
+	lb.text = "+%d  %s" % [n, String(d.get("n", id))]
+	lb.add_theme_font_size_override("font_size", ULSettings.fs(18))
+	lb.add_theme_color_override("font_color", col)
+	lb.add_theme_color_override("font_outline_color", Color.BLACK)
+	lb.add_theme_constant_override("outline_size", 5)
+	lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(lb)
+	_feed.add_child(row)
+	_feed.move_child(row, 0)
+	_feed_rows[id] = [row, lb, ic, n, 2.6]
+	feed_shown += 1
+	_feed_bump(ic)
+	while _feed.get_child_count() > FEED_MAX:
+		var last := _feed.get_child(_feed.get_child_count() - 1)
+		for k in _feed_rows.keys():
+			if _feed_rows[k][0] == last:
+				_feed_rows.erase(k)
+		last.queue_free()
+		_feed.remove_child(last)
+
+
+func _feed_bump(ic: Control) -> void:
+	ic.scale = Vector2.ONE * 1.45
+	var tw := ic.create_tween()
+	tw.tween_property(ic, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _feed_tick(delta: float) -> void:
+	if _feed != null:
+		_feed.visible = not _modal()               # окна (инвентарь, торговля) — поверх ленты не рисуется
+	if _feed_rows.is_empty():
+		return
+	for k in _feed_rows.keys():
+		var r: Array = _feed_rows[k]
+		if not is_instance_valid(r[0]):
+			_feed_rows.erase(k)
+			continue
+		r[4] = float(r[4]) - delta
+		if float(r[4]) < 0.5:
+			(r[0] as Control).modulate.a = clampf(float(r[4]) / 0.5, 0.0, 1.0)
+		if float(r[4]) <= 0.0:
+			(r[0] as Control).queue_free()
+			_feed_rows.erase(k)
+
+
+## значок предмета летит от места на земле к рюкзаку (кнопке инвентаря)
+func _feed_fly(id: String, from_world: Vector3) -> void:
+	if cam == null or _hud == null:
+		return
+	var inv_xf := get_viewport().get_final_transform().affine_inverse()
+	var a := inv_xf * cam.unproject_position(from_world)
+	var b := _hud_pos("inv")
+	var ic := TextureRect.new()
+	ic.texture = ULItems.icon(id)
+	ic.modulate = ULItems.tint(id)
+	ic.size = Vector2(44, 44)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.get_parent().add_child(ic)
+	ic.position = a - ic.size * 0.5
+	var mid := (a + b) * 0.5 + Vector2(0, -120)
+	var tw := ic.create_tween()
+	tw.tween_method(func(t: float) -> void:
+		var p := a.lerp(mid, t).lerp(mid.lerp(b, t), t)
+		ic.position = p - ic.size * 0.5
+		ic.scale = Vector2.ONE * lerpf(1.0, 0.55, t), 0.0, 1.0, 0.45).set_ease(Tween.EASE_IN)
+	tw.tween_callback(ic.queue_free)
+
+
 # ---------------- звуковая обстановка ----------------
 # На уличных локациях: ветер (кольцо, громче в порывы и в дождь; под крышей тише), изредка — далёкие выстрелы и вой
 # (те же записи, тихо и с другой стороны); в бою (кто-то рядом гонится за героем) — тревожный низкий фон, как
@@ -23446,6 +23585,43 @@ func _run_test() -> void:
 			await _snap("cfx_light_held")
 			print("[cfx] свет: %s, в дереве %s, видим %s, энергия %.1f, слои %d" % [str(_muzzle_light.global_position), str(_muzzle_light.is_inside_tree()), str(_muzzle_light.is_visible_in_tree()), _muzzle_light.light_energy, _muzzle_light.light_cull_mask])
 		get_tree().quit()
+		return
+	if test == "feedview":
+		# интерфейс добычи: подбор с земли (значок летит в рюкзак), лента «+N Название» цветом редкости, рамки
+		# редкости в инвентаре
+		DirAccess.make_dir_recursive_absolute(out)
+		var tf0 := Time.get_ticks_msec()
+		while temp() and not cs_ready and Time.get_ticks_msec() - tf0 < 25000:
+			await get_tree().process_frame
+		hp_lock = true
+		hero_unseen = true
+		clear_enemies()
+		await get_tree().create_timer(1.5).timeout
+		inv.quiet = false
+		var at := player.global_position
+		var g := _spawn_ground(ULItems.make("rare_mineral", 2), at + Vector3(0.9, 0.05, -0.6), 0.0)
+		_target = {"type": "ground", "g": g}
+		do_action()
+		await get_tree().create_timer(0.18).timeout
+		await _snap("feed_fly")
+		inv.add(ULItems.make("spore", 5))
+		await get_tree().create_timer(0.3).timeout
+		inv.add(ULItems.make("spore", 3))
+		inv.add(ULItems.make("mineral_sample", 1))
+		inv.add(ULItems.make("a545", 30))
+		await get_tree().create_timer(0.4).timeout
+		await _snap("feed_list")
+		print("[feed] строк ленты: %d; споранов в строке: %s" % [feed_shown, str(_feed_rows.get("spore", [0, 0, 0, 0])[3])])
+		_ok("лента добычи: строки появились, одинаковое складывается (+8 споранов)", feed_shown >= 4 and int(_feed_rows.get("spore", [0, 0, 0, 0])[3]) == 8)
+		inv.pockets[3] = ULItems.make("ak74m")
+		inv.pockets[4] = ULItems.make("svd")
+		inv.pockets[5] = ULItems.make("pkp")
+		inv.pockets[6] = ULItems.make("mp5")
+		open_inventory()
+		await get_tree().create_timer(0.6).timeout
+		await _snap("feed_inventory")
+		_ok("рамки по редкости: СВД — фиолетовая, ПКП — золотая", ULItems.rarity_of("svd") == "epic" and ULItems.rarity_of("pkp") == "legend")
+		_test_done()
 		return
 	if test == "lodview":
 		# упрощение моделей с расстоянием: тот же кадр — треугольников без упрощения, с упрощением по настройке

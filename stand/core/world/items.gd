@@ -350,6 +350,32 @@ static func model_path(id: String) -> String:
 	return ("res://assets/world/" + m + ".glb") if m != "" and ResourceLoader.exists("res://assets/world/" + m + ".glb") else ""
 
 
+## Редкость предмета для рамки ячейки и подписи подбора: у ресурсов — поле rar, у оружия — редкость из сундука
+## главаря (data/case.json); цвета — оттуда же (серый, зелёный, синий, фиолетовый, золотой). Нет редкости — "".
+static var _rar_cache := {}
+
+
+static func rarity_of(id: String) -> String:
+	if _rar_cache.has(id):
+		return _rar_cache[id]
+	var r := String(get_def(id).get("rar", ""))
+	if r == "":
+		for rr in ULCase.cfg().get("rarities", []):
+			if (rr.get("items", []) as Array).has(id):
+				r = String(rr.id)
+				break
+	_rar_cache[id] = r
+	return r
+
+
+static func rarity_color(id: String) -> Color:
+	var r := rarity_of(id)
+	if r == "":
+		return Color(0, 0, 0, 0)
+	var rr := ULCase.rarity(r)
+	return Color.html(String(rr.get("color", "#9aa3ad"))) if not rr.is_empty() else Color(0.6, 0.64, 0.68)
+
+
 static func tint(id: String) -> Color:
 	var t: Array = get_def(id).get("tint", [1, 1, 1])
 	return Color(t[0], t[1], t[2])

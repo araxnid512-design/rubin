@@ -6,6 +6,8 @@ extends RefCounted
 
 signal changed
 signal swapped(text: String)          ## при оплате младшие ресурсы обменяны на старшие: «120 споранов → 12 горошин»
+signal gained(id: String, n: int)     ## что-то прибавилось (подобрал, взял из тела, купил) — для всплывающей строки
+var quiet := false                    ## загрузка сохранения и проверки: без всплывающих строк
 
 const POCKETS := 8
 
@@ -106,18 +108,26 @@ static func sort_cells(cells: Array) -> void:
 func add(it: Dictionary, to_slot := true) -> int:
 	if ULItems.kind(it) == "loot":
 		# ресурсы копятся в кошельке — сколько угодно, без ячеек
-		wallet[String(it.id)] = int(wallet.get(String(it.id), 0)) + int(it.get("n", 1))
+		var gn := int(it.get("n", 1))
+		wallet[String(it.id)] = int(wallet.get(String(it.id), 0)) + gn
 		it.n = 0
 		changed.emit()
+		if not quiet and gn > 0:
+			gained.emit(String(it.id), gn)
 		return 0
 	var sl := ULItems.slot_of(it)
+	var n0 := int(it.get("n", 1))
 	if to_slot and sl == "pistol" and pistol == null:
 		pistol = it
 		changed.emit()
+		if not quiet:
+			gained.emit(String(it.id), n0)
 		return 0
 	if to_slot and sl == "primary" and primary == null:
 		primary = it
 		changed.emit()
+		if not quiet:
+			gained.emit(String(it.id), n0)
 		return 0
 	var left := put(pockets, it)
 	if left > 0 and pack != null:
@@ -126,6 +136,8 @@ func add(it: Dictionary, to_slot := true) -> int:
 		left = put(pack.items, rest)
 	it.n = left
 	changed.emit()
+	if not quiet and n0 - left > 0:
+		gained.emit(String(it.id), n0 - left)
 	return left
 
 

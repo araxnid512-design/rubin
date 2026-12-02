@@ -400,7 +400,11 @@ func _cell(src: String, i: int, it, sz: Vector2) -> Control:
 	b.custom_minimum_size = sz
 	b.focus_mode = Control.FOCUS_NONE
 	var sel := src == _sel_src and i == _sel_i
-	var st := _box(C_CELL if it != null else C_EMPTY, C_SEL if sel else C_LINE, 3 if sel else 1)
+	# рамка по редкости (как в мобильных выживалках): серая — обычное, зелёная, синяя, фиолетовая, золотая;
+	# подложка ячейки чуть окрашена тем же цветом снизу
+	var rc := ULItems.rarity_color(String(it.id)) if it != null else Color(0, 0, 0, 0)
+	var has_r := rc.a > 0.0 and ULItems.rarity_of(String(it.id)) != "common"
+	var st := _box(C_CELL.lerp(rc, 0.18) if has_r else (C_CELL if it != null else C_EMPTY), C_SEL if sel else (rc if has_r else C_LINE), 3 if sel else (2 if has_r else 1))
 	st.content_margin_left = 0
 	st.content_margin_right = 0
 	b.add_theme_stylebox_override("normal", st)
