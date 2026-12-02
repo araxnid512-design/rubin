@@ -122,6 +122,13 @@ func _ready() -> void:
 			_grade_test = int(a.substr(11)) > 0                                         # цветокоррекция в проверке
 		if a == "--as-nocull":
 			_view_cull = false                                                          # сравнение: враги движутся и за кадром
+		if a == "--as-noao":
+			ULSunShadow.ao_k = 0.0                                                      # сравнение: без тёмных углов на земле
+			ULBlock.room_ao = false                                                     # и в комнатах
+		if a == "--as-noclutter":
+			ULClutter.on = false                                                        # сравнение: без мусора у стен
+		if a == "--as-nodecals":
+			ULDecals.on = false                                                         # сравнение: без наклеек
 		if a.begins_with("--as-cam="):
 			ULSettings.load_cfg()
 			ULSettings.cam = clampi(int(a.substr(9)), 0, ULSettings.CAMS.size() - 1)   # угол камеры для снимков
@@ -155,7 +162,7 @@ func _ready() -> void:
 			sc.lottery = [sc.lottery[1], sc.lottery[1]]
 			sc.ruber_chances = [0, 0, 1]                 # и два Рубера — всего 57
 			ULSanatorium._cfg = sc
-	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
+	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
 		# сравнение чёткости (gqview), запекание карты локации (mapbake), проверка карты (pmap): место — --as-place=
 		ULSettings.arena = false
 		for a in OS.get_cmdline_user_args():
@@ -636,7 +643,7 @@ func _cowshed_enter() -> void:
 		ULBase.route_begin(place, cs_seed, cs_start, _cs_end)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cs_seed
-	if test == "shbake" or test == "shcheck":
+	if test == "shbake" or test == "shcheck" or test == "aobake":
 		# запекание теней: запомнить, что стояло до случайной расстановки этого посещения (останки, хлам,
 		# находки, враги) — их тень в общую картинку не попадает
 		for n in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
@@ -701,6 +708,11 @@ func _cowshed_enter() -> void:
 		_car_spawn()
 	if not vst.is_empty():
 		_cs_restore(vst)
+	ULClutter.populate(self)                     # мусор у стен построек (одна сетка на постройку)
+	ULDecals.populate(self, place, ground_size)  # пятна, грязь, гарь, трещины на земле, подтёки на стенах
+	if test == "aobake" or test == "shbake":
+		for cm in ULClutter.made:
+			_static_geo[(cm as Node).get_instance_id()] = true     # стоит всегда — тень и тёмные углы от него запекаются
 	cs_ready = true
 	sn_ready_ms = Time.get_ticks_msec()
 	_blobs_build()
@@ -6687,6 +6699,61 @@ func _shadow_mask_image(px: int) -> Image:
 	return await _top_image(px, ground_size)
 
 
+## Карта высот для тёмных углов на земле: всё, что стоит на земле постоянно (постройки, ограда, деревья, техника,
+## ящики), — цветом своей высоты над землёй (0…AO_HMAX м, без света), земля и живое скрыто
+const AO_HMAX := 8.0
+const HEIGHT_SHADER := """shader_type spatial;
+render_mode unshaded, cull_disabled;
+varying float wy;
+void vertex() { wy = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y; }
+void fragment() { ALBEDO = vec3(clamp(wy / 8.0, 0.0, 1.0)); }
+"""
+
+
+func _height_image(px: int) -> Image:
+	player.visible = false
+	for e in enemies:
+		e.visible = false
+	enemies.clear()
+	targets.clear()
+	for nb in npcs:
+		if nb is Node3D:
+			(nb as Node3D).visible = false
+	for g in ground:
+		(g.node as Node3D).visible = false
+	var sh := Shader.new()
+	sh.code = HEIGHT_SHADER
+	var hm := ShaderMaterial.new()
+	hm.shader = sh
+	var n_on := 0
+	var n_off := 0
+	for n in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		var gi := n as GeometryInstance3D
+		var mat: Material = gi.material_override
+		if mat == null and gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null and (gi as MeshInstance3D).mesh.get_surface_count() > 0:
+			mat = (gi as MeshInstance3D).mesh.surface_get_material(0)
+		var is_ground: bool = mat is ShaderMaterial and (mat as ShaderMaterial).shader != null and (mat as ShaderMaterial).shader.code.contains("sun_shade(")
+		var small := gi.get_aabb().size.length() < 0.25
+		if is_ground or gi is GPUParticles3D or gi is CPUParticles3D or gi is Label3D or gi is Sprite3D or gi is MultiMeshInstance3D or small:
+			gi.visible = false                           # земля, трава и растения пачками, частицы, надписи и мелочь — не затеняют
+			n_off += 1
+		elif not _static_geo.is_empty() and not _static_geo.has(gi.get_instance_id()):
+			gi.visible = false                           # расставлено случайно в это посещение
+			n_off += 1
+		else:
+			gi.material_override = hm
+			n_on += 1
+	sun.shadow_enabled = false
+	world_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	world_env.tonemap_exposure = 1.0
+	world_env.adjustment_enabled = false
+	world_env.background_mode = Environment.BG_COLOR
+	world_env.background_color = Color.BLACK
+	world_env.ambient_light_energy = 0.0
+	print("[ao] на карте высот предметов %d, скрыто %d" % [n_on, n_off])
+	return await _top_image(px, ground_size)
+
+
 ## Снимок локации строго сверху: своё окно отрисовки (без интерфейса), камера без перспективы над серединой
 ## поля; span — сколько метров в кадре по стороне; верх снимка — «вверх» на экране в игре (−z).
 func _top_image(px: int, span: float, center := Vector2.ZERO, frames := 8) -> Image:
@@ -12118,6 +12185,20 @@ func _look_test() -> void:
 		print("[look] свет этажей у корпуса: %d" % bb.light_floors)
 	player.global_position = at
 	_cam_ready = false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-mob="):
+			# живые враги рядом с героем (снимки контура и подсветки): стоят, не видят и не слышат
+			var k := 0
+			for kind in a.substr(9).split(","):
+				var m := spawn_enemy(String(kind), at + [Vector3(-2.2, 0, 0.8), Vector3(1.6, 0, 1.9), Vector3(-1.2, 0, -2.2)][k % 3])
+				m.def = m.def.duplicate()
+				m.def.see = 0.0
+				m.def.hear = 0.0
+				m.def.hear_run = 0.0
+				m.def.hear_walk = 0.0
+				m.def.walk = 0.0
+				m.rotation.y = 0.6 + k
+				k += 1
 	var e := spawn_enemy("infected", at + Vector3(2.5, 0, -1.5))
 	await get_tree().create_timer(0.5).timeout
 	e.damage(9999.0)
@@ -12134,7 +12215,7 @@ func _look_test() -> void:
 			var c := img.get_pixel(x, y)
 			m += Vector3(c.r, c.g, c.b)
 	m /= 64.0 * 36.0
-	print("[look] %s: средний цвет %.3f %.3f %.3f · мух %d · дождь %s" % [tag, m.x, m.y, m.z, weather.flies_shown, str(weather_rain)])
+	print("[look] %s: средний цвет %.3f %.3f %.3f · мух %d · дождь %s · мусора у стен %d, наклеек %d" % [tag, m.x, m.y, m.z, weather.flies_shown, str(weather_rain), ULClutter.placed, ULDecals.placed])
 	_test_done()
 
 
@@ -21371,6 +21452,23 @@ func _run_test() -> void:
 		await get_tree().create_timer(1.5).timeout
 		(await _shadow_mask_image(spx)).save_png("%s/shadow_%s_raw.png" % [out, place])
 		print("[shadow] %s: %d×%d точек на %.0f м" % [place, spx, spx, ground_size])
+		get_tree().quit()
+		return
+	if test == "aobake":
+		# запекание тёмных углов на земле (ULSunShadow, канал «прозрачность» картинки теней): карта высот всего, что
+		# стоит на земле, строго сверху; tools/ao_post.py считает затенение и дописывает его в shadow_<место>.png.
+		# --as-place=…, --as-px=2048
+		var ta0 := Time.get_ticks_msec()
+		while temp() and not cs_ready and Time.get_ticks_msec() - ta0 < 30000:
+			await get_tree().process_frame
+		DirAccess.make_dir_recursive_absolute(out)
+		var apx := 2048
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--as-px="):
+				apx = int(a.substr(8))
+		await get_tree().create_timer(1.5).timeout
+		(await _height_image(apx)).save_png("%s/height_%s_raw.png" % [out, place])
+		print("[ao] %s: карта высот %d×%d точек на %.0f м (высота кодирована 0…%.0f м, sRGB)" % [place, apx, apx, ground_size, AO_HMAX])
 		get_tree().quit()
 		return
 	if test == "gcheck":

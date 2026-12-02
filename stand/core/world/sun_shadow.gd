@@ -17,6 +17,7 @@ const MARK := "//#SUN_SHADOW"
 const DECL := """global uniform sampler2D sun_shadow_tex : filter_linear, repeat_disable;
 global uniform float sun_shadow_k;
 global uniform float sun_shadow_size;
+global uniform float ground_ao_k;
 global uniform sampler2D cloud_tex : filter_linear, repeat_enable;
 global uniform float cloud_k;
 global uniform vec4 wind;
@@ -32,10 +33,18 @@ float cloud_shade(vec2 xz) {
 vec3 sun_shade(vec2 xz) {
 	// мокрая земля (дождь) темнее; облака бегут по земле
 	vec3 k = vec3(cloud_shade(xz) * mix(1.0, 0.86, wet_k));
-	if (sun_shadow_k <= 0.0) {
-		return k;                           // настоящие тени включены — картинку теней даже не читаем
+	if (sun_shadow_k <= 0.0 && ground_ao_k <= 0.0) {
+		return k;                           // ни запечённой тени, ни тёмных углов — картинку не читаем
 	}
-	float s = texture(sun_shadow_tex, xz / sun_shadow_size + 0.5).r;
+	vec4 sa = texture(sun_shadow_tex, xz / sun_shadow_size + 0.5);
+	// тёмные углы (канал A, tools/ao_post.py): у подножия стен, ограды, техники, под деревьями — на любой графике;
+	// чуть холоднее (в тени рассеянный свет неба), без канала A — 1, ничего не меняется
+	vec3 aoc = vec3(sa.a) * mix(vec3(1.0), vec3(0.94, 0.97, 1.03), 1.0 - sa.a);
+	k *= mix(vec3(1.0), aoc, ground_ao_k);
+	if (sun_shadow_k <= 0.0) {
+		return k;
+	}
+	float s = sa.r;
 	// цвет полной тени подобран по кадрам сверху: земля в запечённой тени темнее освещённой во столько же раз,
 	// во сколько в настоящей тени солнца (проверка shcheck сравнивает); подобран уже с усиленным солнцем
 	// «без теней» (world.gd, SUN_NOSHADOW_K)
@@ -63,6 +72,7 @@ static var _tex: Texture2D = null          ## держим ссылку: гло�
 static var _place := ""
 static var on := false                      ## показаны ли сейчас запечённые тени
 static var size := 0.0                      ## сторона квадрата земли, под которую сейчас растянута картинка теней, м
+static var ao_k := 1.0                      ## сила тёмных углов на земле (0 — выключены; --as-noao)
 
 
 static func with(code: String) -> String:
@@ -88,3 +98,5 @@ static func apply(place: String, span: float, want: bool, strength := 1.0) -> vo
 	size = maxf(span, 1.0)
 	RenderingServer.global_shader_parameter_set(&"sun_shadow_size", size)
 	RenderingServer.global_shader_parameter_set(&"sun_shadow_k", clampf(strength, 0.0, 1.0) if on else 0.0)
+	# тёмные углы на земле — всегда, если картинка есть (и при настоящих тенях: те их не дают)
+	RenderingServer.global_shader_parameter_set(&"ground_ao_k", ao_k if _tex != null else 0.0)

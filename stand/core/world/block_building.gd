@@ -581,6 +581,7 @@ func build(d: Dictionary, rng: RandomNumberGenerator, cache := {}) -> void:
 	_rng = rng
 	if not cache.is_empty():
 		_from_cache(cache)
+		_room_ao()
 		set_state(-1)
 		bake_light()
 		return
@@ -614,6 +615,7 @@ func build(d: Dictionary, rng: RandomNumberGenerator, cache := {}) -> void:
 	if d.has("portico"):
 		_portico(d.portico)
 	_flush()
+	_room_ao()
 	print("[blk] %s собран заново: %d мс" % [id, (Time.get_ticks_usec() - t0) / 1000])
 	set_state(-1)
 	bake_light()
@@ -3143,6 +3145,71 @@ func set_state(k: int) -> void:
 		else:
 			d.visible = kk2 >= 0 and d.floor_i == kk2
 			_cut_mesh(d.panel, kk2 >= 0 and d.floor_i == kk2)
+
+
+## Тёмные углы в комнатах: по полу вдоль стен — мягкая тень шириной ROOM_AO_W (у стены темнее, к середине комнаты
+## сходит на нет; в углах две полосы складываются — угол темнее). Одна сетка на этаж блока, в группе пола этажа
+## (видна вместе с ним), умножением поверх пола, без света. Строится при загрузке по списку комнат (и из кэша).
+const ROOM_AO_W := 0.75
+const ROOM_AO_C := Color(0.42, 0.44, 0.5)
+static var _ao_mat: StandardMaterial3D
+static var room_ao := true                   ## --as-noao — без них (сравнение)
+
+
+func _room_ao() -> void:
+	if not room_ao or rooms.is_empty():
+		return
+	if _ao_mat == null:
+		_ao_mat = StandardMaterial3D.new()
+		_ao_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_ao_mat.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		_ao_mat.vertex_color_use_as_albedo = true
+		_ao_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_ao_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var by := {}
+	for r in rooms:
+		if String(r.type) == "stair" or int(r.bi) >= blocks.size():
+			continue
+		var bk: Dictionary = blocks[int(r.bi)]
+		var key := "b%d/n%d" % [int(r.bi), int(r.f)]
+		if not by.has(key):
+			var st0 := SurfaceTool.new()
+			st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+			by[key] = st0
+		var st: SurfaceTool = by[key]
+		var u0 := float(r.u0)
+		var u1 := float(r.u1)
+		var v0 := float(r.v0)
+		var v1 := float(r.v1)
+		var w := minf(ROOM_AO_W, minf(u1 - u0, v1 - v0) * 0.35)
+		var y := float(r.y) + (0.012 if int(r.f) == 0 else 0.0) + 0.026
+		# четыре полосы: у стены — цвет тени, к середине — белый (умножение на 1 ничего не меняет)
+		for e in [[u0, v0, u0 + w, v1, 0], [u1 - w, v0, u1, v1, 1], [u0, v0, u1, v0 + w, 2], [u0, v1 - w, u1, v1, 3]]:
+			var a := Vector2(float(e[0]), float(e[1]))
+			var b := Vector2(float(e[2]), float(e[3]))
+			var side := int(e[4])
+			var pts := [Vector2(a.x, a.y), Vector2(b.x, a.y), Vector2(b.x, b.y), Vector2(a.x, b.y)]
+			var cols: Array = []
+			for q in pts:
+				var at_wall := false
+				match side:
+					0: at_wall = is_equal_approx(q.x, u0)
+					1: at_wall = is_equal_approx(q.x, u1)
+					2: at_wall = is_equal_approx(q.y, v0)
+					3: at_wall = is_equal_approx(q.y, v1)
+				cols.append(ROOM_AO_C if at_wall else Color.WHITE)
+			for i in [0, 1, 2, 0, 2, 3]:
+				st.set_color(cols[i])
+				st.set_normal(Vector3.UP)
+				st.add_vertex(_w(bk, (pts[i] as Vector2).x, y, (pts[i] as Vector2).y))
+	for key in by:
+		var mi := MeshInstance3D.new()
+		mi.mesh = (by[key] as SurfaceTool).commit()
+		mi.material_override = _ao_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = 2
+		mi.name = "RoomAO"
+		_group(String(key)).add_child(mi)
 
 
 func _show(key: String, on: bool) -> void:
