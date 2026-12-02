@@ -323,6 +323,8 @@ addEventListener('pointerup', joyEnd); addEventListener('pointercancel', joyEnd)
 addEventListener('contextmenu', e => e.preventDefault());
 
 const TABKEY = {KeyI: 'inv', Tab: 'inv', KeyC: 'craft', KeyB: 'build', KeyK: 'perks', KeyJ: 'quests'};
+// кнопка «Назад» в Android-приложении: закрыть открытую панель, иначе — выйти из приложения
+window.onAndroidBack = () => { if (ui.panel && !['title', 'dead'].includes(ui.panel)) { closePanel(); return true; } return false; };
 addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
   if (!G || !loc || demo) return;

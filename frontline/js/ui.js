@@ -252,7 +252,7 @@ const SCREENS = {
     <div class="menu"><button class="btn big gold" data-a="campaign">▶ Кампания <span class="pill">${S.done}/${LEVELS.length}</span></button>
     <button class="btn" data-a="hq">🎖 Штаб и арсенал <span class="pill">${S.medals}</span>${aff ? `<span class="pill new">+${aff}</span>` : ''}</button>
     <button class="btn ${S.done >= 5 ? '' : 'lock'}" data-a="endless">♾ Бесконечная оборона ${S.done >= 5 ? (S.best ? `<span class="pill">рекорд ${S.best}</span>` : '') : '🔒 после 5 уровня'}</button>
-    <button class="btn" data-a="help">❓ Как играть</button></div></div>
+    <button class="btn" data-a="help">❓ Как играть</button>${location.protocol.startsWith('http') && /Android/i.test(navigator.userAgent) ? '<a class="btn" href="../apk/">📲 Скачать для Android</a>' : ''}</div></div>
     <button class="snd" data-a="sound">${S.sound ? '🔊' : '🔇'}</button><button class="snd mus" data-a="music" title="Музыка">${S.music !== 0 ? '🎵' : '<s>🎵</s>'}</button>`;
   },
   campaign: () => {
@@ -466,6 +466,17 @@ function goLandscape() {
   } catch (e) {}
 }
 addEventListener('pointerup', goLandscape);
+// кнопка «Назад» в Android-приложении: true — обработано игрой, false — выйти из приложения
+window.onAndroidBack = () => {
+  if (!B) return false;
+  if (B.mode !== 'demo') {
+    if (ui.screen === 'pause') { closeScreen(); return true; }
+    if (!ui.screen && !B.over) { if (B.targeting) { B.targeting = null; hud(); } else if (ui.pop != null) closePop(); else if (ui.tech) closeTech(); else openScreen('pause'); return true; }
+    toMenu(); return true;
+  }
+  if (ui.screen && ui.screen !== 'title') { openScreen('title'); return true; }
+  return false;
+};
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------- камера и цикл ----------

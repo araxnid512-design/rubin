@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0f0b">
+<title>Игры «Рубин» — скачать для Android</title>
+<link rel="icon" href="../frontline/icons/icon-192.png">
+<style>
+  :root { --bg: #0d0f0b; --card: #171b12; --line: #3b4529; --line2: #647340; --tx: #ebe7d6; --mut: #9ba386; --acc: #f0c040; --grn: #86d84e; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); }
+  body { background: radial-gradient(ellipse at top, #1d2414, var(--bg) 70%) fixed; color: var(--tx); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; padding: 24px 16px 40px; }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  header { text-align: center; margin-bottom: 26px; }
+  header small { color: var(--mut); letter-spacing: .2em; font-weight: 800; font-size: 12px; }
+  h1 { font-size: clamp(28px, 6vw, 42px); font-weight: 900; letter-spacing: .06em; margin: 4px 0 6px; }
+  h1 span { color: var(--acc); }
+  header p { color: var(--mut); }
+  .games { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .game { background: linear-gradient(160deg, #1e2418, var(--card)); border: 1px solid var(--line2); padding: 18px; display: flex; flex-direction: column; gap: 12px; clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
+  .head { display: flex; gap: 14px; align-items: center; }
+  .head img { width: 72px; height: 72px; border-radius: 16px; flex: none; box-shadow: 0 4px 16px #0008; }
+  .head h2 { font-size: 22px; font-weight: 900; line-height: 1.15; }
+  .head .tag { color: var(--mut); font-size: 13px; }
+  .game p { color: #cfd3bf; font-size: 14.5px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+  .btn { flex: 1 1 140px; text-align: center; text-decoration: none; font-weight: 800; padding: 12px 14px; border: 1px solid var(--line2); color: var(--tx); background: #22291a; clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  .btn.gold { background: linear-gradient(#f4cd52, #c99a1c); color: #2a1e00; border-color: #ffe08a; }
+  .btn:active { transform: scale(.97); }
+  .size { font-size: 12px; color: var(--mut); text-align: right; }
+  section.how { margin-top: 26px; background: #12150ecc; border: 1px solid var(--line); padding: 18px 20px; }
+  section.how h3 { color: var(--acc); font-size: 15px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 10px; }
+  ol { padding-left: 22px; display: grid; gap: 6px; color: #d6d9c6; font-size: 15px; }
+  .note { margin-top: 12px; color: var(--mut); font-size: 13.5px; }
+  b { color: var(--tx); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <small>ИГРЫ ДЛЯ ANDROID И БРАУЗЕРА</small>
+    <h1>СТУДИЯ <span>«РУБИН»</span></h1>
+    <p>Играйте прямо в браузере или установите на телефон. Обе игры работают без интернета.</p>
+  </header>
+
+  <div class="games">
+    <article class="game">
+      <div class="head"><img src="../frontline/icons/icon-192.png" alt=""><div><h2>Последний рубеж</h2><div class="tag">2D-оборона базы · 20 уровней</div></div></div>
+      <p>Современная армия против вторжения пришельцев. Пехота, танки, «Град», «Тунгуска», «Мста-С», вертолёты и ядерный удар. Развивайте базу прямо в бою, прокачивайте бойцов в штабе и одолейте титанов и Королеву улья.</p>
+      <div class="btns">
+        <a class="btn gold" href="posledniy-rubezh.apk" download>⬇ Скачать APK</a>
+        <a class="btn" href="../frontline/">▶ Играть в браузере</a>
+      </div>
+      <div class="size">Android 5.0 и новее · около 150 КБ</div>
+    </article>
+
+    <article class="game">
+      <div class="head"><img src="../icons/icon-192.png" alt=""><div><h2>Бункер «Рубин»</h2><div class="tag">Изометрическая выживалка</div></div></div>
+      <p>Зомби-апокалипсис. Оборудуйте подземный бункер, выбирайтесь на поверхность за редкими ресурсами, пока не кончились фильтры противогаза, сражайтесь с зомби и мутантами и крафтите снаряжение.</p>
+      <div class="btns">
+        <a class="btn gold" href="bunker-rubin.apk" download>⬇ Скачать APK</a>
+        <a class="btn" href="../">▶ Играть в браузере</a>
+      </div>
+      <div class="size">Android 5.0 и новее · около 120 КБ</div>
+    </article>
+  </div>
+
+  <section class="how">
+    <h3>Как установить APK</h3>
+    <ol>
+      <li>Нажмите <b>«Скачать APK»</b> на телефоне.</li>
+      <li>Откройте скачанный файл из уведомления или из папки «Загрузки».</li>
+      <li>Если телефон спросит, разрешите <b>установку из этого источника</b> (браузера или файлового менеджера) и вернитесь назад.</li>
+      <li>Нажмите <b>«Установить»</b>. Если Play Защита предупредит о неизвестном разработчике, выберите <b>«Всё равно установить»</b>.</li>
+    </ol>
+    <p class="note">Игры открываются на весь экран в горизонтальной ориентации. Прогресс хранится на телефоне. При удалении приложения он стирается.</p>
+  </section>
+</div>
+</body>
+</html>
