@@ -573,11 +573,8 @@ func _l_tank(g: Node3D) -> void:
 
 ## костёр с лавками кругом, бочки и ящики рядом
 func _l_camp(g: Node3D, rng: RandomNumberGenerator) -> void:
-	_fire(L_FIRE)
-	for k in 10:
-		var a := TAU * k / 10.0
-		_bx(g, "rubble", Vector3(0.34, 0.2, 0.3), _at(L_FIRE + Vector3(cos(a), 0.1, sin(a)) * 1.05, a))
-	_cyl_col(L_FIRE, 1.0, 0.4)
+	_fire(L_FIRE, true)                    # каменное кострище с поленьями и огонь (ULFire.camp)
+	_cyl_col(L_FIRE, 0.75, 0.4)
 	for k in 6:
 		var a := TAU * k / 6.0 + 0.3
 		var p := L_FIRE + Vector3(cos(a), 0, sin(a)) * 5.0

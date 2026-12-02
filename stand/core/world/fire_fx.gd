@@ -22,7 +22,8 @@ void fragment() {
 	float n = texture(noise, vec2(UV.x * 0.55 + seed, h * 0.7 - t * 0.55)).r;
 	float n2 = texture(noise, vec2(UV.x * 1.4 + 0.3 + seed, h * 1.3 - t * 1.1)).r;
 	// язык: широкий у основания, к верху сужается и рвётся по шуму
-	float shape = (1.0 - h) * (1.0 - x * x * 1.3) + (n - 0.5) * 0.5 * h;
+	// к краям квадрата язык сходит на нет (иначе по бокам — прямые кромки)
+	float shape = ((1.0 - h) * (1.0 - x * x * 1.3) + (n - 0.5) * 0.5 * h) * smoothstep(1.0, 0.45, x + (n2 - 0.5) * 0.25);
 	float a = smoothstep(0.18, 0.5, shape * (0.7 + n * 0.6) + (n2 - 0.5) * 0.25);
 	a *= smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.85, 1.0, h));
 	// непрозрачные языки (не сложение со светом кадра: на солнечной земле пламя тонуло): снаружи — красно-оранжевое,
@@ -45,6 +46,7 @@ static var _flame_mat: ShaderMaterial
 static var _glow_mat: ShaderMaterial
 static var _noise: Texture2D
 static var _puff: Texture2D
+static var _flame_tex: Texture2D
 static var count := 0              ## для проверок: огней на локации
 
 var light: OmniLight3D
@@ -84,15 +86,71 @@ static func _mats() -> void:
 			var a := clampf(1.0 - r, 0.0, 1.0)
 			im.set_pixel(x, y, Color(1, 1, 1, a * a * (3.0 - 2.0 * a)))
 	_puff = ImageTexture.create_from_image(im)
+	# язык пламени: капля, острая вверх, мягкий край
+	var fl := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var u := (x + 0.5) / n - 0.5
+			var v := (y + 0.5) / n                       # 0 — верх, 1 — низ
+			var w := 0.5 * pow(clampf(v, 0.0, 1.0), 0.7) * (1.0 - smoothstep(0.75, 1.0, v) * 0.6)
+			var a := 1.0 - smoothstep(w * 0.55, w, absf(u))
+			a *= smoothstep(0.0, 0.25, v) * (1.0 - smoothstep(0.9, 1.0, v))
+			fl.set_pixel(x, y, Color(1, 1, 1, clampf(a, 0.0, 1.0)))
+	_flame_tex = ImageTexture.create_from_image(fl)
+
+
+const CAMP := "res://assets/world/campfire/campfire.glb"
+const EMBERS := """shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled, shadows_disabled;
+// угли и зола в кострище: тёмная зола, по ней тлеющие трещины — пульсируют
+uniform sampler2D noise : filter_linear, repeat_enable;
+void fragment() {
+	vec2 c = UV - 0.5;
+	float r = length(c) * 2.0;
+	float n = texture(noise, UV * 1.7).r;
+	float n2 = texture(noise, UV * 4.3 + vec2(TIME * 0.03, 0.0)).r;
+	float glow = smoothstep(0.55, 0.8, n2) * (1.0 - smoothstep(0.35, 0.95, r)) * (0.65 + 0.35 * sin(TIME * 3.0 + n * 9.0));
+	vec3 ash = mix(vec3(0.05, 0.045, 0.04), vec3(0.16, 0.15, 0.14), n);
+	ALBEDO = ash + vec3(1.0, 0.36, 0.06) * glow * 1.6;
+	ALPHA = 1.0 - smoothstep(0.85, 1.0, r);
+	if (ALPHA < 0.5) { discard; }
+}
+"""
+
+
+## Костёр целиком: каменное кострище с шалашом поленьев (модель, tools/campfire_build.py), угли и зола внутри,
+## пламя над поленьями. at — середина кострища на земле.
+static func camp(parent: Node, at: Vector3) -> ULFire:
+	_mats()
+	if ResourceLoader.exists(CAMP):
+		var m := (load(CAMP) as PackedScene).instantiate() as Node3D
+		m.position = at
+		m.rotation.y = 0.7
+		parent.add_child(m)
+		var ash := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(0.95, 0.95)
+		ash.mesh = pm
+		var sh := Shader.new()
+		sh.code = EMBERS
+		var am := ShaderMaterial.new()
+		am.shader = sh
+		am.set_shader_parameter("noise", _noise)
+		ash.material_override = am
+		ash.position = at + Vector3.UP * 0.06
+		ash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(ash)
+	return make(parent, at + Vector3.UP * 0.1, 0.8, 1.0)
 
 
 ## огонь размером size (1 — костёр, 0,55 — в бочке) в точке at (основание пламени)
-static func make(parent: Node, at: Vector3, size := 1.0) -> ULFire:
+static func make(parent: Node, at: Vector3, size := 1.0, fw := 1.0) -> ULFire:
 	_mats()
 	var f := ULFire.new()
 	f.name = "Fire"
 	f.position = at                       # в системе родителя: локация строится до того, как попадёт в сцену
 	f.size = size
+	f.flame_w = fw
 	parent.add_child(f)
 	if not f.is_inside_tree():
 		# локация ещё не в сцене: сетки пламени, созданные до входа, в кадре не рисовались — части огня
@@ -105,23 +163,16 @@ static func make(parent: Node, at: Vector3, size := 1.0) -> ULFire:
 
 
 var size := 1.0
+var flame_w := 1.0                 ## ширина языков к высоте (костёр — уже: видны поленья)
 
 
 func _build() -> void:
 	var f := self
 	var at := position
-	for k in 3:
-		var qm := QuadMesh.new()
-		qm.size = Vector2(1.4, 1.8) * size * [1.0, 0.8, 0.65][k]
-		var mi := MeshInstance3D.new()
-		mi.mesh = qm
-		var m := _flame_mat.duplicate() as ShaderMaterial
-		m.set_shader_parameter("seed", randf() * 10.0)
-		mi.material_override = m
-		mi.position = Vector3([0.0, 0.18, -0.15][k], 0.75 * size * [1.0, 0.85, 0.75][k], [0.0, 0.1, -0.12][k]) * Vector3(size, 1, size)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = FAR
-		f.add_child(mi)
+	# пламя — частицами (как в мобильных выживалках): мягкие языки поднимаются, сужаются и гаснут; ядро —
+	# жёлто-белое, края — оранжевые, верх — тёмно-красный с дымом. Плоские скрещённые квадраты с камеры сверху
+	# смотрелись столбом.
+	f.add_child(_flame(size, flame_w))
 	# отсвет на земле
 	var g := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -154,6 +205,46 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	light.light_energy = _e0 * (0.82 + 0.12 * sin(_t * 13.0) * sin(_t * 7.3 + 1.7) + 0.06 * sin(_t * 23.0))
+
+
+static func _flame(size: float, fw: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = int(26 * size) + 10
+	p.lifetime = 0.75
+	p.preprocess = 1.0
+	p.position = Vector3(0, 0.08 * size, 0)
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.22 * size * fw
+	p.direction = Vector3.UP
+	p.spread = 10.0
+	p.gravity = Vector3(0, 1.2, 0)
+	p.initial_velocity_min = 0.5 * size + 0.3
+	p.initial_velocity_max = 1.1 * size + 0.4
+	p.scale_amount_min = 0.8
+	p.scale_amount_max = 1.25
+	var cur := Curve.new()
+	cur.add_point(Vector2(0, 0.7))
+	cur.add_point(Vector2(0.25, 1.0))
+	cur.add_point(Vector2(1, 0.15))
+	p.scale_amount_curve = cur
+	var gr := Gradient.new()
+	gr.offsets = PackedFloat32Array([0.0, 0.3, 0.7, 1.0])
+	gr.colors = PackedColorArray([Color(1.0, 0.93, 0.6, 0.95), Color(1.0, 0.62, 0.15, 0.9), Color(0.85, 0.22, 0.04, 0.55), Color(0.3, 0.06, 0.02, 0.0)])
+	p.color_ramp = gr
+	var q := QuadMesh.new()
+	q.size = Vector2(0.55, 0.7) * size
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = _flame_tex
+	m.render_priority = 20
+	q.material = m
+	p.mesh = q
+	p.visibility_range_end = FAR
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
 
 
 static func _embers(size: float) -> CPUParticles3D:

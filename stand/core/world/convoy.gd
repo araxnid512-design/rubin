@@ -563,11 +563,7 @@ func _c_camp(g: Node3D, rng: RandomNumberGenerator) -> void:
 	_bx(g, "gmetal", Vector3(0.5, 0.3, 0.35), _at(nc + Vector3(-0.5, 0.96, 0.05), 0.3))
 	# костёр посреди лагеря: камни по кругу, головни, брёвна-сиденья
 	var fc := Vector3(38, 0, -44)
-	for k in 9:
-		var a := TAU * k / 9.0
-		_bx(g, "plinth", Vector3(0.3, 0.2, 0.24), _at(fc + Vector3(cos(a), 0, sin(a)) * 0.7 + Vector3.UP * 0.1, a))
-	for k in 4:
-		_bx(g, "roof", Vector3(0.9, 0.1, 0.12), _at(fc + Vector3(0, 0.08 + k * 0.03, 0), k * 0.8))
+	_fire(fc, true)
 	for k in 3:
 		var a := 0.6 + k * 2.1
 		var lp := fc + Vector3(cos(a), 0, sin(a)) * 2.1
@@ -854,10 +850,13 @@ func _c_debris(g: Node3D, rng: RandomNumberGenerator) -> void:
 		_fire(f + Vector3(0.6, 1.2, -0.3))
 
 
-## огонь: три скрещённых языка (светятся, без источника света) и редкий дым
-func _fire(at: Vector3) -> void:
-	# костёр — общий огонь (ULFire): пламя, искры, дым по ветру, отсвет на земле, мерцающий свет
-	ULFire.make(self, at + Vector3.UP * 0.05, 1.0)
+## огонь (ULFire): на подбитой технике — пламя, искры, дым; camp — костёр: каменное кострище с шалашом поленьев
+## (модель), угли, пламя, дым по ветру, отсвет на земле, мерцающий свет
+func _fire(at: Vector3, camp := false) -> void:
+	if camp:
+		ULFire.camp(self, at)
+	else:
+		ULFire.make(self, at + Vector3.UP * 0.05, 1.0)
 	_fires.append(at)
 
 
