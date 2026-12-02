@@ -879,6 +879,36 @@ func _ground_reachable(snap: Callable) -> void:
 	print("[quarry] находки на земле: сдвинуто к проходу %d, убрано (не подойти) %d %s" % [moved, gone.size(), str(gone.slice(0, 6))])
 
 
+## Хлам в комнате — не посреди пола, а у стены или в углу (как его бросили бы): от точки — к ближайшей стене в
+## пределах 3 м, остаётся 0,35 м до неё; рядом с другой стеной — сдвиг и к ней (угол)
+func _to_wall(p: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var best := Vector3.ZERO
+	var bd := 3.0
+	var second := Vector3.ZERO
+	var sd := 3.0
+	for k in 8:
+		var d := Vector3(cos(k * TAU / 8.0), 0, sin(k * TAU / 8.0))
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 0.3, p + Vector3.UP * 0.3 + d * 3.0)
+		q.collision_mask = 1
+		var h := space.intersect_ray(q)
+		if h.is_empty() or h.collider is CharacterBody3D:
+			continue
+		var dist := (h.position as Vector3).distance_to(p + Vector3.UP * 0.3)
+		if dist < bd:
+			second = best
+			sd = bd
+			best = d * maxf(dist - 0.35, 0.0)
+			bd = dist
+		elif dist < sd:
+			second = d * maxf(dist - 0.35, 0.0)
+			sd = dist
+	var out := p + best
+	if sd < 1.6 and absf(second.normalized().dot(best.normalized())) < 0.5:
+		out += second * 0.85
+	return out
+
+
 ## Хлам в постройках временного кластера: в каждой постройке — 2–4 кучки, каждый вход заново (по случайности
 ## посещения). Кучка — один «Хлам»; подобранные складываются в одну стопку. Новые локации с постройками зовут то же.
 func _spawn_junk(rng: RandomNumberGenerator) -> void:
@@ -892,7 +922,7 @@ func _spawn_junk(rng: RandomNumberGenerator) -> void:
 			if p is Array:
 				_spawn_ground(ULItems.make(String(p[1]), int(p[2])), p[0], rng.randf() * TAU)
 			else:
-				_spawn_ground(ULItems.make("junk"), p, rng.randf() * TAU)
+				_spawn_ground(ULItems.make("junk"), _to_wall(p), rng.randf() * TAU)
 		for p in san.floor_loot(fr):
 			_spawn_ground(ULItems.make(String(p[1]), int(p[2])), p[0], fr.randf() * TAU)
 		return
