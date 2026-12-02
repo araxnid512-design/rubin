@@ -93,6 +93,9 @@ function drawMini() {
     const s = u.def.boss ? 4 : u.def.w > 40 ? 2.5 : 1.6;
     g.fillRect(u.x * k - s * dpr / 2, (u.def.fly ? h * .25 : h * .62) - s * dpr / 2, s * dpr, s * dpr);
   }
+  for (const u of B.units) if (u.def.nest && !u.dead) { g.fillStyle = '#e070ff'; g.fillRect(u.x * k - 2.5 * dpr, h * .3, 5 * dpr, h * .6); }
+  for (const c of B.drops) { g.fillStyle = '#ffd040'; g.fillRect(c.x * k - 2 * dpr, h * .5, 4 * dpr, 4 * dpr); }
+  for (const p of B.pods) { g.fillStyle = '#90ff50'; g.fillRect(p.x * k - 1.5 * dpr, 0, 3 * dpr, h * .4); }
   g.strokeStyle = 'rgba(255,240,200,.85)'; g.lineWidth = 1.2 * dpr;
   g.strokeRect(Math.max(0, camX * k), .5 * dpr, viewW * k, h - dpr);
   if (B.targeting) { g.fillStyle = 'rgba(255,150,60,.25)'; g.fillRect(camX * k, 0, viewW * k, h); }
@@ -240,6 +243,8 @@ const SCREENS = {
     <li><b>Тактика</b>: «В атаку» — войска идут к улью; «Оборона» — держат позицию у базы, пока вы копите силы.</li>
     <li><b>Способности</b>: авиаудар, ЭМИ и ракетный удар — нажмите кнопку и укажите участок поля; десант срабатывает сразу.</li>
     <li>Летающих пришельцев бьют стрелки, дроны, БТР, вертолёты и зенитки. Гранатомёты и ракеты сильны против брони. Невидимок видят только лазерные пушки и бойцы вблизи.</li>
+    <li>Посреди поля растут <b>гнёзда</b> — они плодят ползунов и перекрывают дорогу к улью. Пока живо хоть одно гнездо, улей прикрыт щитом и получает лишь четверть урона. У самого улья стоит гарнизон.</li>
+    <li>Самолёты сбрасывают <b>ящики снабжения</b>: кредиты, ремонт базы, перезарядку или отряд. Коснитесь ящика или пройдите по нему бойцами, пока его не разбили пришельцы. На каждой третьей волне пришельцы сбрасывают <b>капсулы</b> прямо за линию фронта.</li>
     <li>В <b>кампании 20 уровней</b>. С каждым уровнем улей эволюционирует: пришельцы крепче и злее, появляются новые виды и элита.</li>
     <li>За победы дают <b>медали 🎖</b>. В <b>штабе</b> на них покупают новых бойцов, технику, турели, позиции на базе, способности и улучшения.</li>
     <li><b>Звания</b>: каждого бойца, турель и способность можно повысить до ★★★. Звание даёт прибавку и новое умение: подствольник, двойной пуск ракет, полный пакет «Града», напалм, зенитный пулемёт на танке и другие.</li>
@@ -248,7 +253,7 @@ const SCREENS = {
     <li>Телефон: проведите пальцем по полю боя или по полосе карты сверху, чтобы осмотреться.</li></ul></div></div>`,
   pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.endless ? B.M.n : `Уровень ${B.M.L} · ${B.M.n}`} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
     <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">↻ Начать заново</button><button class="btn" data-a="help">❓ Как играть</button>
-    <button class="btn" data-a="sound">${S.sound ? '🔊 Звук включён' : '🔇 Звук выключен'}</button><button class="btn red" data-a="quit">⏏ Выйти из боя</button></div></div>`,
+    <button class="btn" data-a="sound">${S.sound ? '🔊 Звук включён' : '🔇 Звук выключен'}</button><button class="btn" data-a="gfx">${QUAL ? '✨ Графика: полная' : '⚡ Графика: быстрая'}</button><button class="btn red" data-a="quit">⏏ Выйти из боя</button></div></div>`,
   result: (r) => {
     const aff = affordable(), hqBtn = `<button class="btn" data-a="hq">🎖 Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button>`;
     if (r.endless) return `<div class="win narrow"><div class="res win"><h1>РУБЕЖ ПАЛ</h1><p>Вы продержались до волны</p><div class="stars" style="font-size:54px">${r.wave}</div>
@@ -257,7 +262,7 @@ const SCREENS = {
     const next = r.win && B.li + 1 < LEVELS.length;
     return `<div class="win narrow"><div class="res ${r.win ? 'win' : 'lose'}"><h1>${r.win ? (B.M.final ? 'ВТОРЖЕНИЕ ОСТАНОВЛЕНО' : 'ПОБЕДА') : 'ПОРАЖЕНИЕ'}</h1>
       ${r.win ? `<div class="stars">${[1, 2, 3].map(i => `<span class="${i <= r.stars ? '' : 'off'}" style="animation-delay:${.2 + i * .25}s">★</span>`).join('')}</div>` : '<p>Пришельцы прорвали оборону. Усильте армию в штабе или смените тактику: турели, оборона, способности.</p>'}
-      <div class="stats"><div>Уровень<b>${B.M.L}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Потери<b>${B.lost}</b></div><div>Медали<b>+${r.medals}</b></div></div>
+      <div class="stats"><div>Уровень<b>${B.M.L}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Потери<b>${B.lost}</b></div>${B.M.nests ? `<div>Гнёзда<b>${B.nestKills}/${B.M.nests}</b></div>` : ''}<div>Снабжение<b>${B.supplies}</b></div><div>Медали<b>+${r.medals}</b></div></div>
       ${r.unl.length ? `<div class="unl">🔓 В штабе доступно: ${r.unl.join(', ')}</div>` : ''}
       <div class="btns">${next ? '<button class="btn gold" data-a="next">▶ Следующий уровень</button>' : ''}${hqBtn}<button class="btn ${r.win ? '' : 'gold'}" data-a="restart">↻ ${r.win ? 'Переиграть' : 'Ещё раз'}</button><button class="btn" data-a="map">Карта</button></div></div></div>`;
   },
@@ -276,7 +281,7 @@ function startBattle(mode, li) {
   $('#hud').classList.remove('hidden'); resize();
   newBattle(mode, li); buildHud(); hud(); resize(); clampCam();
   const M = B.M, fresh = M.pool && M.pool.filter(p => ALIENS[p[0]].lvl === M.L && M.L > 1).map(p => ALIENS[p[0]].n);
-  toast(mode === 'endless' ? 'Держитесь как можно дольше!' : fresh && fresh.length ? `Новый враг: ${fresh.join(', ')}` : 'Вызывайте войска карточками внизу. Турели — позиции «+» на базе');
+  toast(mode === 'endless' ? 'Держитесь как можно дольше!' : fresh && fresh.length ? `Новый враг: ${fresh.join(', ')}` : B.nestsAlive ? `Улей под щитом, пока живы гнёзда (${B.nestsAlive})` : 'Вызывайте войска карточками внизу. Турели — позиции «+» на базе');
 }
 function toDemo() { closePop(); $('#hud').classList.add('hidden'); resize(); newBattle('demo'); }
 function toMenu() { toDemo(); openScreen('title'); }
@@ -320,6 +325,7 @@ $('#screen').addEventListener('click', e => {
     case 'help': return openScreen('help');
     case 'reset': if (confirm('Сбросить весь прогресс кампании, медали и покупки?')) { const snd = S.sound; S = defSave(); S.sound = snd; save(); } return openScreen('hq');
     case 'sound': S.sound = S.sound ? 0 : 1; save(); return openScreen(ui.screen);
+    case 'gfx': QUAL = QUAL ? 0 : 1; S.gfx = QUAL; save(); return openScreen(ui.screen);
     case 'pause': return openScreen('pause');
     case 'resume': return closeScreen();
     case 'restart': return startBattle(B.mode, B.li);
@@ -331,6 +337,7 @@ $('#screen').addEventListener('click', e => {
 function tap(sx, sy) {
   const wx = camX + sx / zoom, wy = (sy - groundY) / zoom;
   if (B.targeting) { cast(B.targeting, wx); B.targeting = null; hud(); return; }
+  for (const c of B.drops) if (Math.abs(wx - c.x) < 30 && wy > c.y - 50 && wy < c.y + 14) { collectDrop(c, true); return; }
   for (let i = 0; i < B.slotN; i++) {
     const s = SLOTS[i];
     if (Math.hypot(wx - s.x, wy - (s.y - 10)) < 26) { sfx('click'); if (ui.pop === i) closePop(); else openPop(i); return; }
@@ -410,9 +417,14 @@ function camera(dt) {
   const k = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   if (k) { camX += k * 950 * dt; clampCam(); if (ui.pop != null) placePop(); }
 }
-let last = 0, hudT = 0;
+let last = 0, hudT = 0, ftAvg = 1 / 60, slowT = 0;
+QUAL = S.gfx === 0 ? 0 : 1;
 function frame(ts) {
-  const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts; time += dt;
+  const raw = (ts - last) / 1000 || 0, dt = Math.min(.05, raw); last = ts; time += dt;
+  if (raw > 0 && raw < .5 && B && B.mode !== 'demo' && !B.paused && S.gfx == null && QUAL) { // слабое устройство — упрощаем графику
+    ftAvg += (raw - ftAvg) * .05; slowT = ftAvg > 1 / 38 ? slowT + raw : 0;
+    if (slowT > 4) { QUAL = 0; toast('Включена быстрая графика для плавности'); }
+  }
   if (B) {
     if (!B.paused && !(mqCoarse.matches && mqPortrait.matches)) for (let i = 0; i < B.speed; i++) update(dt);
     camera(dt); render();

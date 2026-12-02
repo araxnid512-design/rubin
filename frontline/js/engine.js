@@ -129,7 +129,7 @@ function newBattle(mode, li) {
   for (const id of UNIT_ORDER) defs[id] = demo ? UNITS[id] : applyRanks(UNITS[id], 'u:' + id, rk('u:' + id));
   for (const id of TURRET_ORDER) tdefs[id] = demo ? TURRETS[id] : applyRanks(TURRETS[id], 't:' + id, rk('t:' + id));
   for (const id of ABIL_ORDER) { adefs[id] = applyRanks(ABILS[id], 'a:' + id, demo ? 0 : rk('a:' + id)); adefs[id].cd *= 1 - .15 * lv('sky'); }
-  B = {mode, li, M, ul, defs, tdefs, adefs, nukes: [], flash: 0, t: 0, money: 300 + 100 * lv('budget'), income: 6 + lv('supply'),
+  B = {mode, li, M, ul, defs, tdefs, adefs, nukes: [], flash: 0, drops: [], planes: [], pods: [], amb: [], bgJets: [], dropT: 40, ambT: 2, jetT: 12, emitT: 0, nestKills: 0, supplies: 0, t: 0, money: 300 + 100 * lv('budget'), income: 6 + lv('supply'),
     units: [], proj: [], fx: [], parts: [], decals: [], jets: [],
     base: [{hp: bh, max: bh, hit: 0}, {hp: M.ebase || 1, max: M.ebase || 1, hit: 0}],
     slotN: mode === 'demo' ? 5 : S.slots, turrets: [null, null, null, null, null], spire: {cd: 3, ang: Math.PI, flash: 0},
@@ -140,6 +140,16 @@ function newBattle(mode, li) {
   if (mode === 'demo') { B.turrets = [{id: 'mg', lvl: 2, cd: 0, ang: 0, rec: 0}, {id: 'rocket', lvl: 1, cd: 0, ang: 0, rec: 0}, {id: 'aa', lvl: 1, cd: 0, ang: 0, rec: 0}, {id: 'laser', lvl: 1, cd: 0, ang: 0, rec: 0}, null]; B.dir.wave = 3; }
   bg = genBg(M.theme, M.night);
   camX = mode === 'demo' ? WORLD / 2 - viewW / 2 : -20;
+  if (mode !== 'demo' && M.nests) { // гнёзда посреди поля
+    const xs = M.nests === 1 ? [.6] : M.nests === 2 ? [.5, .7] : [.42, .58, .74];
+    for (const f of xs) { const n = spawn(1, 'nest', Math.round(X0 + (X1 - X0) * f), true); n.y = 16; n.born = 9; n.spT = rnd(2, n.def.spawnT); }
+  }
+  if (mode !== 'demo' && !M.endless) { // гарнизон у улья
+    const pool = M.pool.filter(q => !ALIENS[q[0]].fly && q[0] !== 'carrier' && q[0] !== 'crawler').map(q => q[0]);
+    const n = Math.min(14, 3 + Math.floor((M.L || 1) * .6));
+    for (let i = 0; i < n; i++) { const g = spawn(1, pick(pool), X1 - 70 - i * 22 - rnd(0, 20), true); g.guard = true; g.born = 9; }
+  }
+  B.nestsAlive = B.units.filter(u => u.def.nest).length;
 }
 
 function spawn(side, id, x, noElite) {
@@ -200,6 +210,7 @@ function findTarget(u) {
 function damage(t, a, src) {
   if (t.isBase) {
     if (B.mode === 'demo' || B.over || (t.side === 1 && B.M.endless)) return;
+    if (t.side === 1 && B.nestsAlive > 0) { a *= .25; B.shieldHit = .3; }
     const b = B.base[t.side]; b.hp = Math.max(0, b.hp - a); b.hit = .12; b.last = B.t; return;
   }
   if (t.dead) return;
@@ -231,6 +242,7 @@ function kill(u) {
     for (let i = 0; i < n; i++) part(u.x + rnd(-u.def.w / 2, u.def.w / 2), cy + rnd(-u.def.h / 3, u.def.h / 3), rnd(-140, 140), rnd(-240, -40), rnd(.4, .9), rnd(2, 4.5), [110 + ri(0, 60), 255, 60], {g: 700, floor: u.y});
     if (!u.def.fly) decal(u.x, u.y, u.def.w * .7, 'goo');
     if (u.def.spawn && !u.def.boss && B.mode !== 'demo' && !B.over) for (let i = 0; i < 3; i++) spawn(1, u.def.spawn, u.x + rnd(-20, 20), true);
+    if (u.def.nest && B.mode !== 'demo') { B.nestKills++; B.nestsAlive = Math.max(0, B.nestsAlive - 1); explode(u.x, u.y - 20, 70, '#a0ff50'); banner('ГНЕЗДО УНИЧТОЖЕНО', B.nestsAlive ? `+${rw} ₵ · осталось гнёзд: ${B.nestsAlive}` : `+${rw} ₵ · щит улья пал!`, 'gold'); }
     if (u.def.boss) {
       const bb = B; for (let i = 0; i < 6; i++) setTimeout(() => B === bb && explode(u.x + rnd(-50, 50), u.y - rnd(20, 130), rnd(50, 90)), i * 180);
       banner(u.id === 'queen' ? 'КОРОЛЕВА ПОВЕРЖЕНА' : 'ТИТАН ПОВЕРЖЕН', 'Отличная работа, командир!', 'gold');
@@ -391,6 +403,7 @@ function updUnit(u, dt) {
     let alive = 0; for (const v of B.units) if (v.side === 1 && !v.dead) alive++;
     if (alive < (d.boss ? 55 : 42)) { const n = d.boss ? 2 : 1; for (let i = 0; i < n; i++) { const c = spawn(1, d.spawn, u.x - dir * rnd(10, 30), true); c.y = clamp(u.y + rnd(-6, 6), 4, 32); } part(u.x, u.y - d.h * .4, 0, -40, .5, 8, [150, 255, 90], {add: 1, grow: 20}); }
   }
+  if (d.nest) { u.walking = false; u.tgt = null; return; }
   u.cd -= dt;
   const tgt = findTarget(u);
   u.tgt = tgt;
@@ -418,6 +431,9 @@ function updUnit(u, dt) {
       const ahead = (e.x - u.x) * dir;
       if (ahead > 0 && ahead < (d.w + e.def.w) / 2 + 2) { mv = false; break; }
     }
+  }
+  if (u.guard) { // охрана улья стоит, пока враг не подошёл или не началась 3-я волна
+    if (B.dir.wave >= 3 || B.units.some(e => e.side === 0 && !e.dead && Math.abs(e.x - u.x) < 600)) u.guard = false; else mv = false;
   }
   if (mv) {
     let nx = u.x + d.sp * dir * dt;
@@ -601,7 +617,11 @@ function director(dt) {
     for (let i = 0; i < n; i++) D.queue.push(pickAlien());
     if (M.endless) { if (D.wave % 8 === 0) D.queue.push('titan'); if (D.wave % 20 === 0) D.queue.push('queen'); }
     else for (const [id, w] of M.boss) if (D.wave === w) D.queue.push(id);
-    if (B.mode !== 'demo') { banner(`ВОЛНА ${D.wave}`, 'Пришельцы идут в атаку!'); sfx('siren'); }
+    if (B.mode !== 'demo') {
+      if (M.pods && D.wave % (M.endless ? 4 : 3) === 0) { launchPods(2 + ((M.L || 1) >= 14 ? 1 : 0)); banner(`ВОЛНА ${D.wave}`, 'Капсулы пришельцев падают за линией фронта!', 'bad'); }
+      else banner(`ВОЛНА ${D.wave}`, 'Пришельцы идут в атаку!');
+      sfx('siren');
+    }
   }
   if (!M.endless && !M.demo && !D.rage && B.base[1].hp < B.base[1].max * .3) {
     D.rage = true; for (let i = 0; i < 6; i++) D.queue.push(pickAlien());
@@ -621,6 +641,80 @@ function demoAI(dt) {
   B.demoT = 1.3;
   let n = 0; for (const u of B.units) if (u.side === 0 && !u.dead) n++;
   if (n < 16) spawn(0, pick(['rifle', 'rifle', 'rifle', 'rpg', 'mg', 'sniper', 'shield', 'drone', 'apc', 'tank', 'exo', 'medic', 'heli', 'mech', 'mlrs']));
+}
+
+// ---------- снабжение с воздуха ----------
+const DROP_KINDS = [['money', 4], ['repair', 2], ['cool', 2], ['squad', 2]];
+function frontX() { let f = X0 + 350; for (const u of B.units) if (u.side === 0 && !u.dead && !u.def.fly) f = Math.max(f, u.x); return f; }
+function spawnDrop() {
+  const x = clamp(rnd(X0 + 260, Math.max(X0 + 420, frontX() + 120)), X0 + 260, X1 - 650);
+  let tot = 0; for (const k of DROP_KINDS) tot += k[1];
+  let r = R() * tot, kind = 'money'; for (const k of DROP_KINDS) { r -= k[1]; if (r <= 0) { kind = k[0]; break; } }
+  B.planes.push({x: Math.min(x - 1100, camX - 250), y: -380, tx: x, kind, dropped: false});
+}
+function collectDrop(c, byTap) {
+  if (c.gone) return; c.gone = true; B.supplies++;
+  const L = B.M.L || 10, y = c.y - 30;
+  if (c.kind === 'money') { const v = 80 + 12 * L; B.money += v; B.fx.push({k: 'text', x: c.x, y, s: `+${v} ₵`, c: '#ffd860', t: 0, life: 1.4, big: 1}); }
+  else if (c.kind === 'repair') { const b = B.base[0], v = Math.round(b.max * .12); b.hp = Math.min(b.max, b.hp + v); B.fx.push({k: 'text', x: c.x, y, s: `База +${v}`, c: '#90ff80', t: 0, life: 1.4, big: 1}); }
+  else if (c.kind === 'cool') { for (const k in B.abil) B.abil[k] = Math.max(0, B.abil[k] - 20); B.fx.push({k: 'text', x: c.x, y, s: 'Перезарядка −20 с', c: '#80d0ff', t: 0, life: 1.4, big: 1}); }
+  else { for (let i = 0; i < 3; i++) { const u = spawn(0, i ? 'rifle' : 'rpg', c.x - i * 14); u.born = 0; } B.fx.push({k: 'text', x: c.x, y, s: 'Отряд прибыл', c: '#d8f0a0', t: 0, life: 1.4, big: 1}); }
+  B.fx.push({k: 'flash', x: c.x, y: c.y - 8, r: 40, t: 0, life: .3, c: '#ffe080'});
+  sfx('buy');
+}
+function updDrops(dt) {
+  if (B.mode === 'demo') return;
+  if (!B.over && (B.dropT -= dt) <= 0) { B.dropT = rnd(58, 80); spawnDrop(); }
+  for (let i = B.planes.length - 1; i >= 0; i--) {
+    const p = B.planes[i]; p.x += 620 * dt;
+    if (!p.dropped && p.x >= p.tx) { p.dropped = true; B.drops.push({x: p.tx, y: p.y + 20, kind: p.kind, t: 0, life: 30, landed: false}); }
+    if (p.x > p.tx + 2200) B.planes.splice(i, 1);
+  }
+  for (let i = B.drops.length - 1; i >= 0; i--) {
+    const c = B.drops[i]; c.t += dt;
+    if (!c.landed) { c.y += 62 * dt; if (c.y >= 18) { c.y = 18; c.landed = true; smoke(c.x, 16, 6, .8, [140, 130, 110]); } }
+    else for (const u of B.units) {
+      if (u.dead || u.def.fly || u.drop > 0 || Math.abs(u.x - c.x) > 22) continue;
+      if (u.side === 0) { collectDrop(c); break; }
+      if (!u.def.nest) { c.gone = true; explode(c.x, 14, 24); toast('Пришельцы уничтожили груз снабжения'); break; }
+    }
+    if (c.gone || c.t > c.life) B.drops.splice(i, 1);
+  }
+}
+// ---------- капсулы пришельцев ----------
+function launchPods(n) {
+  const fx = Math.min(frontX(), X1 - 900);
+  for (let i = 0; i < n; i++) B.pods.push({x: clamp(rnd(X0 + 380, fx + 60), X0 + 380, X1 - 900), y: -900 - i * 180, vy: 760});
+}
+function updPods(dt) {
+  for (let i = B.pods.length - 1; i >= 0; i--) {
+    const p = B.pods[i]; p.y += p.vy * dt;
+    if (R() < .8) part(p.x + rnd(-3, 3), p.y - 18, rnd(-10, 10), rnd(-80, -40), .4, rnd(3, 6), [150, 255, 80], {add: 1, grow: -6});
+    if (p.y >= 12) {
+      explode(p.x, 10, 48, '#80ff40'); decal(p.x, 20, 40, 'goo');
+      for (const u of B.units) if (u.side === 0 && !u.dead && !u.def.fly && Math.abs(u.x - p.x) < 70) damage(u, 45 * (B.M.dmm || 1), {def: {}});
+      const pool = B.M.pool.filter(q => !ALIENS[q[0]].fly && q[0] !== 'carrier').map(q => q[0]);
+      for (let k = 0; k < 3; k++) { const a = spawn(1, pick(pool), p.x + (k - 1) * 18); a.y = clamp(16 + (k - 1) * 8, 4, 32); a.born = 0; }
+      B.pods.splice(i, 1);
+    }
+  }
+}
+// ---------- фон: вспышки артиллерии, самолёты, горящие обломки ----------
+function updAmbience(dt) {
+  if ((B.ambT -= dt) <= 0) { B.ambT = rnd(1.2, 3.8); B.amb.push({sx: R(), t: 0, life: rnd(.35, .7), s: rnd(.6, 1.4)}); if (R() < .35 && B.mode !== 'demo') setTimeout(() => sfx('stomp'), 600); }
+  for (let i = B.amb.length - 1; i >= 0; i--) { const a = B.amb[i]; a.t += dt; if (a.t > a.life) B.amb.splice(i, 1); }
+  if ((B.jetT -= dt) <= 0) { B.jetT = rnd(14, 30); B.bgJets.push({x: -0.1, y: rnd(.12, .32), v: rnd(.1, .16), dir: R() < .5 ? 1 : -1, s: rnd(.7, 1.1)}); }
+  for (let i = B.bgJets.length - 1; i >= 0; i--) { const j = B.bgJets[i]; j.x += j.v * dt; if (j.x > 1.2) B.bgJets.splice(i, 1); }
+  if ((B.emitT -= dt) <= 0) {
+    B.emitT = .12;
+    for (const p of bg.back) {
+      if (p.x < camX - 60 || p.x > camX + viewW + 60) continue;
+      if ((p.t === 'car' && p.v > .65) || (p.t === 'barrels' && p.v > .6)) {
+        part(p.x + rnd(-8, 8), -16, rnd(-8, 8), rnd(-50, -25), rnd(.3, .5), rnd(3, 5), [255, ri(110, 170), 40], {add: 1, grow: -6});
+        if (R() < .5) smoke(p.x + rnd(-6, 6), -24, rnd(5, 8), rnd(1.6, 2.6), [46, 42, 38]);
+      }
+    }
+  }
 }
 
 // ---------- приказы и способности ----------
@@ -763,15 +857,19 @@ function update(dt) {
   B.t += dt;
   B.shielders = B.units.filter(u => u.def.aura && !u.dead);
   if (!B.over) {
-    if (B.mode !== 'demo') B.money += B.income * dt;
+    if (B.mode !== 'demo') {
+      const bonus = Math.min(6, Math.floor(B.t / 120)), inc = 6 + lv('supply') + bonus;
+      if (inc > B.income) { B.income = inc; toast(`Тыл усилил снабжение: +${B.income} ₵/с`); }
+      B.money += B.income * dt;
+    }
     for (const k in B.cards) if (B.cards[k] > 0) B.cards[k] -= dt;
     for (const k in B.abil) if (B.abil[k] > 0) B.abil[k] -= dt;
     director(dt);
     if (B.mode === 'demo') demoAI(dt);
   }
   for (const u of B.units) updUnit(u, dt);
-  updTurrets(dt); updSpire(dt); updProj(dt); updJets(dt); updNukes(dt); updFx(dt); baseSmoke(dt);
-  B.flash = Math.max(0, B.flash - dt * .7);
+  updTurrets(dt); updSpire(dt); updProj(dt); updJets(dt); updNukes(dt); updDrops(dt); updPods(dt); updAmbience(dt); updFx(dt); baseSmoke(dt);
+  B.flash = Math.max(0, B.flash - dt * .7); if (B.shieldHit) B.shieldHit = Math.max(0, B.shieldHit - dt);
   if (B.units.some(u => u.dead > (u.def.mech || u.def.boss ? 4 : 2.6))) B.units = B.units.filter(u => !u.dead || u.dead <= (u.def.mech || u.def.boss ? 4 : 2.6));
   checkEnd(dt);
 }
