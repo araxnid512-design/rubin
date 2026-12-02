@@ -131,6 +131,8 @@ func _ready() -> void:
 			ULWeather.extras = false                                                    # сравнение: без дымки и мусора по ветру
 		if a == "--as-noamb":
 			amb_on = false                                                              # сравнение: без звуковой обстановки
+		if a == "--as-nobatch":
+			ULBatch.on = false                                                          # сравнение: без пачек
 		if a == "--as-nostop":
 			hit_stop_on = false                                                         # сравнение: без стоп-кадров
 		if a == "--as-nofire":
@@ -721,6 +723,9 @@ func _cowshed_enter() -> void:
 	ULClutter.populate(self)                     # мусор у стен построек (одна сетка на постройку)
 	ULDecals.populate(self, place, ground_size)  # пятна, грязь, гарь, трещины на земле, подтёки на стенах
 	ULFire.populate(self, place, ground_size)    # горящие бочки у построек, дым из печных труб
+	if test != "aobake" and test != "shbake" and zone != null:
+		ULBatch.run(zone)                        # одинаковые украшения — пачками (меньше вызовов отрисовки)
+		print("[batch] пачек %d, моделей в них %d" % [ULBatch.made, ULBatch.hidden])
 	if test == "aobake" or test == "shbake":
 		for cm in ULClutter.made:
 			_static_geo[(cm as Node).get_instance_id()] = true     # стоит всегда — тень и тёмные углы от него запекаются
@@ -2577,6 +2582,25 @@ func _tris_breakdown(tag: String) -> void:
 	for k in dk.slice(0, 90 if OS.get_cmdline_user_args().has("--as-dcdeep") else 18):
 		line += "%s %d; " % [k, dc[k]]
 	print("[draws] %s: всего ~%d (+ в карту теней ~%d): %s" % [tag, tot, dc_shadow, line])
+	if OS.get_cmdline_user_args().has("--as-dups"):
+		# одинаковые сетки, нарисованные по отдельности (кандидаты в пачки MultiMesh): сетка → сколько экземпляров
+		var dup := {}
+		for n2 in get_tree().root.find_children("*", "MeshInstance3D", true, false):
+			var mi2 := n2 as MeshInstance3D
+			if mi2.mesh == null or not mi2.is_visible_in_tree() or mi2.skeleton != NodePath("") and mi2.skin != null:
+				continue
+			var k2: String = mi2.mesh.resource_path if mi2.mesh.resource_path != "" else ("%s#%d" % [mi2.mesh.get_class(), mi2.mesh.get_instance_id()])
+			dup[k2] = int(dup.get(k2, 0)) + 1
+		var dk2 := dup.keys()
+		dk2.sort_custom(func(a, b): return int(dup[a]) > int(dup[b]))
+		var l2 := ""
+		var sum := 0
+		for k2 in dk2:
+			if int(dup[k2]) >= 3:
+				sum += int(dup[k2])
+		for k2 in dk2.slice(0, 16):
+			l2 += "%s ×%d; " % [String(k2).get_file().left(44), dup[k2]]
+		print("[dups] %s: повторов (≥3) — экземпляров %d: %s" % [tag, sum, l2])
 
 
 func _aabb(n: Node3D) -> AABB:
