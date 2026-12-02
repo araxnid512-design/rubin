@@ -492,6 +492,13 @@ func hear_steps(p: Vector3, speed: float) -> void:
 
 
 ## попадание; from — откуда пришёлся удар (по нему — в какую сторону шатнётся и упадёт)
+## Как погиб (для проверок и снимков): head — в голову, legs — по ногам, blast — взрыв, body — прочее
+var death_kind := ""
+## куда попало последнее (мир) и было ли это взрывом — гибель по месту попадания
+var hit_at := Vector3.INF
+var hit_blast := false
+
+
 func damage(d: float, from := Vector3.INF) -> void:
 	if not alive():
 		return
@@ -525,6 +532,11 @@ func damage(d: float, from := Vector3.INF) -> void:
 		# Гибель на физике (как в мобильных выживалках): клип падения идёт долю секунды (оседает, запрокидывается),
 		# потом тело валится всем весом от удара и ложится по земле (BCRagdoll). Скелет не подходит — клип как есть.
 		_rd_at = -1.0
+		# по месту попадания: в голову — валится сразу, как подкошенный, голову отбрасывает; по ногам — ноги
+		# выбивает, тело падает вперёд, к стрелку; взрыв — подбрасывает и отшвыривает; иначе — как раньше
+		var hgt := float(def.get("height", 1.78))
+		var rel := (hit_at.y - global_position.y) / maxf(hgt, 0.1) if hit_at != Vector3.INF else 0.6
+		death_kind = "blast" if hit_blast else ("head" if rel > 0.8 else ("legs" if rel < 0.42 else "body"))
 		if ragdoll_on and bool(def.get("ragdoll", true)) and rig.prepare_ragdoll():
 			_rd_at = float(def.get("ragdoll_at", 0.22))
 			var fw := Vector3(sin(rotation.y), 0, cos(rotation.y))
@@ -533,7 +545,20 @@ func damage(d: float, from := Vector3.INF) -> void:
 			pv = pv.normalized() if pv.length() > 0.01 else -fw
 			var pk := clampf(d / maxf(float(def.hp), 1.0) * 2.0, 0.6, 1.5) * float(def.get("ragdoll_push", 1.2))
 			_rd_push = pv * pk + Vector3.UP * 0.6
-			_rd_hit = global_position + Vector3.UP * float(def.get("height", 1.78)) * 0.7
+			_rd_hit = global_position + Vector3.UP * hgt * 0.7
+			match death_kind:
+				"head":
+					_rd_at = 0.03
+					_rd_push = pv * pk * 1.5 + Vector3.UP * 0.3
+					_rd_hit = global_position + Vector3.UP * hgt * 0.92
+				"legs":
+					_rd_at = 0.12
+					_rd_push = pv * pk * 1.4 + Vector3.UP * 0.2
+					_rd_hit = global_position + Vector3.UP * hgt * 0.18
+				"blast":
+					_rd_at = 0.01
+					_rd_push = pv * 4.0 + Vector3.UP * 3.2
+					_rd_hit = global_position + Vector3.UP * hgt * 0.45
 		# ударили спереди — валится на спину; сзади — лицом вперёд; сбоку — разворачивает к удару и валит от него
 		var clip := "death_front" if side == "back" and rig.has_clip("death_front") else "death"
 		if side == "side" and rig.has_clip("death_side"):

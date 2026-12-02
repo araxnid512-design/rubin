@@ -168,7 +168,7 @@ func _ready() -> void:
 			sc.lottery = [sc.lottery[1], sc.lottery[1]]
 			sc.ruber_chances = [0, 0, 1]                 # и два Рубера — всего 57
 			ULSanatorium._cfg = sc
-	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
+	if test == "revisit" or test == "humanview" or test == "glowview" or test == "gqview" or test == "mapbake" or test == "pmap" or test == "fldiag" or test == "shbake" or test == "aobake" or test == "shcheck" or test == "gbake" or test == "gcheck" or test == "gperf" or test == "lumtest" or test == "wperf" or test == "evo" or test == "reload" or test == "look" or test == "combatfx" or test == "deathview" or test == "traces" or test == "car" or test == "turfx" or test == "exitflow" or test == "enterview" or test == "colaudit" or test == "carin" or test == "trap":
 		# сравнение чёткости (gqview), запекание карты локации (mapbake), проверка карты (pmap): место — --as-place=
 		ULSettings.arena = false
 		for a in OS.get_cmdline_user_args():
@@ -6291,7 +6291,11 @@ func _damage(t: Node3D, dmg: float, at: Vector3) -> void:
 	var left := maxf(0.0, float(t.get_meta("hp")) - dmg)
 	if t is ULEnemy:
 		var was_alive := (t as ULEnemy).alive()
-		(t as ULEnemy).damage(dmg, player.global_position)
+		(t as ULEnemy).hit_at = at
+		(t as ULEnemy).hit_blast = _blast_now
+		(t as ULEnemy).damage(dmg, player.global_position if not _blast_now else _blast_from)
+		if was_alive and not (t as ULEnemy).alive() and (t as ULEnemy).death_kind == "head":
+			_blood(at, (t.global_position - player.global_position).normalized(), 22)   # в голову — брызги сильнее
 		if was_alive and not (t as ULEnemy).alive():
 			# добил: короткий стоп-кадр и толчок камеры от героя к телу — смерть «весит»
 			hit_stop(0.045)
@@ -23313,6 +23317,61 @@ func _run_test() -> void:
 			print("[cfx] свет: %s, в дереве %s, видим %s, энергия %.1f, слои %d" % [str(_muzzle_light.global_position), str(_muzzle_light.is_inside_tree()), str(_muzzle_light.is_visible_in_tree()), _muzzle_light.light_energy, _muzzle_light.light_cull_mask])
 		get_tree().quit()
 		return
+	if test == "deathview":
+		# гибель по месту попадания: заражённый перед героем погибает от выстрела в голову, по ногам, от взрыва;
+		# кадры своей камерой сбоку: через 0,25 и 0,9 с после гибели
+		DirAccess.make_dir_recursive_absolute(out)
+		var td0 := Time.get_ticks_msec()
+		while temp() and not cs_ready and Time.get_ticks_msec() - td0 < 25000:
+			await get_tree().process_frame
+		hp_lock = true
+		hero_unseen = true
+		var at := zone_entry() + Vector3(0, 0.05, -14.0) if temp() else player.global_position
+		player.global_position = at
+		var kinds := {}
+		for mode in ["head", "legs", "blast", "body"]:
+			clear_enemies()
+			await get_tree().create_timer(0.3).timeout
+			var e := spawn_enemy("infected", at + Vector3(0.0, 0, -3.5))
+			e.def = e.def.duplicate()
+			e.def.see = 0.0
+			e.def.hear = 0.0
+			e.def.hear_run = 0.0
+			e.def.hear_walk = 0.0
+			e.def.walk = 0.0
+			e.rotation.y = 0.0
+			await get_tree().create_timer(1.0).timeout
+			var c2 := Camera3D.new()
+			add_child(c2)
+			c2.fov = 48.0
+			var tc := e.global_position + Vector3(0, 0.6, -1.2)
+			c2.global_position = tc + Vector3(6.0, 2.6, 0.4)
+			c2.look_at(tc, Vector3.UP)
+			c2.current = true
+			await _snap("death_%s_0" % mode)
+			var hp0 := float(e.get_meta("hp"))
+			var hgt := float(e.def.get("height", 1.78))
+			match mode:
+				"head":
+					_damage(e, hp0 + 1.0, e.global_position + Vector3.UP * hgt * 0.92)
+				"legs":
+					_damage(e, hp0 + 1.0, e.global_position + Vector3.UP * hgt * 0.25)
+				"blast":
+					_veh_blast(e.global_position + Vector3(0.3, 0.1, 1.2), 3.0, (hp0 + 1.0) * 3.0)
+				_:
+					_damage(e, hp0 + 1.0, e.global_position + Vector3.UP * hgt * 0.6)
+			kinds[mode] = e.death_kind
+			# кадры — в замедлении (проверка рисует мало кадров в секунду, а падение длится долю секунды)
+			Engine.time_scale = 0.25
+			for k in [[0.12, 1], [0.35, 2], [1.4, 3]]:
+				await get_tree().create_timer(float(k[0]) - (0.0 if int(k[1]) == 1 else [0.0, 0.12, 0.35][int(k[1]) - 1])).timeout
+				await _snap("death_%s_%d" % [mode, int(k[1])])
+			Engine.time_scale = 1.0
+			cam.current = true
+			c2.queue_free()
+		print("[death] как погибли: %s" % str(kinds))
+		get_tree().quit()
+		return
 	if test == "lifeview":
 		# жизнь персонажей: житель базы и герой — кадры посреди движений из набора (своей камерой рядом)
 		DirAccess.make_dir_recursive_absolute(out)
@@ -25103,7 +25162,18 @@ func _rocket_trail(bl: Dictionary) -> void:
 
 
 ## разрыв снаряда турели (автопушка, ракета): огонь и дым, урон врагам в радиусе (меньше к краю, стены закрывают)
+var _blast_now := false             ## урон сейчас от взрыва (гибель — отшвыривает от точки разрыва)
+var _blast_from := Vector3.ZERO
+
+
 func _veh_blast(at: Vector3, r: float, dmg: float) -> void:
+	_blast_now = true
+	_blast_from = at
+	_veh_blast_do(at, r, dmg)
+	_blast_now = false
+
+
+func _veh_blast_do(at: Vector3, r: float, dmg: float) -> void:
 	ULGrenade.boom_at(self, at, r)
 	snd.play("grenade_boom", at + Vector3.UP * 0.4, 2.0 if r > 2.5 else -2.0, 0.05)
 	shake(clampf(1.2 - player.global_position.distance_to(at) * 0.08, 0.2, 1.2), 0.4)
