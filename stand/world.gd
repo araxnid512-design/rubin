@@ -127,6 +127,8 @@ func _ready() -> void:
 			ULBlock.room_ao = false                                                     # и в комнатах
 		if a == "--as-noclutter":
 			ULClutter.on = false                                                        # сравнение: без мусора у стен
+		if a == "--as-nomist":
+			ULWeather.extras = false                                                    # сравнение: без дымки и мусора по ветру
 		if a == "--as-nodecals":
 			ULDecals.on = false                                                         # сравнение: без наклеек
 		if a.begins_with("--as-cam="):
@@ -12215,7 +12217,7 @@ func _look_test() -> void:
 			var c := img.get_pixel(x, y)
 			m += Vector3(c.r, c.g, c.b)
 	m /= 64.0 * 36.0
-	print("[look] %s: средний цвет %.3f %.3f %.3f · мух %d · дождь %s · мусора у стен %d, наклеек %d" % [tag, m.x, m.y, m.z, weather.flies_shown, str(weather_rain), ULClutter.placed, ULDecals.placed])
+	print("[look] %s: средний цвет %.3f %.3f %.3f · мух %d · дождь %s · мусора у стен %d, наклеек %d, дымки %d" % [tag, m.x, m.y, m.z, weather.flies_shown, str(weather_rain), ULClutter.placed, ULDecals.placed, weather.mist_shown])
 	_test_done()
 
 

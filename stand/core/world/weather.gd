@@ -6,7 +6,10 @@ extends Node3D
 ##  • дождь — шанс на посещение: капли и брызги вокруг героя (под крышей капель нет), шум дождя (под крышей
 ##    тише), мокрая земля темнее и с бликом (wet_k), дымка гуще, солнце слабее, цвета холоднее (ULGrade);
 ##  • пыль в воздухе (без дождя) — редкие пылинки плывут по ветру;
-##  • мухи у тел: над лежащими телами (до 5 ближайших) кружат мухи (без звука — жужжание убрано по просьбе пользователя).
+##  • мухи у тел: над лежащими телами (до 5 ближайших) кружат мухи (без звука — жужжание убрано по просьбе пользователя);
+##  • дымка над землёй: несколько мягких пятен (6–12 м) плывут по ветру на высоте 0,4–0,9 м, проявляются и тают;
+##    в дождь — сырая холодная, в сухую погоду — пыльная тёплая; под крышами её нет;
+##  • мусор по ветру: обрывки бумаги и листья кувыркаются по земле вдоль ветра.
 ## Всё — частицы и одна сетка мух вокруг героя: на телефоне дёшево (количество — по уровню графики).
 
 const CFG := "res://data/weather.json"
@@ -26,6 +29,29 @@ var _roof_t := 0.0
 var _buzz_t := 1.0
 var _t := 0.0
 var flies_shown := 0                 ## сколько мух сейчас видно (проверки)
+var _mist: Array = []                ## [узел, материал, возраст, срок, сила]
+var _litter: CPUParticles3D
+var _mist_col := Color(0.78, 0.72, 0.6)
+var _mist_a := 0.16
+var _rng := RandomNumberGenerator.new()
+var mist_shown := 0                  ## пятен дымки (проверки)
+static var extras := true            ## дымка и мусор по ветру (--as-nomist — без них, сравнение)
+const MIST_SHADER := """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+uniform sampler2D noise : filter_linear, repeat_enable;
+uniform vec3 col = vec3(0.8);
+uniform float a = 0.0;
+global uniform vec4 wind;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float edge = smoothstep(0.5, 0.12, length(UV - 0.5));
+	float n = texture(noise, wp.xz / 13.0 + wind.xy * TIME * 0.02).r;
+	float n2 = texture(noise, wp.xz / 5.0 - wind.xy * TIME * 0.04 + vec2(0.37, 0.71)).r;
+	ALBEDO = col;
+	ALPHA = smoothstep(0.22, 0.7, n * 0.6 + n2 * 0.4) * edge * a;
+}
+"""
 
 
 static func cfg() -> Dictionary:
@@ -58,6 +84,13 @@ func setup(place: String, rng: RandomNumberGenerator, enabled: bool, force_rain:
 		_make_motes(int((c.get("motes", [0, 18, 30, 44]) as Array)[lv]))
 	if enabled:
 		_make_flies(int(c.get("flies_per_body", 6)) * int(c.get("flies_bodies", 5)))
+		_rng.seed = rng.randi()
+		_mist_col = Color(0.72, 0.76, 0.8) if rain else Color(0.8, 0.74, 0.62)
+		_mist_a = float(c.get("mist_a_rain", 0.26)) if rain else float(c.get("mist_a", 0.15))
+		if extras:
+			_make_mist(int((c.get("mist", [3, 4, 6, 7]) as Array)[lv]))
+		if not rain and extras:
+			_make_litter(int((c.get("litter", [4, 6, 8, 10]) as Array)[lv]))
 
 
 ## выключить всё (выход с локации, проверки): глобальные параметры — в покой
@@ -149,6 +182,103 @@ func _make_motes(n: int) -> void:
 	add_child(_motes)
 
 
+func _make_mist(n: int) -> void:
+	if n <= 0:
+		return
+	var sh := Shader.new()
+	sh.code = MIST_SHADER
+	for i in n:
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2.ONE
+		mi.mesh = pm
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("noise", _cloud_tex)
+		m.set_shader_parameter("col", Vector3(_mist_col.r, _mist_col.g, _mist_col.b))
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		# [узел, материал, возраст, срок, сила]; первые — сразу в середине срока (видны с начала)
+		_mist.append([mi, m, -1.0, 1.0, 0.0])
+
+
+func _mist_tick(delta: float, hero: Vector3) -> void:
+	mist_shown = 0
+	var w := Vector3(wind.x, 0, wind.y) * (0.35 + 0.5 * wind.z)
+	for it in _mist:
+		var mi: MeshInstance3D = it[0]
+		it[2] = float(it[2]) + delta
+		if float(it[2]) < 0.0 or float(it[2]) > float(it[3]) or mi.global_position.distance_to(hero) > 26.0:
+			# новое пятно: вокруг героя, больше — против ветра (приплывёт в кадр); не под крышей
+			var p := Vector3.ZERO
+			var ok := false
+			for k in 6:
+				var a := _rng.randf() * TAU
+				p = hero + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(3.0, 16.0) - w.normalized() * _rng.randf_range(0.0, 6.0)
+				var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.2, p + Vector3.UP * 14.0)
+				if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+					ok = true
+					break
+			if not ok:
+				mi.visible = false
+				it[2] = 0.0
+				it[3] = 2.0
+				continue
+			var sz := _rng.randf_range(8.0, 16.0)
+			mi.global_position = Vector3(p.x, hero.y + _rng.randf_range(0.4, 0.9), p.z)
+			mi.scale = Vector3(sz, 1.0, sz * _rng.randf_range(0.6, 1.0))
+			mi.rotation.y = _rng.randf() * TAU
+			var first := float(it[2]) < 0.0
+			it[3] = _rng.randf_range(14.0, 26.0)
+			it[2] = float(it[3]) * 0.5 if first else 0.0
+			it[4] = _rng.randf_range(0.7, 1.0)
+			mi.visible = true
+		mi.global_position += w * delta
+		# проявляется и тает: синус по сроку
+		var k := sin(PI * float(it[2]) / float(it[3]))
+		(it[1] as ShaderMaterial).set_shader_parameter("a", _mist_a * float(it[4]) * k)
+		if mi.visible:
+			mist_shown += 1
+
+
+func _make_litter(n: int) -> void:
+	if n <= 0:
+		return
+	_litter = CPUParticles3D.new()
+	_litter.amount = n
+	_litter.lifetime = 5.0
+	_litter.preprocess = 5.0
+	_litter.local_coords = false
+	_litter.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_litter.emission_box_extents = Vector3(14, 0.05, 11)
+	_litter.direction = Vector3(wind.x, 0.25, wind.y)
+	_litter.spread = 18.0
+	_litter.gravity = Vector3(0, -0.6, 0)
+	_litter.initial_velocity_min = 0.8 + 0.8 * wind.z
+	_litter.initial_velocity_max = 1.6 + 1.4 * wind.z
+	_litter.angular_velocity_min = -260.0
+	_litter.angular_velocity_max = 260.0
+	_litter.scale_amount_min = 0.7
+	_litter.scale_amount_max = 1.3
+	var q := QuadMesh.new()
+	q.size = Vector2(0.13, 0.09)
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.roughness = 1.0
+	q.material = m
+	_litter.mesh = q
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	g.colors = PackedColorArray([Color(0.86, 0.84, 0.76), Color(0.55, 0.47, 0.3), Color(0.45, 0.5, 0.28)])
+	_litter.color_initial_ramp = g
+	_litter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_litter)
+
+
 func _make_flies(n: int) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -185,6 +315,10 @@ func tick(delta: float, hero: Vector3, bodies: Array, snd: BCSound) -> void:
 		_rain_snd.volume_db = lerpf(_rain_snd.volume_db, -24.0 if _roof else -15.0, 1.0 - exp(-delta * 3.0))
 	if _motes:
 		_motes.global_position = hero + Vector3(0, 1.4, 0)
+	if not _mist.is_empty():
+		_mist_tick(delta, hero)
+	if _litter:
+		_litter.global_position = Vector3(hero.x, hero.y + 0.15, hero.z)
 	if _flies:
 		_flies_tick(delta, hero, bodies, snd)
 
