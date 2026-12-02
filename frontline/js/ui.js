@@ -1,10 +1,11 @@
 'use strict';
-// ===== Интерфейс: HUD, экраны, ввод, главный цикл =====
+// ===== Интерфейс: HUD, карта уровней, штаб, ввод, главный цикл =====
 const $ = s => document.querySelector(s);
-const ui = {pop: null, screen: null, sel: 0};
+const ui = {pop: null, screen: null, sel: 0, tab: 'units', hqBack: 'title'};
 const ptr = {x: 0, y: 0, over: false, id: null, sx: 0, cam0: 0, moved: false};
 const keys = {};
 const mqCoarse = matchMedia('(pointer:coarse)'), mqPortrait = matchMedia('(orientation:portrait)');
+const ROMAN = ['I', 'II', 'III', 'IV'];
 
 function resize() {
   dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
@@ -35,15 +36,16 @@ function flashMoney() { const m = $('#money'); m.classList.remove('flash'); void
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // ---------- HUD ----------
-const ABIL_KEYS = ['Z', 'X', 'C'];
+const ABIL_KEYS = ['Z', 'X', 'C', 'V'];
 function buildHud() {
   const cards = $('#cards'); cards.innerHTML = '';
   UNIT_ORDER.filter(id => B.ul.units.includes(id)).forEach((id, i) => {
     const d = UNITS[id], b = document.createElement('button');
     b.className = 'card'; b.dataset.u = id; b.title = `${d.n} — ${d.d}`;
-    b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span><kbd>${i + 1}</kbd><i class="cdv"></i>`;
+    b.innerHTML = `<canvas width="120" height="84"></canvas><span class="nm">${d.n}</span><span class="cost">${d.cost}</span>${i < 10 ? `<kbd>${(i + 1) % 10}</kbd>` : ''}<i class="cdv"></i>`;
     cards.appendChild(b); portrait(b.querySelector('canvas'), id, 0);
   });
+  cards.classList.toggle('many', cards.children.length > 9);
   const ab = $('#abils'); ab.innerHTML = '';
   ABIL_ORDER.filter(id => B.ul.abils.includes(id)).forEach((id, i) => {
     const A = ABILS[id], b = document.createElement('button');
@@ -59,8 +61,8 @@ function hud() {
   if (B.M.endless) { $('#hp1').style.width = '100%'; $('#hp1t').textContent = '∞'; }
   else { $('#hp1').style.width = clamp(b1.hp / b1.max * 100, 0, 100) + '%'; $('#hp1t').textContent = Math.ceil(b1.hp); }
   $('#mon').textContent = Math.floor(B.money); $('#inc').textContent = `+${B.income}/с`;
-  const D = B.dir;
-  $('#wave').textContent = D.start > 0 ? `Пришельцы приближаются… ${Math.ceil(D.start)}` : (D.wave ? `ВОЛНА ${D.wave} · следующая через ${Math.max(0, Math.ceil(D.waveT))} с` : `Первая волна через ${Math.max(0, Math.ceil(D.waveT))} с`) + ` · ${fmtT(B.t)}`;
+  const D = B.dir, lvTxt = B.M.endless ? '' : `УР. ${B.M.L} · `;
+  $('#wave').textContent = lvTxt + (D.start > 0 ? `Пришельцы приближаются… ${Math.ceil(D.start)}` : (D.wave ? `ВОЛНА ${D.wave} · следующая через ${Math.max(0, Math.ceil(D.waveT))} с` : `Первая волна через ${Math.max(0, Math.ceil(D.waveT))} с`) + ` · ${fmtT(B.t)}`);
   for (const c of document.querySelectorAll('.card')) {
     const id = c.dataset.u, d = UNITS[id], cd = B.cards[id] || 0, max = d.cd * (1 - .1 * lv('train'));
     c.classList.toggle('poor', B.money < d.cost);
@@ -85,8 +87,8 @@ function drawMini() {
   g.fillStyle = '#4e9a2c'; g.fillRect(0, 0, X0 * k, h);
   g.fillStyle = '#6a2ab0'; g.fillRect(X1 * k, 0, w - X1 * k, h);
   for (const u of B.units) {
-    if (u.dead) continue;
-    g.fillStyle = u.side ? (u.def.boss ? '#ff40ff' : '#c890ff') : '#a8f070';
+    if (u.dead || hidden(u)) continue;
+    g.fillStyle = u.side ? (u.def.boss ? '#ff40ff' : u.elite ? '#ffc040' : '#c890ff') : '#a8f070';
     const s = u.def.boss ? 4 : u.def.w > 40 ? 2.5 : 1.6;
     g.fillRect(u.x * k - s * dpr / 2, (u.def.fly ? h * .25 : h * .62) - s * dpr / 2, s * dpr, s * dpr);
   }
@@ -100,13 +102,15 @@ function openPop(i) {
   ui.pop = i; const p = $('#pop'), t = B.turrets[i];
   let h = `<div class="ph"><span>${t ? TURRETS[t.id].n : 'Позиция турели'}</span><button data-p="x">✕</button></div>`;
   if (!t) {
-    for (const id in TURRETS) {
-      const T = TURRETS[id], ok = B.ul.turrets.includes(id), c = turCost(id);
-      h += `<button class="topt" data-p="buy" data-id="${id}" data-c="${ok ? c : 1e9}"><canvas width="84" height="64" data-t="${id}"></canvas><span><b>${T.n}</b><small>${ok ? T.d : 'Откроется в кампании'}</small></span><em>${ok ? '₵' + c : '🔒'}</em></button>`;
+    for (const id of TURRET_ORDER) {
+      if (!B.ul.turrets.includes(id)) continue;
+      const T = TURRETS[id], c = turCost(id);
+      h += `<button class="topt" data-p="buy" data-id="${id}" data-c="${c}"><canvas width="84" height="64" data-t="${id}"></canvas><span><b>${T.n}</b><small>${T.d}</small></span><em>₵${c}</em></button>`;
     }
+    if (B.ul.turrets.length < TURRET_ORDER.length) h += '<div class="phint">Новые турели покупаются в штабе 🎖</div>';
   } else {
     const st = turStats(t);
-    h += `<div class="tinfo"><canvas width="108" height="80" data-t="${t.id}"></canvas><div>Уровень <span class="pips">${[1, 2, 3].map(l => `<i class="${l <= t.lvl ? 'on' : ''}"></i>`).join('')}</span><br>Урон ${Math.round(st.dmg)} · дальность ${Math.round(st.range)}<br><span style="color:var(--mut)">${TURRETS[t.id].d}</span></div></div>
+    h += `<div class="tinfo"><canvas width="108" height="80" data-t="${t.id}"></canvas><div>Уровень <span class="pips">${[1, 2, 3].map(l => `<i class="${l <= t.lvl ? 'on' : ''}"></i>`).join('')}</span><br>Урон ${Math.round(st.dmg / st.rate)}/с · дальность ${Math.round(st.range)}<br><span style="color:var(--mut)">${TURRETS[t.id].d}</span></div></div>
       <div class="prow">${t.lvl < 3 ? `<button class="btn gold" data-p="up" data-c="${upCost(t)}">Улучшить ₵${upCost(t)}</button>` : '<span style="flex:1;font-size:12px;color:var(--acc);align-self:center">Максимальный уровень</span>'}<button class="btn red" data-p="sell">Продать +${Math.round(t.paid * .5)}</button></div>`;
   }
   p.innerHTML = h; p.classList.remove('hidden');
@@ -130,110 +134,162 @@ $('#pop').addEventListener('click', e => {
   if (a === 'sell') { sellTurret(i); closePop(); }
 });
 
-// ---------- экраны ----------
+// ---------- общие куски экранов ----------
 const stars = n => [1, 2, 3].map(i => `<span class="${i <= n ? '' : 'off'}">★</span>`).join('');
-function unlockNames(ul) {
+const pips = (n, max) => `<span class="pips">${Array.from({length: max}, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+function itemName(kind, id) {
+  if (kind === 'unit') return UNITS[id].n;
+  if (kind === 'turret') return TURRETS[id].n;
+  if (kind === 'abil') return ABILS[id].n;
+  if (kind === 'slot') return `Позиция турели №${id + 1}`;
+  return UPGRADES[id].n;
+}
+function itemsAtLevel(L) {
   const out = [];
-  for (const id of ul.units || []) out.push('боец «' + UNITS[id].n + '»');
-  for (const id of ul.turrets || []) out.push('турель «' + TURRETS[id].n + '»');
-  for (const id of ul.abils || []) out.push('способность «' + ABILS[id].n + '»');
+  for (const id of UNIT_ORDER) if (UNITS[id].lvl === L) out.push(['unit', id]);
+  for (const id of TURRET_ORDER) if (TURRETS[id].lvl === L) out.push(['turret', id]);
+  for (const id of ABIL_ORDER) if (ABILS[id].lvl === L) out.push(['abil', id]);
+  SLOT_SHOP.forEach((s, i) => { if (s && s.lvl === L) out.push(['slot', i]); });
   return out;
 }
+const tabCount = tab => SHOP_TABS[tab].items().filter(([k, id]) => canBuy(k, id)).length;
+const SHOP_TABS = {
+  units:  {n: 'Войска и техника', i: '🪖', items: () => UNIT_ORDER.map(id => ['unit', id])},
+  def:    {n: 'Оборона базы', i: '🏰', items: () => TURRET_ORDER.map(id => ['turret', id]).concat([['slot', 3], ['slot', 4]], UPG_BASE.map(id => ['upg', id]))},
+  upg:    {n: 'Улучшения', i: '⬆️', items: () => UPG_TROOPS.map(id => ['upg', id])},
+  abils:  {n: 'Поддержка', i: '✈️', items: () => ABIL_ORDER.map(id => ['abil', id])},
+};
+function shopCard(kind, id) {
+  const it = shopItem(kind, id), lockLv = reached() < it.lvl, slotWait = kind === 'slot' && !it.owned && S.slots < id;
+  let ic, title = itemName(kind, id), desc, stat = '';
+  if (kind === 'unit') { const d = UNITS[id]; ic = `<canvas width="120" height="90" data-u="${id}"></canvas>`; desc = d.d; stat = `❤ ${d.hp} · ⚔ ${d.fire === 'salvo' ? d.salvo + '×' : ''}${d.dmg} · ⌖ ${d.range} · ₵${d.cost}${d.fly ? ' · ✈ летает' : ''}${d.armored ? ' · 🛡 броня' : ''}`; }
+  else if (kind === 'turret') { const T = TURRETS[id]; ic = `<canvas width="120" height="90" data-t="${id}"></canvas>`; desc = T.d; stat = `⚔ ${Math.round(T.dmg / T.rate)}/с · ⌖ ${T.range} · ₵${turCost(id)} в бою`; }
+  else if (kind === 'abil') { const A = ABILS[id]; ic = `<span class="em">${A.i}</span>`; desc = A.d; stat = `перезарядка ${A.cd} с`; }
+  else if (kind === 'slot') { ic = '<span class="em">🏗️</span>'; desc = 'Ещё одна площадка для турели на базе'; }
+  else { const U = UPGRADES[id]; ic = `<span class="em">${U.i}</span>`; desc = U.d; title += pips(lv(id), U.max); }
+  let act;
+  if (it.owned) act = `<span class="ok">${kind === 'upg' ? 'МАКС' : '✓ Есть'}</span>`;
+  else if (lockLv) act = `<span class="lk">🔒 Уровень ${it.lvl}</span>`;
+  else if (slotWait) act = `<span class="lk">🔒 Сначала №${id}</span>`;
+  else act = `<button class="btn gold" data-a="shop" data-k="${kind}" data-id="${id}" ${S.medals >= it.price ? '' : 'disabled'}>🎖 ${it.price}</button>`;
+  const fresh = !it.owned && !lockLv && !slotWait && kind !== 'upg';
+  return `<div class="si ${it.owned ? 'own' : lockLv || slotWait ? 'lock' : ''} ${fresh ? 'fresh' : ''}"><div class="ic">${ic}</div><div class="in"><b>${title}</b><small>${desc}</small>${stat ? `<div class="st">${stat}</div>` : ''}</div>${act}</div>`;
+}
+function paintCanvases(root) {
+  for (const c of root.querySelectorAll('canvas[data-f]')) portrait(c, c.dataset.f, 1);
+  for (const c of root.querySelectorAll('canvas[data-u]')) portrait(c, c.dataset.u, 0);
+  for (const c of root.querySelectorAll('canvas[data-t]')) turretIcon(c, c.dataset.t);
+}
+
+// ---------- экраны ----------
 const SCREENS = {
-  title: () => `<div class="title"><div class="logo"><small>ВТОРЖЕНИЕ · 2041</small><h1>ПОСЛЕДНИЙ<br><span>РУБЕЖ</span></h1><p>Удержите базу и уничтожьте улей пришельцев</p></div>
-    <div class="menu"><button class="btn big gold" data-a="campaign">▶ Кампания ${S.done ? `<span class="pill">${S.done}/${MISSIONS.length}</span>` : ''}</button>
-    <button class="btn" data-a="hq">🎖 Штаб: улучшения ${S.medals ? `<span class="pill">${S.medals}</span>` : ''}</button>
-    <button class="btn ${S.done >= 3 ? '' : 'lock'}" data-a="endless">♾ Бесконечная оборона ${S.done >= 3 ? (S.best ? `<span class="pill">рекорд ${S.best}</span>` : '') : '🔒'}</button>
+  title: () => {
+    const aff = affordable();
+    return `<div class="title"><div class="logo"><small>ВТОРЖЕНИЕ · 2041</small><h1>ПОСЛЕДНИЙ<br><span>РУБЕЖ</span></h1><p>Удержите базу и уничтожьте улей пришельцев</p></div>
+    <div class="menu"><button class="btn big gold" data-a="campaign">▶ Кампания <span class="pill">${S.done}/${LEVELS.length}</span></button>
+    <button class="btn" data-a="hq">🎖 Штаб и арсенал <span class="pill">${S.medals}</span>${aff ? `<span class="pill new">+${aff}</span>` : ''}</button>
+    <button class="btn ${S.done >= 5 ? '' : 'lock'}" data-a="endless">♾ Бесконечная оборона ${S.done >= 5 ? (S.best ? `<span class="pill">рекорд ${S.best}</span>` : '') : '🔒 после 5 уровня'}</button>
     <button class="btn" data-a="help">❓ Как играть</button></div></div>
-    <button class="snd" data-a="sound">${S.sound ? '🔊' : '🔇'}</button>`,
+    <button class="snd" data-a="sound">${S.sound ? '🔊' : '🔇'}</button>`;
+  },
   campaign: () => {
-    const sel = ui.sel, M = MISSIONS[sel], open = sel <= S.done;
-    let path = 'M', nodes = '';
-    MISSIONS.forEach((m, i) => {
-      path += `${i ? ' L' : ''}${m.mx} ${m.my}`;
+    const sel = ui.sel, M = LEVELS[sel], open = sel <= S.done, aff = affordable();
+    const pos = i => { const r = Math.floor(i / 5), c = i % 5; return [r % 2 === 0 ? 10 + c * 20 : 90 - c * 20, 86 - r * 23]; };
+    let path = '', nodes = '';
+    LEVELS.forEach((m, i) => {
+      const [x, y] = pos(i); path += `${i ? ' L' : 'M'}${x} ${y}`;
       const cls = i < S.done ? 'done' : i === S.done ? 'next' : 'lock';
-      nodes += `<button class="node ${cls} ${i === sel ? 'sel' : ''}" style="left:${m.mx}%;top:${m.my}%" data-a="msel" data-i="${i}"><i><span>${i < S.done ? '✓' : i <= S.done ? i + 1 : '🔒'}</span></i><em>${i < S.done ? '★'.repeat(S.stars[i] || 0) : '&nbsp;'}</em><b>${m.n}</b></button>`;
+      nodes += `<button class="node ${cls} ${i === sel ? 'sel' : ''}" style="left:${x}%;top:${y}%" data-a="msel" data-i="${i}"><i><span>${i <= S.done ? i + 1 : '🔒'}</span></i><em>${i < S.done ? '★'.repeat(S.stars[i] || 0) : '&nbsp;'}</em></button>`;
     });
-    const foes = [...new Set(M.pool.map(p => p[0]).concat(M.boss ? ['titan'] : []))];
-    const ul = unlockNames(M.unlock);
+    const chaps = CHAPTERS.map((c, r) => `<div class="chap" style="top:${86 - r * 23 - 13}%;${r % 2 ? 'right:1.5%;text-align:right' : 'left:1.5%'}">Глава ${ROMAN[r]} · ${c}</div>`).join('');
+    const foes = M.pool.map(p => p[0]).concat(M.boss.map(b => b[0]).filter((v, i, a) => a.indexOf(v) === i));
+    const newF = id => ALIENS[id].lvl === M.L && M.L > 1;
+    const shopNew = itemsAtLevel(M.L + 1);
     return `<div class="win"><div class="wh"><button class="back" data-a="title">← Меню</button><span>Кампания</span><span class="sp"></span><span class="medals">🎖 ${S.medals}</span></div>
       <div class="wb" style="display:flex"><div class="camp">
-        <div class="cmap"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${path}" fill="none" stroke="#f0c04055" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/></svg>${nodes}</div>
-        <div class="minfo"><div class="k">Миссия ${sel + 1} из ${MISSIONS.length}</div><h3>${M.n}</h3><div class="stars">${stars(S.stars[sel] || 0)}</div><div class="ds">${M.d}</div>
-          <div class="k">Противник · прочность улья ${M.ebase}</div><div class="foes">${foes.map(f => `<div title="${ALIENS[f].n} — ${ALIENS[f].d}"><canvas width="92" height="68" data-f="${f}"></canvas><small>${ALIENS[f].n}</small></div>`).join('')}</div>
-          ${ul.length ? `<div class="k">Награда</div><div class="unl">🔓 ${ul.join('<br>🔓 ')}</div>` : M.final ? '<div class="unl">♦ Финал кампании</div>' : ''}
-          <button class="btn big gold" data-a="play" ${open ? '' : 'disabled'}>${open ? '▶ В бой' : '🔒 Пройдите предыдущую'}</button></div>
+        <div class="cmap"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${path}" fill="none" stroke="#f0c04055" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/></svg>${chaps}${nodes}</div>
+        <div class="minfo"><div class="mscroll"><div class="k">Уровень ${M.L} · Глава ${ROMAN[M.chapter]}</div><h3>${M.n}</h3><div class="stars">${stars(S.stars[sel] || 0)}</div><div class="ds">${M.d}</div>
+          <div class="evo">🧬 Эволюция улья: здоровье +${Math.round((M.hpm - 1) * 100)}% · урон +${Math.round((M.dmm - 1) * 100)}%${M.elite ? ` · элита ${Math.round(M.elite * 100)}%` : ''} · улей ${M.ebase}</div>
+          <div class="foes">${foes.map(f => `<div class="${ALIENS[f].boss ? 'boss' : ''}" title="${ALIENS[f].n} — ${ALIENS[f].d}"><canvas width="92" height="68" data-f="${f}"></canvas><small>${ALIENS[f].n}</small>${newF(f) ? '<i>НОВЫЙ</i>' : ALIENS[f].boss ? '<i>БОСС</i>' : ''}</div>`).join('')}</div>
+          <div class="unl">🎖 Награда: +${M.reward} за первую победу, +${Math.ceil(M.reward * .3)} за повтор, +3 за каждую новую звезду</div>
+          ${shopNew.length ? `<div class="unl">🔓 После победы в штабе: ${shopNew.map(([k, id]) => itemName(k, id)).join(', ')}</div>` : ''}
+          </div><div class="row2"><button class="btn" data-a="hq">🎖 Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button><button class="btn big gold" data-a="play" ${open ? '' : 'disabled'}>${open ? '▶ В бой' : '🔒 Пройдите предыдущий'}</button></div></div>
       </div></div></div>`;
   },
   hq: () => {
-    let h = `<div class="win"><div class="wh"><button class="back" data-a="title">← Меню</button><span>Штаб</span><span class="sp"></span><span class="medals">🎖 ${S.medals}</span></div><div class="wb">
-      <p>Медали 🎖 выдаются за победы (за звёзды и первое прохождение) и рекорды бесконечной обороны. Улучшения действуют во всех боях.</p><div class="upg">`;
-    for (const id in UPGRADES) {
-      const u = UPGRADES[id], l = lv(id), cost = l + 1, max = l >= u.max;
-      h += `<div class="uc"><div class="ic">${u.i}</div><div class="in"><b>${u.n}</b><span class="pips">${Array.from({length: u.max}, (_, i) => `<i class="${i < l ? 'on' : ''}"></i>`).join('')}</span><small>${u.d}</small></div>
-        ${max ? '<span style="color:var(--grn);font-weight:900">MAX</span>' : `<button class="btn gold" data-a="buy" data-id="${id}" ${S.medals >= cost ? '' : 'disabled'}>🎖 ${cost}</button>`}</div>`;
-    }
-    return h + `</div><p style="margin-top:14px"><button class="btn red" data-a="reset" style="font-size:11px;padding:5px 10px">Сбросить весь прогресс</button></p></div></div>`;
+    const tabs = Object.keys(SHOP_TABS).map(k => { const n = tabCount(k); return `<button class="${ui.tab === k ? 'on' : ''}" data-a="tab" data-id="${k}">${SHOP_TABS[k].i} ${SHOP_TABS[k].n}${n ? `<i>${n}</i>` : ''}</button>`; }).join('');
+    const items = SHOP_TABS[ui.tab].items();
+    return `<div class="win"><div class="wh"><button class="back" data-a="${ui.hqBack}">← ${ui.hqBack === 'campaign' ? 'Карта' : 'Меню'}</button><span>Штаб</span><span class="sp"></span><span class="medals">🎖 ${S.medals}</span></div>
+      <div class="tabs">${tabs}</div>
+      <div class="wb"><div class="shop">${items.map(([k, id]) => shopCard(k, id)).join('')}</div>
+      <p class="note">Медали 🎖 дают за победы и звёзды. Новое снаряжение открывается по мере прохождения уровней — пришельцы тоже не стоят на месте.</p>
+      ${ui.tab === 'upg' ? '<p style="margin-top:10px"><button class="btn red" data-a="reset" style="font-size:11px;padding:5px 10px">Сбросить весь прогресс</button></p>' : ''}</div></div>`;
   },
   help: () => `<div class="win narrow"><div class="wh"><button class="back" data-a="${B && B.mode !== 'demo' ? 'pause' : 'title'}">← Назад</button><span>Как играть</span></div><div class="wb"><ul class="help">
     <li>Слева — ваша база, справа — <b>улей пришельцев</b>. Разрушьте улей раньше, чем пришельцы разрушат базу.</li>
-    <li><b>Кредиты ₵</b> поступают постоянно и за каждого убитого пришельца. Тратьте их на бойцов — карточки внизу экрана.</li>
-    <li>После вызова боец готовится какое-то время — следите за затемнением карточки.</li>
+    <li><b>Кредиты ₵</b> поступают постоянно и за каждого убитого пришельца. Тратьте их на бойцов и технику — карточки внизу.</li>
     <li><b>Турели</b> ставятся на базе: нажмите на позицию «+». Их можно улучшать до 3 уровня и продавать.</li>
-    <li><b>Тактика</b>: «В атаку» — бойцы идут к улью; «Оборона» — держат позицию у базы, пока вы копите силы.</li>
-    <li><b>Способности</b>: авиаудар и ЭМИ — нажмите кнопку и укажите участок поля; подкрепление срабатывает сразу.</li>
-    <li>Летающих пришельцев бьют только стрелки, дроны и зенитки. Гранатомёты и ракеты сильны против брони.</li>
-    <li>За победы дают <b>медали 🎖</b> — тратьте их в штабе на постоянные улучшения.</li>
-    <li>ПК: <kbd>A</kbd>/<kbd>D</kbd>, стрелки, колесо или перетаскивание — обзор; <kbd>1</kbd>–<kbd>8</kbd> бойцы; <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> способности; <kbd>T</kbd> тактика; <kbd>F</kbd> скорость; <kbd>Esc</kbd> пауза.</li>
+    <li><b>Тактика</b>: «В атаку» — войска идут к улью; «Оборона» — держат позицию у базы, пока вы копите силы.</li>
+    <li><b>Способности</b>: авиаудар, ЭМИ и ракетный удар — нажмите кнопку и укажите участок поля; десант срабатывает сразу.</li>
+    <li>Летающих пришельцев бьют стрелки, дроны, БТР, вертолёты и зенитки. Гранатомёты и ракеты сильны против брони. Невидимок видят только лазерные пушки и бойцы вблизи.</li>
+    <li>В <b>кампании 20 уровней</b>. С каждым уровнем улей эволюционирует: пришельцы крепче и злее, появляются новые виды и элита.</li>
+    <li>За победы дают <b>медали 🎖</b>. В <b>штабе</b> на них покупают новых бойцов, технику, турели, позиции на базе, способности и улучшения.</li>
+    <li>ПК: <kbd>A</kbd>/<kbd>D</kbd>, стрелки, колесо или перетаскивание — обзор; <kbd>1</kbd>–<kbd>0</kbd> войска; <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd> способности; <kbd>T</kbd> тактика; <kbd>F</kbd> скорость; <kbd>Esc</kbd> пауза.</li>
     <li>Телефон: проведите пальцем по полю боя или по полосе карты сверху, чтобы осмотреться.</li></ul></div></div>`,
-  pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.n} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
+  pause: () => `<div class="win narrow"><div class="wh"><span>Пауза</span><span class="sp"></span><small>${B.M.endless ? B.M.n : `Уровень ${B.M.L} · ${B.M.n}`} · ${fmtT(B.t)}</small></div><div class="wb" style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
     <button class="btn big gold" data-a="resume">▶ Продолжить</button><button class="btn" data-a="restart">↻ Начать заново</button><button class="btn" data-a="help">❓ Как играть</button>
     <button class="btn" data-a="sound">${S.sound ? '🔊 Звук включён' : '🔇 Звук выключен'}</button><button class="btn red" data-a="quit">⏏ Выйти из боя</button></div></div>`,
   result: (r) => {
+    const aff = affordable(), hqBtn = `<button class="btn" data-a="hq">🎖 Штаб${aff ? ` <span class="pill new">+${aff}</span>` : ''}</button>`;
     if (r.endless) return `<div class="win narrow"><div class="res win"><h1>РУБЕЖ ПАЛ</h1><p>Вы продержались до волны</p><div class="stars" style="font-size:54px">${r.wave}</div>
       <div class="stats"><div>Рекорд<b>${S.best}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Медали<b>+${r.medals}</b></div></div>
-      <div class="btns"><button class="btn gold" data-a="restart">↻ Ещё раз</button><button class="btn" data-a="hq">🎖 Штаб</button><button class="btn" data-a="title">Меню</button></div></div></div>`;
-    const next = r.win && B.mi + 1 < MISSIONS.length;
-    return `<div class="win narrow"><div class="res ${r.win ? 'win' : 'lose'}"><h1>${r.win ? (MISSIONS[B.mi].final ? 'ВТОРЖЕНИЕ ОСТАНОВЛЕНО' : 'ПОБЕДА') : 'ПОРАЖЕНИЕ'}</h1>
-      ${r.win ? `<div class="stars">${[1, 2, 3].map(i => `<span class="${i <= r.stars ? '' : 'off'}" style="animation-delay:${.2 + i * .25}s">★</span>`).join('')}</div>` : '<p>Пришельцы прорвали оборону. Попробуйте другую тактику: турели, оборона и способности.</p>'}
-      <div class="stats"><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Потери<b>${B.lost}</b></div>${r.win ? `<div>База<b>${Math.round(B.base[0].hp / B.base[0].max * 100)}%</b></div><div>Медали<b>+${r.medals}</b></div>` : ''}</div>
-      ${r.unl.length ? `<div class="unl">🔓 Открыто: ${r.unl.join(', ')}</div>` : ''}
-      <div class="btns">${next ? '<button class="btn gold" data-a="next">▶ Следующая миссия</button>' : ''}<button class="btn ${r.win ? '' : 'gold'}" data-a="restart">↻ ${r.win ? 'Переиграть' : 'Ещё раз'}</button><button class="btn" data-a="hq">🎖 Штаб</button><button class="btn" data-a="map">Карта</button></div></div></div>`;
+      <div class="btns"><button class="btn gold" data-a="restart">↻ Ещё раз</button>${hqBtn}<button class="btn" data-a="title">Меню</button></div></div></div>`;
+    const next = r.win && B.li + 1 < LEVELS.length;
+    return `<div class="win narrow"><div class="res ${r.win ? 'win' : 'lose'}"><h1>${r.win ? (B.M.final ? 'ВТОРЖЕНИЕ ОСТАНОВЛЕНО' : 'ПОБЕДА') : 'ПОРАЖЕНИЕ'}</h1>
+      ${r.win ? `<div class="stars">${[1, 2, 3].map(i => `<span class="${i <= r.stars ? '' : 'off'}" style="animation-delay:${.2 + i * .25}s">★</span>`).join('')}</div>` : '<p>Пришельцы прорвали оборону. Усильте армию в штабе или смените тактику: турели, оборона, способности.</p>'}
+      <div class="stats"><div>Уровень<b>${B.M.L}</b></div><div>Время<b>${fmtT(B.t)}</b></div><div>Убито<b>${B.kills}</b></div><div>Потери<b>${B.lost}</b></div><div>Медали<b>+${r.medals}</b></div></div>
+      ${r.unl.length ? `<div class="unl">🔓 В штабе доступно: ${r.unl.join(', ')}</div>` : ''}
+      <div class="btns">${next ? '<button class="btn gold" data-a="next">▶ Следующий уровень</button>' : ''}${hqBtn}<button class="btn ${r.win ? '' : 'gold'}" data-a="restart">↻ ${r.win ? 'Переиграть' : 'Ещё раз'}</button><button class="btn" data-a="map">Карта</button></div></div></div>`;
   },
 };
 function openScreen(name, data) {
   ui.screen = name; closePop();
   if (B && B.mode !== 'demo') { B.paused = true; B.targeting = null; }
-  const s = $('#screen'); s.className = 'on s-' + name; s.innerHTML = SCREENS[name](data);
-  for (const c of s.querySelectorAll('canvas[data-f]')) portrait(c, c.dataset.f, 1);
+  const s = $('#screen'), sc = s.querySelector('.wb'), keep = sc && s.dataset.n === name + ui.tab ? sc.scrollTop : 0;
+  s.className = 'on s-' + name; s.innerHTML = SCREENS[name](data); s.dataset.n = name + ui.tab;
+  const ns = s.querySelector('.wb'); if (ns) ns.scrollTop = keep;
+  paintCanvases(s);
 }
 function closeScreen() { ui.screen = null; $('#screen').className = ''; $('#screen').innerHTML = ''; if (B) B.paused = false; }
-function startBattle(mode, mi) {
+function startBattle(mode, li) {
   closeScreen(); closePop();
   $('#hud').classList.remove('hidden'); resize();
-  newBattle(mode, mi); buildHud(); hud(); resize(); clampCam();
-  toast(mode === 'endless' ? 'Держитесь как можно дольше!' : 'Вызывайте бойцов карточками внизу. Турели — позиции «+» на базе');
+  newBattle(mode, li); buildHud(); hud(); resize(); clampCam();
+  const M = B.M, fresh = M.pool && M.pool.filter(p => ALIENS[p[0]].lvl === M.L && M.L > 1).map(p => ALIENS[p[0]].n);
+  toast(mode === 'endless' ? 'Держитесь как можно дольше!' : fresh && fresh.length ? `Новый враг: ${fresh.join(', ')}` : 'Вызывайте войска карточками внизу. Турели — позиции «+» на базе');
 }
-function toMenu() {
-  closePop(); $('#hud').classList.add('hidden'); resize();
-  newBattle('demo'); openScreen('title');
-}
+function toDemo() { closePop(); $('#hud').classList.add('hidden'); resize(); newBattle('demo'); }
+function toMenu() { toDemo(); openScreen('title'); }
 function finishBattle() {
   if (B.M.endless) {
     const w = B.dir.wave, prev = S.best; let medals = 0;
-    if (w > prev) { medals = Math.floor(w / 5) - Math.floor(prev / 5); S.best = w; }
+    if (w > prev) { medals = Math.floor(w / 5) * 3 - Math.floor(prev / 5) * 3; S.best = w; }
     S.medals += medals; save();
     return openScreen('result', {endless: 1, wave: w, medals});
   }
-  const win = B.over === 'win'; let st = 0, medals = 0, unl = [];
+  const win = B.over === 'win', M = B.M; let st = 0, medals = 0, unl = [];
   if (win) {
     const r = B.base[0].hp / B.base[0].max; st = r >= .75 ? 3 : r >= .4 ? 2 : 1;
-    const prev = S.stars[B.mi] || 0, first = S.done <= B.mi;
-    medals = Math.max(0, st - prev) + (first ? 2 : 0);
-    S.stars[B.mi] = Math.max(prev, st);
-    if (first) { S.done = B.mi + 1; unl = unlockNames(MISSIONS[B.mi].unlock); if (S.done === 3) unl.push('режим «Бесконечная оборона»'); }
-    S.medals += medals; save();
-  }
+    const prev = S.stars[B.li] || 0, first = S.done <= B.li;
+    medals = (first ? M.reward : Math.ceil(M.reward * .3)) + 3 * Math.max(0, st - prev);
+    S.stars[B.li] = Math.max(prev, st);
+    if (first) {
+      S.done = B.li + 1;
+      unl = itemsAtLevel(M.L + 1).map(([k, id]) => itemName(k, id));
+      if (S.done === 5) unl.push('режим «Бесконечная оборона»');
+    }
+  } else medals = 2 + Math.floor(M.L / 4);
+  S.medals += medals; save();
   openScreen('result', {win, stars: st, medals, unl});
 }
 $('#screen').addEventListener('click', e => {
@@ -242,20 +298,21 @@ $('#screen').addEventListener('click', e => {
   const a = b.dataset.a;
   switch (a) {
     case 'title': if (B && B.mode !== 'demo') return toMenu(); return openScreen('title');
-    case 'campaign': ui.sel = Math.min(S.done, MISSIONS.length - 1); return openScreen('campaign');
-    case 'map': ui.sel = Math.min(S.done, MISSIONS.length - 1); closePop(); $('#hud').classList.add('hidden'); resize(); newBattle('demo'); return openScreen('campaign');
+    case 'campaign': ui.sel = Math.min(S.done, LEVELS.length - 1); if (B && B.mode !== 'demo') toDemo(); return openScreen('campaign');
+    case 'map': ui.sel = Math.min(S.done, LEVELS.length - 1); toDemo(); return openScreen('campaign');
     case 'msel': ui.sel = +b.dataset.i; return openScreen('campaign');
     case 'play': return startBattle('mission', ui.sel);
-    case 'next': return startBattle('mission', B.mi + 1);
+    case 'next': return startBattle('mission', B.li + 1);
     case 'endless': return startBattle('endless');
-    case 'hq': if (B && B.mode !== 'demo') { $('#hud').classList.add('hidden'); resize(); newBattle('demo'); } return openScreen('hq');
+    case 'hq': ui.hqBack = ui.screen === 'title' ? 'title' : 'campaign'; if (ui.screen === 'result') ui.sel = Math.min(S.done, LEVELS.length - 1); if (B && B.mode !== 'demo') toDemo(); if (!tabCount(ui.tab)) { const t = Object.keys(SHOP_TABS).find(tabCount); if (t) ui.tab = t; } return openScreen('hq');
+    case 'tab': ui.tab = b.dataset.id; return openScreen('hq');
+    case 'shop': { const k = b.dataset.k, id = k === 'slot' ? +b.dataset.id : b.dataset.id; if (buy(k, id)) { sfx('buy'); toast(`Куплено: ${itemName(k, id)}`); } return openScreen('hq'); }
     case 'help': return openScreen('help');
-    case 'buy': { const id = b.dataset.id, c = lv(id) + 1; if (S.medals >= c && lv(id) < UPGRADES[id].max) { S.medals -= c; S.upg[id] = lv(id) + 1; save(); sfx('build'); } return openScreen('hq'); }
-    case 'reset': if (confirm('Сбросить весь прогресс кампании, медали и улучшения?')) { S = {v: 1, done: 0, stars: [], medals: 0, upg: {}, best: 0, sound: S.sound}; save(); } return openScreen('hq');
+    case 'reset': if (confirm('Сбросить весь прогресс кампании, медали и покупки?')) { const snd = S.sound; S = defSave(); S.sound = snd; save(); } return openScreen('hq');
     case 'sound': S.sound = S.sound ? 0 : 1; save(); return openScreen(ui.screen);
     case 'pause': return openScreen('pause');
     case 'resume': return closeScreen();
-    case 'restart': return startBattle(B.mode, B.mi);
+    case 'restart': return startBattle(B.mode, B.li);
     case 'quit': return toMenu();
   }
 });
@@ -264,9 +321,9 @@ $('#screen').addEventListener('click', e => {
 function tap(sx, sy) {
   const wx = camX + sx / zoom, wy = (sy - groundY) / zoom;
   if (B.targeting) { cast(B.targeting, wx); B.targeting = null; hud(); return; }
-  for (let i = 0; i < SLOTS.length; i++) {
+  for (let i = 0; i < B.slotN; i++) {
     const s = SLOTS[i];
-    if (Math.hypot(wx - s.x, wy - (s.y - 10)) < 32) { sfx('click'); if (ui.pop === i) closePop(); else openPop(i); return; }
+    if (Math.hypot(wx - s.x, wy - (s.y - 10)) < 26) { sfx('click'); if (ui.pop === i) closePop(); else openPop(i); return; }
   }
   closePop();
 }
@@ -302,7 +359,7 @@ function useAbil(id) {
   hud();
 }
 $('#abils').addEventListener('click', e => { const a = e.target.closest('.abil'); if (a) { audioInit(); useAbil(a.dataset.a); } });
-$('#bStance').addEventListener('click', () => { if (!B) return; B.stance = B.stance === 'hold' ? 'attack' : 'hold'; sfx('click'); toast(B.stance === 'hold' ? 'Оборона: бойцы держат позицию у базы' : 'В атаку: бойцы наступают на улей'); hud(); });
+$('#bStance').addEventListener('click', () => { if (!B) return; B.stance = B.stance === 'hold' ? 'attack' : 'hold'; sfx('click'); toast(B.stance === 'hold' ? 'Оборона: войска держат позицию у базы' : 'В атаку: войска наступают на улей'); hud(); });
 $('#bSpeed').addEventListener('click', () => { if (!B) return; B.speed = B.speed === 1 ? 2 : 1; sfx('click'); hud(); });
 $('#bPause').addEventListener('click', () => { if (B && !B.over) { audioInit(); openScreen('pause'); } });
 
@@ -313,9 +370,9 @@ addEventListener('keydown', e => {
   audioInit();
   if (ui.screen) { if (e.code === 'Escape' && ui.screen === 'pause') closeScreen(); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (B.targeting) { B.targeting = null; hud(); } else if (ui.pop != null) closePop(); else if (!B.over) openScreen('pause'); return; }
-  const n = /^Digit([1-8])$/.exec(e.code);
-  if (n) { const c = document.querySelectorAll('.card')[+n[1] - 1]; if (c) { deploy(c.dataset.u); hud(); } return; }
-  const ai = ['KeyZ', 'KeyX', 'KeyC'].indexOf(e.code);
+  const n = /^Digit([0-9])$/.exec(e.code);
+  if (n) { const c = document.querySelectorAll('.card')[(+n[1] + 9) % 10]; if (c) { deploy(c.dataset.u); hud(); } return; }
+  const ai = ['KeyZ', 'KeyX', 'KeyC', 'KeyV'].indexOf(e.code);
   if (ai >= 0) { const a = document.querySelectorAll('.abil')[ai]; if (a) useAbil(a.dataset.a); return; }
   if (e.code === 'KeyT') $('#bStance').click();
   if (e.code === 'KeyF') $('#bSpeed').click();
@@ -357,4 +414,4 @@ toMenu();
 requestAnimationFrame(frame);
 
 // отладочный доступ для автотестов
-window._dbg = {get B() { return B; }, get S() { return S; }, update, deploy, cast, buildTurret, startBattle, spawn, finishBattle};
+window._dbg = {get B() { return B; }, get S() { return S; }, set S(v) { S = v; }, update, deploy, cast, buildTurret, startBattle, spawn, finishBattle, buy, canBuy, defSave};

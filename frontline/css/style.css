@@ -62,6 +62,9 @@ kbd{font-family:inherit}
 .card .cost::before{content:'₵';margin-right:2px;font-size:10px;opacity:.8}
 .card kbd{position:absolute;left:5px;top:2px;font-size:9px;color:var(--mut)}
 .card .cdv{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(0,0,0,.66);pointer-events:none}
+#cards.many .card{width:64px}
+#cards.many .card canvas{width:54px;height:38px}
+#cards.many .card .nm{font-size:8px;max-width:60px}
 .card.poor .cost{color:#ff7a60}
 .card.poor canvas{filter:grayscale(.8) brightness(.7)}
 .card.ready{border-color:var(--acc);box-shadow:0 0 10px #f0c04044 inset}
@@ -99,7 +102,7 @@ kbd{font-family:inherit}
 .win{background:linear-gradient(160deg,var(--bg2),var(--bg));border:1px solid var(--line2);max-width:940px;width:100%;max-height:96vh;display:flex;flex-direction:column;box-shadow:0 14px 50px #000;overflow:hidden;animation:pop .18s;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 .win.narrow{max-width:520px}
 @keyframes pop{from{opacity:0;transform:scale(.97)}}
-.wh{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:900;font-size:17px;color:var(--acc);letter-spacing:.1em;text-transform:uppercase}
+.wh{flex:none;display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:900;font-size:17px;color:var(--acc);letter-spacing:.1em;text-transform:uppercase}
 .wh .sp{flex:1}
 .wh small{font-weight:600;font-size:12px;color:var(--mut);letter-spacing:0;text-transform:none}
 .back{background:#232a1a;border:1px solid var(--line2);padding:5px 10px;font-size:13px;font-weight:700;color:var(--tx);letter-spacing:0;text-transform:none}
@@ -113,6 +116,7 @@ kbd{font-family:inherit}
 .btn.big{padding:13px 28px;font-size:17px}
 .btn[disabled],.btn.lock{opacity:.4;cursor:default;filter:grayscale(.6)}
 .pill{background:var(--acc);color:#2a2000;padding:0 7px;font-size:12px;margin-left:4px}
+.pill.new{background:#5ad04a;color:#0a2006}
 
 .title{position:absolute;left:5vw;top:50%;transform:translateY(-50%);max-width:440px}
 .logo small{display:block;font-size:12px;font-weight:800;letter-spacing:.4em;color:#ff7a50}
@@ -130,27 +134,58 @@ kbd{font-family:inherit}
   repeating-linear-gradient(0deg,#ffffff07 0 1px,transparent 1px 30px),repeating-linear-gradient(90deg,#ffffff07 0 1px,transparent 1px 30px),#10140c}
 .cmap svg{position:absolute;inset:0;width:100%;height:100%}
 .node{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:1px}
-.node i{width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:900;font-size:16px;background:#1a2012;border:2px solid var(--line2);transform:rotate(45deg)}
+.node i{width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:900;font-size:16px;background:#1a2012;border:2px solid var(--line2);transform:rotate(45deg)}
 .node i span{transform:rotate(-45deg)}
 .node.done i{border-color:var(--grn);background:#1e3012}
 .node.next i{border-color:var(--acc);animation:pulse .7s infinite alternate}
 .node.lock{opacity:.45}
 .node.sel i{box-shadow:0 0 0 3px #fff,0 0 20px var(--acc)}
-.node em{font-style:normal;font-size:10px;color:var(--acc);letter-spacing:1px;margin-top:6px;text-shadow:0 1px 2px #000}
+.node em{font-style:normal;font-size:9px;color:var(--acc);letter-spacing:0;margin-top:4px;text-shadow:0 1px 2px #000;line-height:1}
+.chap{position:absolute;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#c8b070;text-shadow:0 1px 2px #000;opacity:.85}
 .node b{font-size:10.5px;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap}
-.minfo{flex:1;min-width:230px;display:flex;flex-direction:column;gap:7px}
+.minfo{flex:1;min-width:230px;display:flex;flex-direction:column;gap:7px;min-height:0}
+.mscroll{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:7px;scrollbar-width:thin}
 .minfo h3{font-size:20px;color:var(--acc);letter-spacing:.06em;text-transform:uppercase}
 .minfo .k{font-size:11px;font-weight:800;color:var(--mut);letter-spacing:.1em;text-transform:uppercase}
 .minfo .ds{font-size:13px;color:#cfd2c0;line-height:1.45}
 .foes{display:flex;gap:4px;flex-wrap:wrap}
 .foes div{width:50px;height:46px;background:#0b0d09;border:1px solid #3a2a4a;display:flex;flex-direction:column;align-items:center}
 .foes canvas{width:46px;height:34px}
+.foes div{position:relative}
 .foes small{font-size:8px;color:#c8b0e0}
+.foes i{position:absolute;top:-5px;right:-4px;font-style:normal;font-size:7.5px;font-weight:900;background:#5ad04a;color:#0a2006;padding:0 3px}
+.foes .boss{border-color:#c03060}
+.foes .boss i{background:#e03050;color:#fff}
+.evo{font-size:12px;color:#d8b8ff;background:#1e1428;border:1px solid #4a2a6a;padding:4px 8px}
+.row2{display:flex;gap:8px;margin-top:auto;align-items:stretch}
+.row2 .btn.big{flex:1}
+.phint{font-size:10.5px;color:var(--mut);text-align:center;padding:2px 0 3px}
 .stars{color:var(--acc);font-size:18px;letter-spacing:2px}
 .stars .off{color:#3a3a30}
 .unl{font-size:12.5px;color:#c8e8a0;line-height:1.5}
 .minfo .btn.big{margin-top:auto}
 
+.tabs{flex:none;display:flex;gap:4px;padding:6px 10px 0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{padding:7px 12px;font-size:13px;font-weight:800;color:var(--mut);background:#0f120c;border:1px solid var(--line);border-bottom:none;white-space:nowrap;position:relative}
+.tabs button.on{color:var(--tx);background:linear-gradient(#34401f,#1b2016);border-color:var(--line2)}
+.tabs button i{font-style:normal;background:#5ad04a;color:#0a2006;font-size:10px;padding:0 5px;margin-left:5px;border-radius:7px}
+.shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:7px}
+.si{display:flex;gap:10px;align-items:center;background:var(--bg3);border:1px solid var(--line);padding:7px}
+.si.fresh{border-color:#5ad04a;box-shadow:0 0 10px #5ad04a33 inset}
+.si.own{opacity:.75}
+.si.lock{opacity:.5}
+.si .ic{width:62px;height:46px;flex:none;display:flex;align-items:center;justify-content:center;background:#00000066;border:1px solid var(--line2)}
+.si .ic canvas{width:60px;height:45px}
+.si .em{font-size:26px}
+.si .in{flex:1;min-width:0}
+.si b{font-size:13.5px}
+.si small{display:block;font-size:11px;color:var(--mut);line-height:1.3}
+.si .st{font-size:10.5px;color:#c8d0a8;margin-top:2px}
+.si .btn{padding:6px 10px;font-size:12.5px;flex:none}
+.si .ok{color:var(--grn);font-weight:900;font-size:12px;flex:none}
+.si .lk{color:#b0a080;font-weight:800;font-size:11px;flex:none;text-align:right}
+.note{font-size:12px!important;color:var(--mut)!important;margin-top:10px!important}
 .upg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
 .uc{display:flex;gap:10px;align-items:center;background:var(--bg3);border:1px solid var(--line);padding:8px}
 .uc .ic{font-size:26px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:#00000066;border:1px solid var(--line2);flex:none}
@@ -210,10 +245,19 @@ kbd{font-family:inherit}
   .menu{gap:5px}.menu .btn{padding:7px 14px;font-size:13px;min-width:210px}
   .menu .btn.big{padding:9px 16px;font-size:15px}
   .cmap{min-height:0}
-  .node i{width:30px;height:30px;font-size:13px}
+  .node i{width:24px;height:24px;font-size:11px}
+  .chap{font-size:8px}
+  .shop{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:5px}
+  .si{padding:4px 6px;gap:7px}.si .ic{width:48px;height:36px}.si .ic canvas{width:46px;height:34px}.si small{font-size:10px}.si .st{font-size:9.5px}
+  .tabs button{padding:5px 9px;font-size:11.5px}
+  .evo{font-size:10.5px;padding:3px 6px}
+  .unl{font-size:11px!important;line-height:1.35!important}
   .node b{font-size:9px}
   .minfo{gap:4px}.minfo h3{font-size:16px}.minfo .ds{font-size:11.5px}
-  .foes div{width:42px;height:38px}.foes canvas{width:38px;height:28px}
+  .foes div{width:36px;height:32px}.foes canvas{width:34px;height:25px}.foes small{display:none}
+  .mscroll{gap:4px}
+  .row2 .btn.big{padding:8px 12px;font-size:14px}
+  #cards.many .card{width:54px}#cards.many .card canvas{width:44px;height:30px}
   .res{padding:10px 14px}.res h1{font-size:28px}.res .stars{font-size:28px;margin:2px 0}
   .stats{margin:4px 0}.stats b{font-size:16px}
   .res .unl{margin:4px 0 8px}
