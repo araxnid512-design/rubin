@@ -267,7 +267,7 @@ func _ready() -> void:
 		ULSettings.step("загрузка: " + place)
 		_cover_show("Загрузка…")
 		_cover_wait.call_deferred()
-	if test != "" and not test.ends_with("view") and test != "gfxdiag" and test != "st" and test != "dl":
+	if test != "" and not test.ends_with("view") and test != "gfxdiag" and test != "st" and test != "dl" and not "--as-full" in OS.get_cmdline_user_args():
 		# автоматические проверки идут на программной отрисовке (без видеокарты): в полном разрешении со
 		# сглаживанием — 2–3 кадра/с, шаг кадра в треть секунды ломает проверки ходьбы по лестницам; поэтому
 		# проверкам — дешёвая отрисовка (снимки вида — *view — в настройках игры)
