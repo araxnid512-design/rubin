@@ -910,6 +910,27 @@
 			"center": true,
 			"from": 0.3,
 			"to": 2.3
+		},
+		"p_aim": {
+			"src": [
+				"{set}/m2_pistol_idle_aim.res"
+			],
+			"loop": true,
+			"inplace": false,
+			"blend": 0.2,
+			"rate": 1.0,
+			"center": true,
+			"ik": true
+		},
+		"p_reload": {
+			"src": [
+				"{set}/m2_pistol_reload.res"
+			],
+			"loop": false,
+			"inplace": false,
+			"blend": 0.15,
+			"rate": 1.0,
+			"center": true
 		}
 	},
 	"arm_sets": {
@@ -928,6 +949,13 @@
 				"rest",
 				"run"
 			]
+		},
+		"pistol": {
+			"poses": {
+				"armed_idle": "p_aim"
+			},
+			"reload": "p_reload",
+			"hold": []
 		}
 	}
 }
