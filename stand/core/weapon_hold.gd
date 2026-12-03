@@ -99,13 +99,23 @@ static func _apply_tune() -> void:
 	for id in t:
 		if not _all.has(id) or not (t[id] is Dictionary):
 			continue
-		for part in ["stances", "moves"]:
-			if (t[id] as Dictionary).has(part):
+		for part in ["stances", "moves", "recoil"]:
+			if (t[id] as Dictionary).has(part) and (_all[id] as Dictionary).has(part):
 				for k in t[id][part]:
 					_all[id][part][k] = t[id][part][k]
+		# "set" — поля самого оружия (clip_fix_reload, clip_off_reload — оружие при перезарядке по клипу)
+		if (t[id] as Dictionary).get("set") is Dictionary:
+			for k in t[id]["set"]:
+				_all[id][k] = t[id]["set"][k]
 
 
-## сохранить настройку оружия (stances / moves) в user://weapon_tune.json и сразу применить
+## описание оружия из проекта без настроек пользователя (для «Показать числа» и сброса в редакторе стоек)
+static func base_config() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(CFG))
+
+
+## сохранить настройку оружия (part: stances / moves / recoil — по ключу; set — поле самого оружия) в
+## user://weapon_tune.json и сразу применить
 static func save_tune(id: String, part: String, key: String, data) -> void:
 	var t := {}
 	if FileAccess.file_exists(TUNE):
@@ -120,7 +130,11 @@ static func save_tune(id: String, part: String, key: String, data) -> void:
 	var f := FileAccess.open(TUNE, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(t, "\t"))
-	config()[id][part][key] = data
+	if part == "set":
+		config()[id][key] = data
+	else:
+		config()[id][part][key] = data
+	_plans.clear()
 
 
 ## убрать свои настройки оружия (вернуть data/weapons.json)
@@ -133,6 +147,7 @@ static func reset_tune(id: String) -> void:
 			if f:
 				f.store_string(JSON.stringify(t, "\t"))
 	_all = {}
+	_plans.clear()
 	config()
 
 
@@ -527,7 +542,11 @@ func _clip_pose_hand(s: Skeleton3D) -> Transform3D:
 	var B := (G.basis.orthonormalized() * (t0[1] as Basis).inverse()).orthonormalized()
 	var W := Transform3D(B, G.origin - B * (t0[0] as Vector3))
 	var fx: Array = w.get("clip_fix_reload", CLIP_FIX_RL.get(String(w.mode), [0.0, 0.0, 0.0]))
-	return W * _about(_pt(w.grip), Basis(Vector3.UP, -deg_to_rad(float(fx[1]))) * Basis(Vector3.RIGHT, deg_to_rad(float(fx[0]))) * Basis(Vector3.BACK, -deg_to_rad(float(fx[2]))))
+	W = W * _about(_pt(w.grip), Basis(Vector3.UP, -deg_to_rad(float(fx[1]))) * Basis(Vector3.RIGHT, deg_to_rad(float(fx[0]))) * Basis(Vector3.BACK, -deg_to_rad(float(fx[2]))))
+	# сдвиг оружия на время перезарядки относительно кисти клипа: [вперёд, вверх, вправо], м (руки дотянутся ИК)
+	if w.get("clip_off_reload") is Array:
+		W.origin += _v(w.clip_off_reload) * k
+	return W
 
 
 const CLIP_FIX_RL := {"rifle": [0.0, -35.0, 20.0], "pistol": [0.0, 8.0, -15.0]}
@@ -821,6 +840,7 @@ func _process_modification_with_delta(delta: float) -> void:
 				Gl.basis = Gl.basis.orthonormalized().slerp(tgt_l.orthonormalized(), float(it[1]) * rw)
 				s.set_bone_global_pose(int(it[0]), Gl)
 	# --- руки: цели кистей, локти — с учётом пределов суставов ---
+	el_k = float(st.get("elbow", w.get("elbow", 1.0)))
 	var plan := _plan_for(st)
 	_shift = _shift.lerp(plan.t, a)
 	W.origin += T0.interpolate_with(T1, _follow).basis * _shift
@@ -1010,6 +1030,7 @@ const LIM_DEV := [-18.0, 8.0, -32.0, 20.0]
 const LIM_SUP := [-60.0, 70.0, -88.0, 92.0]
 static var _plans := {}
 var _psi := {"R": 0.6, "L": 0.6}
+var el_k := 1.0                   ## вес «локти ниже» (стойка: "elbow", 0…4; 1 — как было): больше — локти ниже и ближе к бокам
 var _shift := Vector3.ZERO
 var _reach_k := 1.0
 var _lslide := 0.0                ## на сколько левая ладонь съехала по цевью к магазину (ед. скелета)
@@ -1206,7 +1227,9 @@ func _eval(side: String, S: Vector3, wrist: Vector3, H: Basis, bo: Vector3, bf: 
 	var z := e.dot(br) / k * (1.0 if side == "R" else -1.0)
 	if y > 0.02:
 		c += (y - 0.02) * (y - 0.02) * 4000.0             # задранный локоть
-	c += maxf(0.0, y + 0.18) * 10.0                       # чем ниже локоть, тем спокойнее поза
+	c += maxf(0.0, y + 0.18) * 10.0 * el_k                # чем ниже локоть, тем спокойнее поза (el_k — вес из стойки: «локти ниже»)
+	if el_k > 1.0 and z > 0.26:
+		c += (z - 0.26) * 40.0 * (el_k - 1.0)              # и не в сторону от бока
 	var tv := (x / 0.15) * (x / 0.15) + (z / 0.2) * (z / 0.2)
 	if tv < 1.0 and y < 0.05:
 		c += (1.0 - tv) * 80.0                            # локоть внутри туловища
@@ -1302,8 +1325,15 @@ func _swivel(side: String, S: Vector3, wrist: Vector3, H: Basis, bo: Vector3, bf
 	return _pole(side, (wrist - S).normalized(), bu, br, float(_psi[side]))
 
 
+## стойки изменены (редактор стенда): подгонка под персонажа считается заново
+static func plans_reset() -> void:
+	_plans.clear()
+
+
 func _plan_for(st: Dictionary) -> Dictionary:
-	var key := "%s|%s|%.4f|%.4f" % [wid, stance, float(_hf.R.la), _sc.y]
+	# ключ — действующая стойка (покой считается отдельно от «наготове»: раньше у них был один ключ, и покой брал
+	# подгонку от «наготове»)
+	var key := "%s|%s|%.4f|%.4f" % [wid, stance_now(), float(_hf.R.la), _sc.y]
 	if not _plans.has(key):
 		_plans[key] = _make_plan(st)
 	last_plan = _plans[key]
@@ -1315,6 +1345,7 @@ func _plan_for(st: Dictionary) -> Dictionary:
 ## естественном положении. Считается один раз на оружие и стойку, в позе покоя.
 func _make_plan(st: Dictionary) -> Dictionary:
 	var s := get_skeleton()
+	el_k = float(st.get("elbow", w.get("elbow", 1.0)))
 	var pose := _stance_pose(st)
 	var tw := -deg_to_rad(float(st.get("twist", 0.0)))
 	var S := {}
@@ -1368,6 +1399,8 @@ func _make_plan(st: Dictionary) -> Dictionary:
 		return c + cm * cm * 0.12
 	# приклад у плеча двигать почти нельзя; оружие на руках — до 16 см
 	var max_shift := 0.035 if String(st.anchor) == "butt" else 0.16
+	if st.get("fixed", false):
+		max_shift = 0.0                          # стойку выставили руками в редакторе стенда — оружие стоит ровно там
 	var t := Vector3.ZERO
 	pick.call(t)
 	var best: float = total.call(t)

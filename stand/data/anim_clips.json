@@ -948,10 +948,20 @@
 			"hold": []
 		},
 		"pistol": {
+			"idle": "r_idle",
+			"walk": "r_walk",
+			"run": "r_run",
+			"loco": "move",
 			"poses": {
 				"armed_idle": "p_aim"
 			},
 			"reload": "p_reload",
+			"hold": []
+		},
+		"tube": {
+			"idle": "r_idle",
+			"walk": "r_walk",
+			"run": "r_run",
 			"hold": []
 		}
 	}

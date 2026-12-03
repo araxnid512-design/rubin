@@ -6681,12 +6681,15 @@ func _combat_tick(delta: float) -> void:
 	# кончил стрелять — оружие сразу опускается из прицела в положение «наготове»
 	if not aiming and rig.hold.wid != "" and rig.hold.stance == "aim" and not _reloading:
 		rig.hold.set_stance("ready")
-	# пистолет на ходу — в опущенной правой руке (рука машет, как у бегущего), а не прижат двумя руками к груди
-	if rig.hold.wid != "" and not _reloading and rig.hold.w.stances.has("carry"):
+	# пистолет на ходу — двумя руками у груди стволом вперёд-вниз, локти прижаты (стойка run; корпус и ноги — клип
+	# бега с оружием, см. arm_sets.pistol). Раньше — в опущенной руке с размахом (carry): сверху рука «летала».
+	# "run_carry": true у оружия — по-старому, в опущенной руке
+	if rig.hold.wid != "" and not _reloading and String(rig.hold.w.get("mode", "")) == "pistol":
+		var mv_st := "carry" if bool(rig.hold.w.get("run_carry", false)) and rig.hold.w.stances.has("carry") else "run"
 		var going := Vector3(player.velocity.x, 0, player.velocity.z).length() > 0.6 and not aiming
-		if rig.hold.stance == "ready" and going:
-			rig.hold.set_stance("carry")
-		elif rig.hold.stance == "carry" and not going:
+		if rig.hold.stance == "ready" and going and rig.hold.w.stances.has(mv_st):
+			rig.hold.set_stance(mv_st)
+		elif rig.hold.stance in ["carry", "run"] and not going:
 			rig.hold.set_stance("ready")
 	if not is_nan(_face) and aiming:
 		_aim_yaw = _face

@@ -686,7 +686,7 @@ func _process(delta: float) -> void:
 func _arm_tick(delta: float) -> void:
 	var kd := ""
 	if hold.wid != "" and hold.drawn > 0.5 and bool(hold.w.get("clips", true)):
-		kd = String(hold.w.get("mode", ""))
+		kd = String(hold.w.get("arm_set", hold.w.get("mode", "")))      # arm_set — свой набор (РПГ: «tube» — только ноги и корпус)
 		if not arm_sets.has(kd):
 			kd = ""
 	if kd != arm_kind:
@@ -703,6 +703,10 @@ func _arm_tick(delta: float) -> void:
 			set_pose(_pose_req)
 	var st2: Dictionary = arm_sets.get(arm_kind, {})
 	var loco_on: bool = _arm_loco and st2.has("idle")
+	if _arm_loco and String(st2.get("loco", "")) == "move":
+		# пистолет: ноги и корпус «с оружием» (прямой корпус, как бег с автоматом) — только на ходу; стоя с
+		# пистолетом в опущенной руке — обычная стойка
+		loco_on = _move_w > 0.3 or (_pose_w > 0.5 and _pose != "")
 	if _arm_loco:
 		_arm_w = move_toward(_arm_w, 1.0 if loco_on else 0.0, delta / 0.25)
 		tree.set("parameters/arm_blend/blend_amount", _arm_w * _arm_w * (3.0 - 2.0 * _arm_w))
