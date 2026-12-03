@@ -12163,6 +12163,247 @@ func _arm_audit() -> void:
 	print("[arm] проверено сочетаний %d, с замечаниями %d" % [rows, bad])
 
 
+## Контроль поз героя с оружием измерениями (--as-test=poseaudit [--as-arm=id,id] [--as-out=папка] [--as-nosnap]):
+## по каждому стрелковому оружию — покой, шаг, бег, прицел, выстрел (худшее за время отдачи), три момента
+## перезарядки, шаг назад и боком с огнём. Меряет BCGunAudit (локти, кисти, ладони, корпус, скручивание, ствол,
+## оружие сквозь тело) по итоговой позе скелета; пороги — BCGunAudit.LIM. Итог — число замечаний по оружию;
+## таблица — в журнал и в <папка>/poseaudit_<первое оружие>.tsv; кадры: <оружие>_<n>_<стойка>_f.png — спереди, _g.png — игровой камерой.
+func _pose_audit() -> void:
+	DirAccess.make_dir_recursive_absolute(out)
+	hp_lock = true
+	_hud.visible = false
+	var ids := []
+	for id in ULItems.ITEMS:
+		var dd: Dictionary = ULItems.ITEMS[id]
+		if dd.has("weapon") and String(dd.get("kind", "")) in ["primary", "pistol"]:
+			ids.append(id)
+	var snaps := true
+	for a9 in OS.get_cmdline_user_args():
+		if a9.begins_with("--as-arm="):
+			ids = Array(a9.trim_prefix("--as-arm=").split(","))
+		if a9 == "--as-nosnap":
+			snaps = false
+	var home_p := Vector3(-30, 0.05, 40)
+	var sk: Skeleton3D = rig.skel
+	var mc := Camera3D.new()
+	player.add_child(mc)
+	mc.fov = 30.0
+	mc.position = Vector3(0.0, 1.45, 3.4)
+	var acc := {"m": {}, "on": false, "last": {}}
+	var cb := func() -> void:
+		var m := BCGunAudit.measure(sk, rig.hold)
+		acc.last = m
+		if bool(acc.on):
+			acc.m = BCGunAudit.worst(acc.m, m)
+	sk.skeleton_updated.connect(cb)
+	var tg := {"e": null}
+	var shot := func(nm: String) -> void:
+		if not snaps or DisplayServer.get_name() == "headless":
+			return
+		var was := Engine.time_scale
+		Engine.time_scale = 0.0
+		mc.look_at(player.global_position + Vector3.UP * 1.05, Vector3.UP)
+		mc.current = true
+		if tg.e != null and is_instance_valid(tg.e):
+			(tg.e as ULEnemy).visible = false       # мишень не закрывает героя от камеры спереди
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var cw := int(img.get_height() * 0.8)
+		img.get_region(Rect2i(img.get_width() / 2 - cw / 2, 0, cw, img.get_height())).save_png("%s/%s_f.png" % [out, nm])
+		if tg.e != null and is_instance_valid(tg.e):
+			(tg.e as ULEnemy).visible = true
+		cam.current = true
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var g := get_viewport().get_texture().get_image()
+		var sp := cam.unproject_position(player.global_position + Vector3.UP * 0.9)
+		var gs := int(g.get_height() * 0.42)
+		var gx := clampi(int(sp.x) - gs / 2, 0, g.get_width() - gs)
+		var gy := clampi(int(sp.y) - gs / 2, 0, g.get_height() - gs)
+		g.get_region(Rect2i(gx, gy, gs, gs)).save_png("%s/%s_g.png" % [out, nm])
+		Engine.time_scale = was
+	var wait := func(sec: float) -> void:
+		var t := 0.0
+		while t < sec:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+	# ход «на дорожке» (как в gunview): замер — после from с
+	var move_for := func(sec: float, from: float, dirv: Vector3, kk: float, fire: bool) -> void:
+		var t := 0.0
+		_auto_k = kk
+		while t < sec:
+			var off := player.global_position - home_p
+			off.y = 0.0
+			player.global_position -= off
+			if tg.e != null and is_instance_valid(tg.e):
+				(tg.e as ULEnemy).global_position -= off
+			_auto = [player.global_position + dirv * 30.0]
+			if fire and _hand_item() != null:
+				_hud_touch[99] = "fire"
+				_hand_item().mag = maxi(int(_hand_item().get("mag", 0)), 5)
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			acc.on = t >= from
+	var tsv := FileAccess.open("%s/poseaudit_%s.tsv" % [out, String(ids[0])], FileAccess.WRITE)
+	if tsv:
+		tsv.store_line("оружие\tсостояние\tстойка\tлокоть П выс\tлокоть Л выс\tотвод П\tотвод Л\tкисть П сгиб\tкисть П откл\tкисть Л сгиб\tкисть Л откл\tладонь П\tладонь Л\tкорпус\tтаз-плечи\tствол\tствол вбок\tствол вверх\tв тело\tв голову\tзамечания")
+	var total := 0
+	var sums := []
+	for id in ids:
+		var d: Dictionary = ULItems.get_def(id)
+		var slot := "primary" if String(d.kind) == "primary" else "pistol"
+		var cnt := {"bad": 0, "n": 0}
+		var notes := []
+		var rep := func(state: String, title: String) -> void:
+			var m: Dictionary = acc.m if not (acc.m as Dictionary).is_empty() else acc.last
+			var sn := rig.hold.stance_now()
+			var one := bool((rig.hold.w.stances.get(sn, {}) as Dictionary).get("one", false))
+			var fl := BCGunAudit.flags(m, state, one)
+			cnt.n = int(cnt.n) + 1
+			cnt.bad = int(cnt.bad) + fl.size()
+			for f in fl:
+				notes.append("%s: %s" % [title, f])
+			print("[pose] %-13s | %-14s | %-6s | %s | %s" % [String(d.n), title, sn, BCGunAudit.row(m), "ок" if fl.is_empty() else "! " + "; ".join(fl)])
+			if tsv:
+				tsv.store_line("%s\t%s\t%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%.0f\t%.1f\t%.1f\t%.1f\t%.0f\t%.0f\t%s" % [id, title, sn,
+					float(m.el_up_r), float(m.el_up_l), float(m.el_out_r), float(m.el_out_l), float(m.wr_r[0]), float(m.wr_r[1]), float(m.wr_l[0]), float(m.wr_l[1]),
+					float(m.palm_r), float(m.palm_l), float(m.lean), float(m.twist), float(m.dev), float(m.dev_yaw), float(m.dev_pitch), maxf(0.0, float(m.body)), maxf(0.0, float(m.head)), "; ".join(fl)])
+				tsv.flush()
+			acc.m = {}
+			acc.on = false
+		var reset := func() -> void:
+			_hud_touch.erase(99)
+			_auto = []
+			player.velocity = Vector3.ZERO
+			player.global_position = home_p
+			player.rotation.y = PI * 0.5
+			if tg.e != null and is_instance_valid(tg.e):
+				(tg.e as ULEnemy).global_position = home_p + Vector3(7, 0, 0)
+		clear_enemies()
+		tg.e = null
+		inv.from_dict({})
+		inv.set(slot, ULItems.make(id))
+		inv.get(slot).mag = int(d.get("mag", 1))
+		inv.add(ULItems.make(String(d.ammo), int(d.get("mag", 1)) * 3))
+		inv.hand = slot
+		set_sneak(false)
+		_aim_t = 99.0
+		reset.call()
+		_apply_gear()
+		await _wait_drawn()
+		# 1. покой
+		await wait.call(2.0)
+		acc.on = true
+		await wait.call(0.4)
+		await shot.call("%s_1_rest" % id)
+		rep.call("rest", "покой")
+		# 2. шаг, 3. бег
+		await move_for.call(1.7, 0.7, Vector3(1, 0, 0), 0.45, false)
+		await shot.call("%s_2_walk" % id)
+		rep.call("walk", "шаг")
+		await move_for.call(1.9, 0.9, Vector3(1, 0, 0), 1.0, false)
+		await shot.call("%s_3_run" % id)
+		rep.call("run", "бег")
+		reset.call()
+		await wait.call(0.8)
+		reset.call()
+		var tgt := spawn_enemy("infected", home_p + Vector3(7, 0, 0))
+		tg.e = tgt
+		tgt.set_physics_process(false)          # мишень стоит на месте (не подходит и не закрывает героя)
+		tgt.set_process(false)
+		tgt.hp = 100000.0
+		tgt.set_meta("hp", 100000.0)
+		tgt.def = tgt.def.duplicate()
+		tgt.def.see = 0.0
+		tgt.def.hear = 0.0
+		tgt.def.walk = 0.0
+		await wait.call(0.4)
+		# 4. прицел
+		var ta := 0.0
+		var up_done := false
+		acc.on = true
+		while ta < 1.2:
+			_aim_t = 0.0
+			rig.hold.set_stance("aim")
+			await get_tree().process_frame
+			ta += get_process_delta_time()
+			if ta > 0.9 and not up_done:
+				up_done = true
+				rep.call("", "вскидка")             # путь оружия из покоя в прицел: худшее за 0,9 с
+				acc.on = true
+		await shot.call("%s_4_aim" % id)
+		rep.call("aim", "прицел")
+		# 5. выстрел: худшее за время отдачи; кадр — в пике
+		Engine.time_scale = 0.12
+		_atk_cd = 0.0
+		_aim_t = 0.0
+		attack()
+		var rc: Dictionary = rig.hold.w.get("recoil", {"time": 0.2})
+		var peak := float(rc.time) * 0.25
+		var tf := 0.0
+		var snapped := false
+		while rig.hold._recoil_t > float(rc.time) and tf < 0.6:       # выстрел мог уйти не в тот же кадр
+			_aim_t = 0.0
+			_atk_cd = 0.0
+			inv.get(slot).mag = maxi(int(inv.get(slot).mag), 1)
+			attack()
+			await get_tree().process_frame
+			tf += get_process_delta_time()
+		acc.on = true
+		while rig.hold._recoil_t < float(rc.time) * 1.2:
+			_aim_t = 0.0
+			await get_tree().process_frame
+			if not snapped and rig.hold._recoil_t >= peak:
+				snapped = true
+				await shot.call("%s_5_fire" % id)
+		Engine.time_scale = 1.0
+		rep.call("fire", "выстрел")
+		await wait.call(0.7)
+		# 6. перезарядка: три момента
+		inv.get(slot).mag = 0
+		_aim_t = 99.0
+		_hud_touch.erase(99)
+		await wait.call(0.5)
+		Engine.time_scale = 0.3
+		reload_weapon()
+		await get_tree().process_frame
+		for fr in [0.25, 0.5, 0.75]:
+			while rig.hold._reload_t >= 0.0 and rig.hold._reload_t / rig.hold._reload_len() < float(fr):
+				await get_tree().process_frame
+			acc.m = {}
+			await shot.call("%s_6_reload%d" % [id, int(float(fr) * 100.0)])
+			rep.call("reload", "перезарядка %d%%" % int(float(fr) * 100.0))
+		Engine.time_scale = 1.0
+		var tw := 0.0
+		while rig.hold._reload_t >= 0.0 and tw < 8.0:
+			await get_tree().process_frame
+			tw += get_process_delta_time()
+		await wait.call(0.6)
+		inv.get(slot).mag = int(d.get("mag", 1))
+		# 7. назад с огнём, 8. боком с огнём
+		reset.call()
+		await wait.call(0.3)
+		await move_for.call(1.7, 0.7, Vector3(-1, 0, 0), 1.0, true)
+		await shot.call("%s_7_back" % id)
+		rep.call("back", "назад с огнём")
+		reset.call()
+		await wait.call(0.5)
+		reset.call()
+		await move_for.call(1.7, 0.7, Vector3(0, 0, -1), 1.0, true)
+		await shot.call("%s_8_strafe" % id)
+		rep.call("strafe", "боком с огнём")
+		reset.call()
+		await wait.call(0.5)
+		total += int(cnt.bad)
+		sums.append("%s %d" % [id, int(cnt.bad)])
+		print("[pose] == %s: стоек %d, замечаний %d%s" % [String(d.n), int(cnt.n), int(cnt.bad), "" if notes.is_empty() else " — " + " | ".join(notes)])
+	sk.skeleton_updated.disconnect(cb)
+	mc.queue_free()
+	clear_enemies()
+	print("[pose] итог: оружия %d, замечаний %d (%s)" % [ids.size(), total, ", ".join(sums)])
+
+
 ## Раскадровка героя с оружием для фотоотчёта (--as-test=gunview, --as-arm=id,id; --as-out=папка):
 ## по каждому оружию — покой, наготове на ходу, бег, прицел, выстрел покадрово (время замедлено), перезарядка
 ## по долям, шаг назад и боком с огнём, и для сравнения — кадр игровой камерой. Кадры — своей камерой у героя
@@ -24577,6 +24818,10 @@ func _run_test() -> void:
 		return
 	if test == "fightview":
 		await _fight_view()
+		get_tree().quit()
+		return
+	if test == "poseaudit":
+		await _pose_audit()
 		get_tree().quit()
 		return
 	if test == "gunview":
