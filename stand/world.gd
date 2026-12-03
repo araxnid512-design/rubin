@@ -12189,9 +12189,13 @@ func _gun_view() -> void:
 	player.add_child(mc)
 	mc.fov = 30.0
 	var view := {"v": "q"}
+	var force_v := ""                # --as-view=q|s|b|l|r|f — все кадры с одной стороны (r — с другого бока, f — спереди)
+	for a9 in OS.get_cmdline_user_args():
+		if a9.begins_with("--as-view="):
+			force_v = a9.substr(10)
 	var place_cam := func() -> void:
 		# q — спереди-справа, s — справа, b — сзади-справа, l — спереди-слева
-		var a: float = {"q": 0.75, "s": PI * 0.5, "b": 2.3, "l": -0.75}[String(view.v)] as float
+		var a: float = {"q": 0.75, "s": PI * 0.5, "b": 2.3, "l": -0.75, "r": -PI * 0.5, "f": 0.0}[String(view.v) if force_v == "" else force_v] as float
 		var d := Vector3(sin(a), 0.0, cos(a))
 		mc.position = d * 3.4 + Vector3.UP * 1.45
 		mc.look_at(player.global_position + Vector3.UP * 1.05, Vector3.UP)
