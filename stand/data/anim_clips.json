@@ -36,20 +36,17 @@
 			"strides": 1.0
 		},
 		"walk_back": {
-			"level": true,
 			"src": [
+				"{set}/m2_walk_back_l.res",
 				"{set}/m_walk_back2.res",
 				"{set}/m_walk_back.res"
 			],
 			"loop": true,
 			"inplace": true,
-			"bake": "inplace",
-			"heading_lock": true,
-			"sway": 1.0,
-			"sway_k": 0.4,
 			"blend": 0.25,
 			"rate": 1.0,
-			"speed": 1.7
+			"speed": 1.92,
+			"strides": 1.0
 		},
 		"strafe_left": {
 			"level": true,
