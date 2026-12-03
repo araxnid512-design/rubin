@@ -17604,6 +17604,11 @@ func _enemy_noise(what: String, at: Vector3, e: ULEnemy = null) -> void:
 		return
 	if at.distance_to(player.global_position) > 30.0:
 		return
+	if what == "mur_alert" or what == "boss_aim":
+		return                      # голоса людей в наборе звуков нет — молча (раньше — предупреждение в журнал)
+	if what == "mur_reload":
+		snd.play("mag_in", at + Vector3.UP * 1.2, -6.0, 0.06)
+		return
 	# у крупного мутанта голос ниже и громче (voice в data/enemies.json: [высота тона, прибавка громкости])
 	var voice: Array = e.def.get("voice", [1.0, 0.0]) if e != null else [1.0, 0.0]
 	snd.play(what, at + Vector3.UP * (0.6 if what == "chew" else 1.5), float({"growl": -7.0, "roar": -2.0, "zdeath": -3.0, "chew": -8.0}.get(what, -5.0)) + float(voice[1]), 0.08, 0.0, float(voice[0]))

@@ -12,6 +12,7 @@ var _cache := {}          ## имя → [потоки]
 var _last := {}           ## имя → индекс последнего варианта
 var _loop: AudioStreamPlayer3D = null
 var log_on := false       ## проверка: печатать, что прозвучало
+var _missing := {}
 var played: Array = []    ## [время, имя] — для проверки
 
 
@@ -49,7 +50,11 @@ func play(n: String, at: Vector3, db := 0.0, pitch := 0.06, delay := 0.0, base :
 		return
 	var ss := _streams(n)
 	if ss.is_empty():
-		push_warning("нет звука " + n)
+		# предупреждение — один раз на имя: в бою с мурами недостающий звук спрашивали десятки раз в секунду,
+		# и каждая запись в журнал со стеком вызовов — заминка на телефоне
+		if not _missing.has(n):
+			_missing[n] = true
+			push_warning("нет звука " + n)
 		return
 	var k := randi() % ss.size()
 	if ss.size() > 1 and k == int(_last.get(n, -1)):
