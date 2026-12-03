@@ -127,6 +127,10 @@ func _find_s(n: String) -> int:
 	var i := ss.find_bone(n)
 	if i < 0:
 		i = ss.find_bone(n.replace(".", "_"))
+	if i < 0:
+		for k in ss.get_bone_count():      # наборы на том же скелете пишут имена по-разному («Head» / «head»)
+			if ss.get_bone_name(k).to_lower() == n.to_lower():
+				return k
 	return i
 
 
