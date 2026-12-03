@@ -945,11 +945,7 @@
 				"aim_idle": "r_aim"
 			},
 			"reload": "r_reload",
-			"hold": [
-				"ready",
-				"rest",
-				"run"
-			]
+			"hold": []
 		},
 		"pistol": {
 			"poses": {
