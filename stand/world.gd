@@ -12420,7 +12420,8 @@ func _anim_demo() -> void:
 			if fire and _hand_item() != null:
 				_hud_touch[99] = "fire"
 				_aim_t = 0.0
-				_hand_item().mag = maxi(int(_hand_item().get("mag", 0)), 3)
+				if int(ULItems.get_def(String(_hand_item().id)).get("mag", 1)) > 1:      # РПГ не пополняется: после выстрела ствол пуст
+					_hand_item().mag = maxi(int(_hand_item().get("mag", 0)), 3)
 			place_cam.call()
 			await get_tree().process_frame
 			t += get_process_delta_time()
