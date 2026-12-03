@@ -69,6 +69,19 @@ var fx: BCCreatureFx
 var stand_clamp := false        ## всегда держать нижнюю стопу на полу (движения по описанию записаны с неточной высотой таза)
 var _gw := 0.0
 var ragdoll: BCRagdoll           ## тело на физике после гибели (BCRagdoll); готовится в prepare_ragdoll
+## Клипы под оружие (набор Mesh2Motion, CC0; anim_clips.json → arm_sets): с длинным стволом в руках стойка, шаг и
+## бег — свои клипы (ветка «arm» дерева), стойки прицела и покоя — тоже, перезарядка — клип поверх верхней части
+## тела. Набор выбирается сам по оружию в руках (hold); у персонажа со своими клипами (alias — главарь) выключен.
+var arm_sets := {}
+var arm_kind := ""                 ## набор сейчас: "" — без оружия (или убрано, холодное), "rifle", "pistol"
+var _arm_w := 0.0                  ## вес ветки передвижения с длинным стволом
+var _arm_pts: Array = []           ## её точки смешения (как _loco_pts)
+var _arm_loco := false             ## ветка построена
+var _pose_req := ""                ## поза, которую просили (set_pose); в дерево идёт клип набора под оружие, если он есть
+var _dir_run: AnimationNodeAnimation
+var _dir_run_sp := 0.0
+var _rl_on := false                ## идёт клип перезарядки
+var _rl_t := 0.0
 static var _lib_cache := {}     ## «модель|набор|построенные» → {lib, info, report}
 
 
@@ -106,6 +119,14 @@ func setup(path := "", set_dir := "") -> void:
 	var built: Dictionary = _lib_cache[key] if cached else BCAnimSet.build(skel, model, BCAnimSet.load_config(anim_cfg), scale_k, anim_set)
 	info = built.info
 	ap.add_animation_library("bc", built.lib)
+	arm_sets = {}
+	if alias.is_empty() and not built.has("arm_sets"):
+		built["arm_sets"] = BCAnimSet.load_config(anim_cfg).get("arm_sets", {})
+	if alias.is_empty() and OS.get_environment("UL_ARM_CLIPS") != "0":      # UL_ARM_CLIPS=0 — как было (для снимков «до»)
+		arm_sets = built.arm_sets
+	arm_kind = ""
+	_arm_w = 0.0
+	_rl_on = false
 	# «вперёд» модели — по направлению шага в клипе ходьбы: поворачиваем модель так, чтобы шаг шёл по +Z узла
 	var fwd: Vector3 = info.walk.dir if info.has("walk") and info.walk.dir != Vector3.ZERO else Vector3.BACK
 	yaw_offset = atan2(fwd.x, fwd.z)
@@ -225,22 +246,7 @@ func _build_tree() -> void:
 	loco.max_space = 8.0
 	loco.sync = true
 	_speeds = {"idle": 0.0}
-	_loco_pts = []
-	var last := 0.0
-	for k in ["walk", "run", "sprint"]:
-		if info.has(k):
-			# свой клип вместо общего — со своей скоростью и разметкой шага
-			var ak: String = String(alias.get(k, k)) if info.has(String(alias.get(k, k))) else k
-			var sp: float = (info[ak].speed if info[ak].speed > 0.1 else {"walk": 1.3, "run": 3.6, "sprint": 5.6}[k]) * speed_k
-			# точки только по возрастанию скорости: клип, который медленнее предыдущего, не годится как «быстрее»
-			if sp <= last + 0.3:
-				continue
-			last = sp
-			_speeds[k] = sp
-			loco.add_blend_point(_anim(k), sp)
-			var strides: float = info[ak].strides
-			var T: float = info[ak].len / strides if strides > 0.0 else info[ak].len
-			_loco_pts.append([k, sp, T, sp * T, strides > 0.0])
+	_loco_pts = _loco_points(loco, {}, _speeds)
 	if _loco_pts.is_empty():
 		loco.add_blend_point(_anim("idle"), 0.0)
 	bt.add_node("loco", loco, Vector2(0, 0))
@@ -253,6 +259,28 @@ func _build_tree() -> void:
 	bt.add_node("move", mv, Vector2(300, -50))
 	bt.connect_node("move", 0, "idle_anim")
 	bt.connect_node("move", 1, "loco_ts")
+	# то же с длинным стволом в руках (клипы набора под оружие): своя стойка, шаг и бег; вес ветки — _arm_w
+	var stand_node := "move"
+	var rs: Dictionary = arm_sets.get("rifle", {})
+	_arm_loco = false
+	if rs.has("walk") and rs.has("run") and info.has(String(rs.walk)) and info.has(String(rs.run)) and info.has(String(rs.get("idle", ""))):
+		var loco_a := AnimationNodeBlendSpace1D.new()
+		loco_a.min_space = 0.0
+		loco_a.max_space = 8.0
+		loco_a.sync = true
+		_arm_pts = _loco_points(loco_a, rs, {})
+		bt.add_node("loco_a", loco_a, Vector2(0, -400))
+		bt.add_node("loco_a_ts", AnimationNodeTimeScale.new(), Vector2(200, -400))
+		bt.connect_node("loco_a_ts", 0, "loco_a")
+		bt.add_node("idle_a", _anim(String(rs.idle)), Vector2(0, -550))
+		bt.add_node("move_a", AnimationNodeBlend2.new(), Vector2(300, -450))
+		bt.connect_node("move_a", 0, "idle_a")
+		bt.connect_node("move_a", 1, "loco_a_ts")
+		bt.add_node("arm_blend", AnimationNodeBlend2.new(), Vector2(350, -250))
+		bt.connect_node("arm_blend", 0, "move")
+		bt.connect_node("arm_blend", 1, "move_a")
+		stand_node = "arm_blend"
+		_arm_loco = true
 	# присед
 	var cr := AnimationNodeBlendSpace1D.new()
 	cr.min_space = 0.0
@@ -276,7 +304,7 @@ func _build_tree() -> void:
 	bt.connect_node("crouch_move", 1, "crouch_ts")
 	var cb := AnimationNodeBlend2.new()
 	bt.add_node("crouch_blend", cb, Vector2(400, 100))
-	bt.connect_node("crouch_blend", 0, "move")
+	bt.connect_node("crouch_blend", 0, stand_node)
 	bt.connect_node("crouch_blend", 1, "crouch_move")
 	# шаг в любую сторону относительно взгляда (прицельное движение): вперёд — бег, назад — шаг назад, вбок —
 	# шаг боком; промежуточные направления — смесь соседних. Темп шага подстраивается под скорость.
@@ -291,6 +319,9 @@ func _build_tree() -> void:
 			da.animation = "bc/" + String(pt[0])
 			ds.add_blend_point(da, pt[1])
 			_dir_sp[pt[0]] = (float(info[pt[0]].speed) if float(info[pt[0]].speed) > 0.1 else 1.6) * speed_k
+			if String(pt[0]) == "run":
+				_dir_run = da
+				_dir_run_sp = _dir_sp["run"]
 	has_dir = _dir_sp.size() == 4
 	if not has_dir:
 		ds.add_blend_point(_anim("idle"), Vector2.ZERO)
@@ -322,6 +353,32 @@ func _build_tree() -> void:
 	# разовое действие — два слота поверх позы: новое действие во время старого запускается в свободном слоте,
 	# старое плавно уходит (иначе повторный запуск OneShot обрывал клип и начинал новый с кадра 0 — рывок)
 	var below := "pose_blend"
+	if not arm_sets.is_empty():
+		# Перезарядка — клип набора под оружие поверх верхней части тела (от поясницы вверх): ноги в это время
+		# идут, бегут или сидят за укрытием как шли. Темп — под длительность перезарядки этого оружия (см. _arm_tick)
+		var ra := AnimationNodeAnimation.new()
+		ra.animation = "bc/idle"
+		bt.add_node("rl_anim", ra, Vector2(600, 0))
+		bt.add_node("rl_ts", AnimationNodeTimeScale.new(), Vector2(700, 0))
+		bt.connect_node("rl_ts", 0, "rl_anim")
+		var ro := AnimationNodeOneShot.new()
+		ro.fadein_time = 0.2
+		ro.fadeout_time = 0.25
+		ro.fadein_curve = _ease_curve()
+		ro.fadeout_curve = _ease_curve()
+		ro.filter_enabled = true
+		var sp := String(model.get_path_to(skel))
+		var waist := skel.find_bone("Waist")
+		for b in skel.get_bone_count():
+			var x := b
+			while x >= 0 and x != waist:
+				x = skel.get_bone_parent(x)
+			if x == waist and waist >= 0:
+				ro.set_filter_path(NodePath("%s:%s" % [sp, skel.get_bone_name(b)]), true)
+		bt.add_node("rl_shot", ro, Vector2(800, 100))
+		bt.connect_node("rl_shot", 0, below)
+		bt.connect_node("rl_shot", 1, "rl_ts")
+		below = "rl_shot"
 	for sl in ["a", "b"]:
 		var act := AnimationNodeAnimation.new()
 		act.animation = "bc/idle"
@@ -343,6 +400,30 @@ func _build_tree() -> void:
 	tree.active = true
 
 
+## точки смешения передвижения в loco: ходьба, бег (names — свои клипы вместо общих: набор под оружие);
+## возвращает [клип, скорость м/с, время двойного шага, длина двойного шага, есть разметка шага]
+func _loco_points(loco: AnimationNodeBlendSpace1D, names: Dictionary, speeds: Dictionary) -> Array:
+	var pts := []
+	var last := 0.0
+	for k in ["walk", "run", "sprint"]:
+		var nk := String(names.get(k, k))
+		if not info.has(nk) or (not names.is_empty() and not names.has(k)):
+			continue
+		# свой клип вместо общего — со своей скоростью и разметкой шага
+		var ak: String = String(alias.get(nk, nk)) if info.has(String(alias.get(nk, nk))) else nk
+		var sp: float = (info[ak].speed if info[ak].speed > 0.1 else {"walk": 1.3, "run": 3.6, "sprint": 5.6}[k]) * speed_k
+		# точки только по возрастанию скорости: клип, который медленнее предыдущего, не годится как «быстрее»
+		if sp <= last + 0.3:
+			continue
+		last = sp
+		speeds[k] = sp
+		loco.add_blend_point(_anim(nk), sp)
+		var strides: float = info[ak].strides
+		var T: float = info[ak].len / strides if strides > 0.0 else info[ak].len
+		pts.append([k, sp, T, sp * T, strides > 0.0])
+	return pts
+
+
 ## скорость тела (м/с) и присед (0..1); клипы подстраиваются под скорость
 func set_motion(speed: float, crouch: float, delta: float) -> void:
 	_speed = speed
@@ -357,6 +438,12 @@ func set_motion(speed: float, crouch: float, delta: float) -> void:
 	var bt := _loco_solve(maxf(speed, 0.05))
 	tree.set("parameters/loco/blend_position", bt[0])
 	tree.set("parameters/loco_ts/scale", bt[1])
+	if _arm_loco:
+		tree.set("parameters/move_a/blend_amount", w)
+		if _arm_w > 0.0:
+			var ba := _loco_solve(maxf(speed, 0.05), _arm_pts)
+			tree.set("parameters/loco_a/blend_position", ba[0])
+			tree.set("parameters/loco_a_ts/scale", ba[1])
 	if ik:
 		ik.body_speed = speed
 	var csp: float = _speeds.get("crouch_walk", 1.0)
@@ -402,18 +489,18 @@ func set_dir_move(local: Vector2, speed: float, delta: float) -> void:
 ## длиной L_i за время T_i) вес a подбирается так, чтобы смешанный шаг ((1−a)L_i + aL_j) за смешанное время
 ## ((1−a)T_i + aT_j) дал ровно v; темп — 1/T (шкала клипов — «1 с = 1 двойной шаг»).
 ## Медленнее нижнего клипа — тот же клип медленнее, быстрее верхнего — быстрее.
-func _loco_solve(v: float) -> Array:
-	if _loco_pts.is_empty():
+func _loco_solve(v: float, pts: Array = _loco_pts) -> Array:
+	if pts.is_empty():
 		return [0.0, 1.0]
-	var p0: Array = _loco_pts[0]
-	var pn: Array = _loco_pts[-1]
+	var p0: Array = pts[0]
+	var pn: Array = pts[-1]
 	if v <= float(p0[1]):
 		return [p0[1], (v / float(p0[1])) * (1.0 / float(p0[2]) if p0[4] else 1.0)]
 	if v >= float(pn[1]):
 		return [pn[1], (v / float(pn[1])) * (1.0 / float(pn[2]) if pn[4] else 1.0)]
-	for i in range(_loco_pts.size() - 1):
-		var A: Array = _loco_pts[i]
-		var B: Array = _loco_pts[i + 1]
+	for i in range(pts.size() - 1):
+		var A: Array = pts[i]
+		var B: Array = pts[i + 1]
 		if v > float(B[1]):
 			continue
 		if not (A[4] and B[4]):
@@ -434,6 +521,11 @@ func _loco_solve(v: float) -> Array:
 ## delay — через сколько секунд начать смену (например, после того как разовый клип полностью вошёл):
 ## иначе поза уходит раньше, чем клип её закрывает, и на мгновение видна стойка (рывок).
 func set_pose(n: String, delay := 0.0) -> void:
+	_pose_req = n
+	# с оружием в руках стойка — клип набора под это оружие (стойка с автоматом, прицел), если он есть
+	var mp := String(arm_sets.get(arm_kind, {}).get("poses", {}).get(n, n)) if arm_kind != "" else n
+	if mp != n and info.has(mp):
+		n = mp
 	_pose = n
 	_ik_pose = n == "" or (info.has(n) and bool(info[n].get("ik", false)))
 	if tree == null:
@@ -549,6 +641,8 @@ func _process(delta: float) -> void:
 		return
 	if not _detail:
 		_half_step(delta)
+	if not arm_sets.is_empty() and hold != null:
+		_arm_tick(delta)
 	if _action != "":
 		_action_t -= delta
 		if _action_t <= 0.0:
@@ -585,6 +679,59 @@ func _process(delta: float) -> void:
 		# (старт, остановка, разворот, эмоции стоя — в конфигурации "ik": true); в остальных действиях и позах — нет
 		var on := (_action == "" or _ik_act) and _ik_pose
 		ik.influence = move_toward(ik.influence, 1.0 if on else 0.0, delta * 5.0)
+
+
+## Набор клипов под оружие в руках: выбор набора, вес ветки передвижения с длинным стволом, клип перезарядки
+## и признак для хвата «тело сейчас играет клип набора» (тогда оружие идёт за правой кистью из клипа)
+func _arm_tick(delta: float) -> void:
+	var kd := ""
+	if hold.wid != "" and hold.drawn > 0.5 and bool(hold.w.get("clips", true)):
+		kd = String(hold.w.get("mode", ""))
+		if not arm_sets.has(kd):
+			kd = ""
+	if kd != arm_kind:
+		arm_kind = kd
+		var st: Dictionary = arm_sets.get(kd, {})
+		if _dir_run != null:
+			# прицельный ход вперёд — бег с этим оружием
+			var rn := String(st.get("run", "run"))
+			if not info.has(rn):
+				rn = "run"
+			_dir_run.animation = "bc/" + rn
+			_dir_sp["run"] = (float(info[rn].speed) * speed_k) if rn != "run" else _dir_run_sp
+		if _pose_req != "":
+			set_pose(_pose_req)
+	var st2: Dictionary = arm_sets.get(arm_kind, {})
+	var loco_on: bool = _arm_loco and st2.has("idle")
+	if _arm_loco:
+		_arm_w = move_toward(_arm_w, 1.0 if loco_on else 0.0, delta / 0.25)
+		tree.set("parameters/arm_blend/blend_amount", _arm_w * _arm_w * (3.0 - 2.0 * _arm_w))
+	# перезарядка: клип набора поверх верхней части тела, темп — под длительность перезарядки оружия
+	var rl: bool = hold._reload_t >= 0.0
+	var rc := String(st2.get("reload", ""))
+	if rl and not _rl_on and rc != "" and info.has(rc):
+		var ra: AnimationNodeAnimation = tree.tree_root.get_node("rl_anim")
+		ra.animation = "bc/" + rc
+		var dur := maxf(hold._reload_len() / maxf(hold.reload_rate, 0.01), 0.2)
+		tree.set("parameters/rl_ts/scale", float(info[rc].len) / dur)
+		tree.set("parameters/rl_shot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_rl_t = dur
+	elif not rl and _rl_on and _rl_t > 0.3:
+		tree.set("parameters/rl_shot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)      # перезарядка прервана
+	_rl_on = rl
+	_rl_t = maxf(0.0, _rl_t - delta)
+	hold.clip_rl = rl and _rl_t > 0.0 and _action == ""
+	# тело играет клип набора: стоит или идёт в рост, без разового действия, поза — из набора или никакой
+	var body := 0.0
+	if arm_kind != "" and _action == "":
+		var pose_set: bool = _pose != "" and _pose != _pose_req
+		if _pose_w > 0.5:
+			body = 1.0 if pose_set else 0.0
+		else:
+			body = (_arm_w if loco_on else 0.0) * (1.0 - _crouch) * (1.0 - dir_w)
+	hold.clip_k = body
+	hold.clip_hold = st2.get("hold", [])
+
 
 
 ## пауза / продолжение: дерево анимаций и все модификаторы скелета (житель, которого не видно, и т. п.)

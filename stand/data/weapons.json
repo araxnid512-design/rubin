@@ -5091,6 +5091,7 @@
  },
  "rpg7d": {
   "n": "Гранатомёт РПГ-7Д",
+  "clips": false,
   "model": "res://assets/weapons/g_rpg7d.glb",
   "len_m": 1.34,
   "model_len": 0.98,

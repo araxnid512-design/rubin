@@ -68,6 +68,14 @@ var size_k := 1.0                 ## оружие крупнее описанн�
 var flash_k := 1.0                ## вспышка и дымок крупнее (тяжёлый пистолет главаря)
 var recoil_k := 1.0               ## отдача сильнее
 const BRASS := Color(0.78, 0.6, 0.24)
+## Клип ведёт оружие (набор клипов под оружие, см. BCCharacter._arm_tick). Тело играет клип «с оружием» (стойка,
+## шаг, бег с автоматом, перезарядка) — тогда оружие не ставится числами относительно груди, а закреплено в правой
+## кисти из клипа: рука движется как в клипе, оружие идёт за ней; левая рука доводится до цевья (IK).
+var clip_k := 0.0                 ## тело играет клип набора под оружие (0..1) — задаёт BCCharacter
+var clip_rl := false              ## идёт клип перезарядки набора
+var clip_hold: Array = []         ## стойки, в которых оружие ведёт клип (у длинных стволов — ready, rest, run)
+var _clip_w := 0.0                ## сглаженный вес «оружие за кистью из клипа»
+var _clip_rw := 0.0
 
 
 static func config() -> Dictionary:
@@ -487,6 +495,48 @@ func _swing_pose(s: Skeleton3D, st: Dictionary) -> Transform3D:
 	return Transform3D(B, palm - B * _pt(w.grip))
 
 
+## Поза оружия по кистям из клипа (в системе скелета). Обе руки на оружии (стойка, шаг, бег): ствол — по линии
+## от правого запястья к левому (так оружие лежит в руках у того, с кого снят клип), верх оружия — вверх, рукоять —
+## в правой ладони: запястье правой руки остаётся там, где оно в клипе, кисть доворачивается к рукояти.
+## Поправка стойки clip_fix: [ствол вверх, ствол вправо, крен вправо], град.
+func _clip_pose(s: Skeleton3D, st: Dictionary) -> Transform3D:
+	var G := s.get_bone_global_pose(int(_hf.R.hand))
+	var Gl := s.get_bone_global_pose(int(_hf.L.hand))
+	var fx: Array = st.get("clip_fix", w.get("clip_fix", CLIP_FIX))
+	var f := (Gl.origin - G.origin).normalized()
+	var side := f.cross(upv)
+	if side.length() > 0.05:
+		f = f.rotated(side.normalized(), deg_to_rad(float(fx[0])))
+	f = f.rotated(upv, -deg_to_rad(float(fx[1])))
+	var u := upv - f * upv.dot(f)
+	u = u.normalized() if u.length() > 0.05 else (-fwd - f * (-fwd).dot(f)).normalized()
+	u = u.rotated(f, deg_to_rad(float(fx[2])))
+	var B := Basis(f.cross(u), u, -f)
+	var g0 := _goal("R", Transform3D.IDENTITY, _plan_for(st).R)
+	var t0 := _target("R", g0[0], g0[1], g0[2])                 # запястье при оружии «в нуле»
+	return Transform3D(B, G.origin - B * (t0[0] as Vector3))
+
+
+## Перезарядка по клипу: левая рука уходит с оружия, линии запястий нет — оружие закреплено в правой кисти клипа
+## (рукоять в ладони, ствол вдоль пальцев) и идёт за ней. Кисть на чужом скелете повёрнута не точно так, как
+## держала бы наше оружие, — постоянная поправка CLIP_FIX_RL: [ствол вверх, ствол вправо, крен вправо], град.
+func _clip_pose_hand(s: Skeleton3D) -> Transform3D:
+	var g0 := _goal("R", Transform3D.IDENTITY, {})
+	var t0 := _target("R", g0[0], g0[1], g0[2])                 # кисть при оружии «в нуле»
+	var G := s.get_bone_global_pose(int(_hf.R.hand))
+	var B := (G.basis.orthonormalized() * (t0[1] as Basis).inverse()).orthonormalized()
+	var W := Transform3D(B, G.origin - B * (t0[0] as Vector3))
+	var fx: Array = w.get("clip_fix_reload", CLIP_FIX_RL.get(String(w.mode), [0.0, 0.0, 0.0]))
+	return W * _about(_pt(w.grip), Basis(Vector3.UP, -deg_to_rad(float(fx[1]))) * Basis(Vector3.RIGHT, deg_to_rad(float(fx[0]))) * Basis(Vector3.BACK, -deg_to_rad(float(fx[2]))))
+
+
+const CLIP_FIX_RL := {"rifle": [0.0, -35.0, 20.0], "pistol": [0.0, 8.0, -15.0]}
+
+
+## запястья лежат ниже линии «рукоять — цевьё» спереди (левая ладонь под цевьём): ствол чуть выше линии запястий
+const CLIP_FIX := [5.0, 0.0, 0.0]
+
+
 ## поза оружия для стойки — в системе покоя скелета (без масштаба)
 func _stance_pose(st: Dictionary) -> Transform3D:
 	var pm: Vector3 = _v(st.pos) * (_reach_k if String(st.anchor) == "grip" else 1.0)
@@ -604,6 +654,27 @@ func _process_modification_with_delta(delta: float) -> void:
 	var st: Dictionary = w.stances[stance_now()]
 	var tgt := _stance_pose(st)
 	var tw_t := float(st.get("twist", 0.0))
+	var lean_c := 0.0
+	# клип ведёт оружие: поза оружия по правой кисти из клипа (до всех поправок корпуса и рук)
+	var by_clip: bool = clip_k > 0.0 and _move == "" and drawn >= 1.0 and w.mode != "melee" and stance_now() in clip_hold
+	_clip_w = move_toward(_clip_w, clip_k if by_clip else 0.0, delta / 0.22)
+	_clip_rw = move_toward(_clip_rw, 1.0 if clip_rl and _reload_t >= 0.0 else 0.0, delta / 0.25)
+	var cw := maxf(_clip_w, _clip_rw)
+	cw = cw * cw * (3.0 - 2.0 * cw)
+	var Wc := Transform3D.IDENTITY
+	if _clip_w > 0.0:
+		Wc = _clip_pose(s, st)
+	# перезарядка по клипу: оружие закреплено в правой кисти клипа
+	var Wr := Transform3D.IDENTITY
+	if _clip_rw > 0.0:
+		Wr = _clip_pose_hand(s)
+	if clip_k > 0.0 and _chest >= 0:
+		# разворот корпуса стойки — это куда должна смотреть грудь; клип набора уже разворачивает её сам
+		# (стойка стрелка — правым плечом назад), довернуть остаётся разницу
+		var cfc := (s.get_bone_global_pose(_chest) * s.get_bone_global_rest(_chest).affine_inverse()).basis.orthonormalized() * fwd
+		tw_t = lerpf(tw_t, clampf(tw_t - rad_to_deg(atan2(cfc.dot(rgt), cfc.dot(fwd))), -30.0, 30.0), clip_k)
+		lean_c = rad_to_deg(asin(clampf(cfc.dot(upv), -1.0, 1.0))) * clip_k       # клип отклоняет грудь назад (+) — наклон стойки считается от отвеса
+	tw_t *= 1.0 - cw
 	var a := 1.0 - exp(-delta * 9.0)
 	# оружие — тело с массой: в новую стойку идёт с разгоном и торможением, с лёгким перелётом
 	var om := 13.0
@@ -635,11 +706,11 @@ func _process_modification_with_delta(delta: float) -> void:
 	_spring(tgt, delta, om, zt)
 	_twist = lerpf(_twist, tw_t, a)
 	_follow = lerpf(_follow, float(st.get("follow", 1.0)), a)
-	_pitch_k = lerpf(_pitch_k, float(st.get("pitch_k", 1.0)) if _move == "" else 1.0, a)
+	_pitch_k = lerpf(_pitch_k, float(st.get("pitch_k", 1.0)) if _move == "" and cw < 0.5 else 1.0, a)
 	# наклон корпуса и посадка головы стойки: в прицеле — корпус вперёд, щека на прикладе, глаз за целиком
 	var hd_t: Array = st.get("head", [])
 	var hd_on := hd_t.size() == 3 and _move == ""
-	_lean_f = lerpf(_lean_f, float(st.get("lean", 0.0)) if _move == "" else 0.0, a)
+	_lean_f = lerpf(_lean_f, (float(st.get("lean", 0.0)) + (lean_c if st.has("lean") else 0.0)) * (1.0 - cw) if _move == "" else 0.0, a)
 	_hd_w = lerpf(_hd_w, 1.0 if hd_on else 0.0, a)
 	if hd_on:
 		_hd = _hd.lerp(Vector3(float(hd_t[0]), float(hd_t[1]), float(hd_t[2])), a)
@@ -657,6 +728,8 @@ func _process_modification_with_delta(delta: float) -> void:
 				_pump_t = -0.001
 	if rl >= 0.0:
 		var e := smoothstep(0.0, 0.18, rl) * (1.0 - smoothstep(0.82, 1.0, rl))
+		if _clip_rw > 0.0:
+			e *= 1.0 - _clip_rw                    # перезарядку ведёт клип (оружие — за правой кистью)
 		if w.stances.has("reload"):
 			# стойка перезарядки: оружие поднято в «рабочую зону» перед грудью стволом вверх-вперёд и повёрнуто
 			# магазином к левой руке — стрелок видит приёмник магазина
@@ -751,6 +824,10 @@ func _process_modification_with_delta(delta: float) -> void:
 	var plan := _plan_for(st)
 	_shift = _shift.lerp(plan.t, a)
 	W.origin += T0.interpolate_with(T1, _follow).basis * _shift
+	if _clip_w > 0.0:
+		W = W.interpolate_with(Wc, _clip_w * _clip_w * (3.0 - 2.0 * _clip_w))
+	if _clip_rw > 0.0:
+		W = W.interpolate_with(Wr, _clip_rw * _clip_rw * (3.0 - 2.0 * _clip_rw))
 	var Tb := (s.get_bone_global_pose(_chest) * Gr.affine_inverse()).basis.orthonormalized()
 	var bf := Tb * fwd
 	var bu := Tb * upv

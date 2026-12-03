@@ -36,20 +36,17 @@
 			"strides": 1.0
 		},
 		"walk_back": {
-			"level": true,
 			"src": [
+				"{set}/m2_walk_back_l.res",
 				"{set}/m_walk_back2.res",
 				"{set}/m_walk_back.res"
 			],
 			"loop": true,
 			"inplace": true,
-			"bake": "inplace",
-			"heading_lock": true,
-			"sway": 1.0,
-			"sway_k": 0.4,
 			"blend": 0.25,
 			"rate": 1.0,
-			"speed": 1.7
+			"speed": 1.92,
+			"strides": 1.0
 		},
 		"strafe_left": {
 			"level": true,
@@ -583,24 +580,28 @@
 		},
 		"death": {
 			"src": [
-				"{set}/q_death01.res"
+				"{set}/m2_death_a.res"
 			],
 			"loop": false,
 			"inplace": false,
 			"blend": 0.15,
-			"rate": 1.0,
-			"ground": true
+			"rate": 1.15,
+			"ground": true,
+			"from": 1.2,
+			"to": 4.0
 		},
 		"dead": {
 			"src": [
-				"{set}/q_death01.res"
+				"{set}/m2_death_a.res"
 			],
 			"loop": true,
 			"inplace": false,
 			"blend": 0.2,
 			"rate": 1.0,
 			"hold": true,
-			"ground": true
+			"ground": true,
+			"from": 1.2,
+			"to": 4.0
 		},
 		"melee_light": {
 			"src": [
@@ -854,6 +855,108 @@
 			"rate": 1.0,
 			"hold": true,
 			"ground": true
+		},
+		"r_idle": {
+			"src": [
+				"{set}/m2_rifle_idle.res"
+			],
+			"loop": true,
+			"inplace": false,
+			"blend": 0.25,
+			"rate": 1.0,
+			"center": true,
+			"ik": true
+		},
+		"r_aim": {
+			"src": [
+				"{set}/m2_rifle_fire.res"
+			],
+			"loop": true,
+			"inplace": false,
+			"blend": 0.2,
+			"rate": 1.0,
+			"center": true,
+			"ik": true
+		},
+		"r_walk": {
+			"src": [
+				"{set}/m2_rifle_walk.res"
+			],
+			"loop": true,
+			"inplace": true,
+			"blend": 0.25,
+			"rate": 1.0,
+			"speed": 1.09,
+			"strides": 1.0
+		},
+		"r_run": {
+			"src": [
+				"{set}/m2_rifle_run.res"
+			],
+			"loop": true,
+			"inplace": true,
+			"blend": 0.25,
+			"rate": 1.0,
+			"speed": 3.28,
+			"strides": 1.0
+		},
+		"r_reload": {
+			"src": [
+				"{set}/m2_rifle_reload.res"
+			],
+			"loop": false,
+			"inplace": false,
+			"blend": 0.15,
+			"rate": 1.0,
+			"center": true,
+			"from": 0.3,
+			"to": 2.3
+		},
+		"p_aim": {
+			"src": [
+				"{set}/m2_pistol_idle_aim.res"
+			],
+			"loop": true,
+			"inplace": false,
+			"blend": 0.2,
+			"rate": 1.0,
+			"center": true,
+			"ik": true
+		},
+		"p_reload": {
+			"src": [
+				"{set}/m2_pistol_reload.res"
+			],
+			"loop": false,
+			"inplace": false,
+			"blend": 0.15,
+			"rate": 1.0,
+			"center": true
+		}
+	},
+	"arm_sets": {
+		"rifle": {
+			"idle": "r_idle",
+			"walk": "r_walk",
+			"run": "r_run",
+			"poses": {
+				"armed_idle": "r_idle",
+				"rest_idle": "r_idle",
+				"aim_idle": "r_aim"
+			},
+			"reload": "r_reload",
+			"hold": [
+				"ready",
+				"rest",
+				"run"
+			]
+		},
+		"pistol": {
+			"poses": {
+				"armed_idle": "p_aim"
+			},
+			"reload": "p_reload",
+			"hold": []
 		}
 	}
 }
