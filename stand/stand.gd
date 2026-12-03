@@ -649,6 +649,12 @@ func _process(delta: float) -> void:
 	_timer -= delta
 	if _timer <= 0.0:
 		_step()
+	if ws != null and ws.visible and ws_st == "reload" and rig.hold._reload_t < 0.0 and rig.hold.drawn >= 1.0:
+		# редактор стоек, «Перезарядка»: перезарядка идёт по кругу — правки видны в движении
+		_ws_rl_wait -= delta
+		if _ws_rl_wait <= 0.0:
+			_ws_rl_wait = 0.8
+			rig.hold.reload()
 	# замер позы: лежащее тело — только когда уже упало и лежит; прочее — после перехода из прежнего движения
 	_audit_skip -= delta
 	if _audit_skip <= 0.0 and (audit.mode != "dead" or (_phase == 2 and _timer < 0.9)):
@@ -837,6 +843,7 @@ func _build_ui() -> void:
 	left.offset_right = 318
 	left.offset_bottom = -10
 	ui.add_child(left)
+	ws_hide.append(left)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	left.add_child(sc)
@@ -893,6 +900,7 @@ func _build_ui() -> void:
 	bar.offset_bottom = -10
 	bar.add_theme_constant_override("separation", 8)
 	ui.add_child(bar)
+	ws_hide.append(bar)
 	var wbar := HBoxContainer.new()
 	wbar.anchor_top = 1.0
 	wbar.anchor_bottom = 1.0
@@ -903,6 +911,7 @@ func _build_ui() -> void:
 	wbar.offset_bottom = -82
 	wbar.add_theme_constant_override("separation", 6)
 	ui.add_child(wbar)
+	ws_hide.append(wbar)
 	wbar.add_child(_lbl("В руки:", 15, Color(0.45, 0.85, 1.0)))
 	# оружия много — полоса прокручивается пальцем
 	var wsc := ScrollContainer.new()
@@ -930,6 +939,7 @@ func _build_ui() -> void:
 	abar.offset_bottom = -146
 	abar.add_theme_constant_override("separation", 8)
 	ui.add_child(abar)
+	ws_hide.append(abar)
 	abar.add_child(_btn("Назад", func():
 		Engine.time_scale = 1.0
 		get_tree().change_scene_to_file(ULSettings.stand_back), 90, 50, 16))
@@ -951,6 +961,7 @@ func _build_ui() -> void:
 	who_bar.offset_bottom = -208
 	who_bar.add_theme_constant_override("separation", 6)
 	ui.add_child(who_bar)
+	ws_hide.append(who_bar)
 	who_bar.add_child(_lbl("Кто:", 15, Color(0.45, 0.85, 1.0)))
 	var who_sc := ScrollContainer.new()
 	who_sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1015,6 +1026,8 @@ func _build_ui() -> void:
 	if who == "hero":
 		views.add_child(_btn("Редактор\nудара", _ed_toggle, 140, 64, 15))
 		_ed_build()
+		views.add_child(_btn("Редактор\nстоек", _ws_toggle, 140, 64, 15))
+		_ws_build()
 
 
 # ---------------- редактор удара холодным оружием (мачете) ----------------
@@ -1090,6 +1103,8 @@ func _ed_build() -> void:
 
 func _ed_toggle() -> void:
 	ed.visible = not ed.visible
+	if ws != null and ed.visible and ws.visible:
+		_ws_toggle()
 	if ed.visible:
 		if rig.hold.wid != "melee":
 			for i in entries.size():
@@ -1332,6 +1347,483 @@ func _ed_reset() -> void:
 	ed_report.text = "Сброшено к data/weapons.json."
 	ed_move = "guard"
 	_ed_show()
+
+
+# ---------------- редактор стоек оружия ----------------
+# Для телефона: выбор оружия (‹ ›) и стойки, кнопки «−/+» двигают оружие (вперёд, вверх, вправо — по 1 см),
+# поворачивают ствол (вверх, вправо, крен — по 2°), опускают локти («локти ниже» — вес в подборе локтя), меняют
+# отдачу (откат и подброс). Поза сразу видна на герое; «Бег», «Огонь», «Перезарядка» — проиграть в движении.
+# Внизу — контроль позы (BCGunAudit, те же мерки и пороги, что в --as-test=poseaudit). «Сохранить» — в
+# user://weapon_tune.json (сразу действует в игре), «Сбросить» — вернуть data/weapons.json, «Показать числа» —
+# все изменения крупным текстом (для снимка экрана).
+
+var ws: PanelContainer
+var ws_ids: Array = []                ## [id оружия в data/weapons.json, название]
+var ws_i := 0
+var ws_st := "aim"
+var ws_run := false
+var ws_name: Label
+var ws_stl: Label
+var ws_vals := {}
+var ws_hide: Array = []               ## панели стенда, которые прячутся на время редактора (список, нижние строки)
+var ws_btns := {}                     ## кнопки по именам (для автопроверки): "fwd+", "save", "st_aim" …
+var ws_check: Label
+var ws_msg: Label
+var ws_nums: PanelContainer
+var ws_nums_lbl: Label
+var ws_m := {}                        ## худший замер за последнюю секунду
+var ws_m_acc := {}
+var ws_m_t := 0.0
+var ws_fl: Array = []                 ## замечания контроля к текущей позе
+var _ws_hooked := false
+var _ws_rl_wait := 0.8
+const WS_STANCES := [["rest", "Покой"], ["ready", "Наготове"], ["run", "Бег"], ["aim", "Прицел"], ["reload", "Перезар."]]
+const WS_PARAMS := [["fwd", "Вперёд, см", 0.01], ["up", "Вверх, см", 0.01], ["right", "Вправо, см", 0.01],
+	["pitch", "Ствол вверх, °", 2.0], ["yaw", "Ствол вправо, °", 2.0], ["roll", "Крен, °", 2.0], ["elbow", "Локти ниже", 0.5],
+	["rc_back", "Отдача: откат, см", 0.005], ["rc_pitch", "Отдача: подброс, °", 1.0]]
+
+
+func _ws_build() -> void:
+	for id in ULItems.ITEMS:
+		var dd: Dictionary = ULItems.ITEMS[id]
+		if dd.has("weapon") and String(dd.get("kind", "")) in ["primary", "pistol"] and BCWeaponHold.config().has(String(dd.weapon)):
+			ws_ids.append([String(dd.weapon), String(dd.n)])
+	ws = PanelContainer.new()
+	ws.add_theme_stylebox_override("panel", _style(C_BG, 14, 1))
+	ws.anchor_left = 1.0
+	ws.anchor_right = 1.0
+	ws.anchor_bottom = 1.0
+	ws.offset_left = -656
+	ws.offset_right = -158
+	ws.offset_top = 8
+	ws.offset_bottom = -8
+	ws.visible = false
+	ui.add_child(ws)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ws.add_child(sc)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 4)
+	sc.add_child(v)
+	var wrow := HBoxContainer.new()
+	v.add_child(wrow)
+	ws_btns["prev"] = _btn("‹", func(): _ws_pick(ws_i - 1), 84, 50, 26)
+	wrow.add_child(ws_btns["prev"])
+	ws_name = _lbl("", 19, Color(1.0, 0.86, 0.4))
+	ws_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ws_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wrow.add_child(ws_name)
+	ws_btns["next"] = _btn("›", func(): _ws_pick(ws_i + 1), 84, 50, 26)
+	wrow.add_child(ws_btns["next"])
+	var srow := HBoxContainer.new()
+	srow.add_theme_constant_override("separation", 4)
+	v.add_child(srow)
+	for s in WS_STANCES:
+		var b := _btn(String(s[1]), _ws_stance.bind(String(s[0])), 94, 48, 15)
+		srow.add_child(b)
+		ws_btns["st_" + String(s[0])] = b
+	ws_stl = _lbl("", 13, Color(0.7, 0.8, 0.85))
+	v.add_child(ws_stl)
+	for pr in WS_PARAMS:
+		var row := HBoxContainer.new()
+		v.add_child(row)
+		var nl := _lbl(String(pr[1]), 15)
+		nl.custom_minimum_size = Vector2(176, 0)
+		row.add_child(nl)
+		var bm := _btn("−", _ws_nudge.bind(String(pr[0]), -float(pr[2])), 104, 42, 24)
+		row.add_child(bm)
+		var vl := _lbl("", 16, Color(1.0, 0.86, 0.4))
+		vl.custom_minimum_size = Vector2(84, 0)
+		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(vl)
+		ws_vals[pr[0]] = vl
+		var bp := _btn("+", _ws_nudge.bind(String(pr[0]), float(pr[2])), 104, 42, 24)
+		row.add_child(bp)
+		ws_btns[String(pr[0]) + "-"] = bm
+		ws_btns[String(pr[0]) + "+"] = bp
+	var arow := HBoxContainer.new()
+	arow.add_theme_constant_override("separation", 4)
+	v.add_child(arow)
+	ws_btns["run"] = _btn("Бег", _ws_run_toggle, 100, 48, 15)
+	ws_btns["fire"] = _btn("Огонь", _ws_fire, 110, 48, 15)
+	ws_btns["reload"] = _btn("Перезарядка", _ws_reload, 150, 48, 15)
+	for n in ["run", "fire", "reload"]:
+		arow.add_child(ws_btns[n])
+	var brow := HBoxContainer.new()
+	brow.add_theme_constant_override("separation", 4)
+	v.add_child(brow)
+	ws_btns["save"] = _btn("Сохранить", _ws_save, 130, 48, 15)
+	ws_btns["reset"] = _btn("Сбросить", _ws_reset, 120, 48, 15)
+	ws_btns["nums"] = _btn("Показать числа", _ws_show_nums, 180, 48, 15)
+	for n in ["save", "reset", "nums"]:
+		brow.add_child(ws_btns[n])
+	ws_check = _lbl("", 17, Color(0.6, 0.95, 0.7))
+	ws_check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ws_check.position = Vector2(16, 52)
+	ws_check.custom_minimum_size = Vector2(590, 0)
+	ws_check.size = Vector2(590, 120)
+	ws_check.visible = false
+	ui.add_child(ws_check)
+	ws_msg = _lbl("", 16, Color(1.0, 0.92, 0.6))
+	ws_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ws_msg.anchor_top = 1.0
+	ws_msg.anchor_bottom = 1.0
+	ws_msg.offset_left = 16
+	ws_msg.offset_top = -70
+	ws_msg.offset_right = 606
+	ws_msg.offset_bottom = -10
+	ws_msg.visible = false
+	ui.add_child(ws_msg)
+	# «Показать числа» — крупный текст поверх экрана
+	ws_nums = PanelContainer.new()
+	ws_nums.add_theme_stylebox_override("panel", _style(Color(0.03, 0.05, 0.07, 0.96), 14, 2))
+	ws_nums.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ws_nums.offset_left = 40
+	ws_nums.offset_top = 30
+	ws_nums.offset_right = -40
+	ws_nums.offset_bottom = -30
+	ws_nums.visible = false
+	ui.add_child(ws_nums)
+	var nv := VBoxContainer.new()
+	ws_nums.add_child(nv)
+	var nsc := ScrollContainer.new()
+	nsc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	nsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	nv.add_child(nsc)
+	ws_nums_lbl = _lbl("", 24, Color(1.0, 0.95, 0.75))
+	ws_nums_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ws_nums_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nsc.add_child(ws_nums_lbl)
+	ws_btns["nums_close"] = _btn("Закрыть", func(): ws_nums.visible = false, 200, 56, 18)
+	nv.add_child(ws_btns["nums_close"])
+
+
+func _ws_toggle() -> void:
+	ws.visible = not ws.visible
+	# редактор занимает правую половину; список движений и нижние строки стенда на это время убраны, герой — слева
+	for c in ws_hide:
+		(c as Control).visible = not ws.visible and (who == "hero" or c != ws_hide[2])
+	info_lbl.visible = not ws.visible
+	ws_check.visible = ws.visible
+	ws_msg.visible = ws.visible
+	title_lbl.position.x = 16.0 if ws.visible else 340.0
+	cam.h_offset = 0.62 if ws.visible else -0.42
+	if ed != null and ws.visible:
+		ed.visible = false
+	if not _ws_hooked:
+		_ws_hooked = true
+		rig.skel.skeleton_updated.connect(_ws_measure)
+	if ws.visible:
+		# начать с оружия, которое в руках (если оно стрелковое)
+		for i in ws_ids.size():
+			if ws_ids[i][0] == rig.hold.wid:
+				ws_i = i
+		_ws_pick(ws_i)
+	else:
+		ws_run = false
+		ws_nums.visible = false
+		select(cur_i)
+
+
+func _ws_id() -> String:
+	return String(ws_ids[ws_i][0])
+
+
+func _ws_w() -> Dictionary:
+	return BCWeaponHold.config()[_ws_id()]
+
+
+## какая стойка оружия правится: «Бег» у длинных стволов — та же «наготове» (герой бежит с оружием наготове),
+## у пистолета — своя (run)
+func _ws_key() -> String:
+	var w := _ws_w()
+	if ws_st == "run" and String(w.mode) != "pistol":
+		return "ready"
+	if ws_st == "rest" and not w.stances.has("rest"):
+		return "ready"
+	return ws_st
+
+
+## перезарядку героя ведёт клип: оружие — за правой кистью клипа, правятся поправки clip_fix_reload и clip_off_reload
+func _ws_clip_reload() -> bool:
+	return ws_st == "reload" and rig.arm_sets.has(String(_ws_w().get("arm_set", _ws_w().mode))) and String(rig.arm_sets[String(_ws_w().get("arm_set", _ws_w().mode))].get("reload", "")) != ""
+
+
+func _ws_pick(i: int) -> void:
+	ws_i = posmod(i, ws_ids.size())
+	_seq += 1
+	if rig.hold.wid != _ws_id() or rig.hold.drawn < 1.0:
+		rig.hold.equip(_ws_id())
+	_ws_stance(ws_st)
+
+
+func _ws_stance(st: String) -> void:
+	if st != "reload" and rig.hold._reload_t >= 0.0:
+		rig.hold._reload_t = -1.0               # ушли со «Перезарядки» — перезарядка прерывается
+	ws_st = st
+	ws_run = st == "run"
+	_ws_apply()
+
+
+## показать выбранную стойку на герое
+func _ws_apply() -> void:
+	var w := _ws_w()
+	var key := _ws_key()
+	cur = {"id": "ws_ed", "g": "Редактор", "n": "Редактор стоек: %s" % String(ws_ids[ws_i][1]), "weapon": _ws_id(), "stance": key}
+	if ws_run:
+		cur["speed"] = 3.3
+	if ws_st == "rest":
+		cur["still"] = true
+	rig.stop_action()
+	rig.hold.set_stance("ready" if key in ["rest", "reload"] else key)
+	if ws_st == "rest":
+		rig.hold._still_t = 9.0
+	_body_pose()
+	_refresh_weapon()
+	_timer = 1e9
+	ws_m = {}
+	ws_m_acc = {}
+	ws_m_t = 0.0
+	if ws_st == "reload" and rig.hold._reload_t < 0.0:
+		rig.hold.reload()
+	title_lbl.text = String(cur.n)
+	_ws_show()
+
+
+## значения стойки: вперёд/вверх/вправо (м), ствол вверх/вправо, крен (град), вес локтей, отдача
+func _ws_get() -> Dictionary:
+	var w := _ws_w()
+	var rc: Dictionary = w.get("recoil", {})
+	var o := {"rc_back": float(rc.get("back", 0.0)), "rc_pitch": float(rc.get("pitch", 0.0))}
+	if _ws_clip_reload():
+		var fx: Array = w.get("clip_fix_reload", BCWeaponHold.CLIP_FIX_RL.get(String(w.mode), [0.0, 0.0, 0.0]))
+		var of: Array = w.get("clip_off_reload", [0.0, 0.0, 0.0])
+		o.merge({"fwd": float(of[0]), "up": float(of[1]), "right": float(of[2]), "pitch": float(fx[0]), "yaw": float(fx[1]), "roll": float(fx[2]), "elbow": float(w.get("elbow", 1.0))})
+		return o
+	var st: Dictionary = w.stances[_ws_key()]
+	var ang := ULMeleeTuner.angles_of(ULMeleeTuner._vec(st.dir))
+	o.merge({"fwd": float(st.pos[0]), "up": float(st.pos[1]), "right": float(st.pos[2]), "pitch": ang.y, "yaw": ang.x, "roll": float(st.get("roll", 0.0)), "elbow": float(st.get("elbow", w.get("elbow", 1.0)))})
+	return o
+
+
+func _ws_nudge(p: String, d: float) -> void:
+	var w := _ws_w()
+	var g := _ws_get()
+	g[p] = float(g[p]) + d
+	if p == "rc_back" or p == "rc_pitch":
+		if not w.has("recoil"):
+			return
+		w.recoil["back"] = snappedf(clampf(float(g.rc_back), 0.0, 0.12), 0.001)
+		w.recoil["pitch"] = snappedf(clampf(float(g.rc_pitch), 0.0, 30.0), 0.1)
+	elif _ws_clip_reload():
+		if p == "elbow":
+			return
+		w["clip_fix_reload"] = [snappedf(float(g.pitch), 0.1), snappedf(float(g.yaw), 0.1), snappedf(float(g.roll), 0.1)]
+		w["clip_off_reload"] = [snappedf(float(g.fwd), 0.001), snappedf(float(g.up), 0.001), snappedf(float(g.right), 0.001)]
+	else:
+		var st: Dictionary = w.stances[_ws_key()]
+		if not bool(st.get("fixed", false)):
+			# Первая правка стойки: автоподгонка под руки героя (сдвиг оружия до 3,5 см у приклада и до 16 см у
+			# рукояти, BCWeaponHold._make_plan) записывается в саму стойку и выключается — иначе она «съедала» бы
+			# часть каждого нажатия. Оружие при этом остаётся на месте.
+			var pl: Dictionary = rig.hold._make_plan(st)
+			var t: Vector3 = pl.t
+			var rk: float = rig.hold._reach_k if String(st.anchor) == "grip" else 1.0
+			var h := rig.hold
+			g["fwd"] = float(g.fwd) + t.dot(h.fwd) / h.k / rk
+			g["up"] = float(g.up) + t.dot(h.upv) / h.k / rk
+			g["right"] = float(g.right) + t.dot(h.rgt) / h.k / rk
+			st["fixed"] = true
+		st["pos"] = [snappedf(float(g.fwd), 0.001), snappedf(float(g.up), 0.001), snappedf(float(g.right), 0.001)]
+		if p == "pitch" or p == "yaw":
+			st["dir"] = ULMeleeTuner._a(ULMeleeTuner.dir_from(float(g.yaw), clampf(float(g.pitch), -89.0, 89.0)))
+		if p == "roll":
+			st["roll"] = snappedf(float(g.roll), 0.1)
+		if p == "elbow":
+			st["elbow"] = snappedf(clampf(float(g.elbow), 0.0, 4.0), 0.1)
+	BCWeaponHold.plans_reset()
+	ws_m = {}
+	ws_m_acc = {}
+	ws_m_t = 0.0
+	if p.begins_with("rc_"):
+		_ws_fire()
+	_ws_show()
+
+
+func _ws_show() -> void:
+	var g := _ws_get()
+	ws_name.text = "%s  (%d/%d)" % [String(ws_ids[ws_i][1]), ws_i + 1, ws_ids.size()]
+	for p in ws_vals:
+		var x := float(g[p])
+		(ws_vals[p] as Label).text = ("%+.0f" % (x * 100.0)) if p in ["fwd", "up", "right"] else (("%.1f" % (x * 100.0)) if p == "rc_back" else (("%.1f" % x) if p == "elbow" else ("%+.0f" % x)))
+	for s in WS_STANCES:
+		(ws_btns["st_" + String(s[0])] as Button).add_theme_color_override("font_color", Color(0.45, 0.95, 1.0) if String(s[0]) == ws_st else C_TEXT)
+	(ws_btns["run"] as Button).add_theme_color_override("font_color", Color(0.45, 0.95, 1.0) if ws_run else C_TEXT)
+	var note := "стойка «%s»" % _ws_key()
+	if _ws_clip_reload():
+		note = "перезарядка по клипу: сдвиг и поворот оружия относительно кисти"
+	elif ws_st == "run" and _ws_key() == "ready":
+		note = "бег у длинных стволов — стойка «наготове» (ready)"
+	elif ws_st == "rest" and _ws_key() == "ready":
+		note = "своей стойки покоя нет — «наготове» (ready)"
+	if not _ws_clip_reload():
+		note += " · точка «%s» от середины плеч" % ("приклад" if String(_ws_w().stances[_ws_key()].anchor) == "butt" else "рукоять")
+	ws_stl.text = note
+
+
+func _ws_run_toggle() -> void:
+	ws_run = not ws_run
+	_ws_apply()
+
+
+func _ws_fire() -> void:
+	if rig.hold.wid == "" or rig.hold._reload_t >= 0.0:
+		return
+	var my := _seq
+	rig.hold.set_stance("aim")
+	_body_pose()
+	_refresh_weapon()
+	await get_tree().create_timer(0.35).timeout
+	for i in 3:
+		if my != _seq or not ws.visible:
+			return
+		_fire()
+		await get_tree().create_timer(0.16 if String(rig.hold.w.mode) == "rifle" else 0.3).timeout
+	await get_tree().create_timer(0.7).timeout
+	if my == _seq and ws.visible and ws_st != "aim":
+		_ws_apply()
+
+
+func _ws_reload() -> void:
+	if rig.hold.wid == "" or rig.hold._reload_t >= 0.0:
+		return
+	if rig.hold.stance == "aim" and ws_st != "aim":
+		rig.hold.set_stance("ready")
+	rig.hold.reload()
+
+
+func _ws_state() -> String:
+	if rig.hold._reload_t >= 0.0:
+		return "reload"
+	if rig.hold._recoil_t < 0.4:
+		return "fire"
+	if ws_run:
+		return "run"
+	return ws_st
+
+
+## замер позы (сигнал скелета, после хвата): худшее за секунду — в строку контроля
+func _ws_measure() -> void:
+	if ws == null or not ws.visible or rig.hold.wid == "" or rig.hold.drawn < 1.0:
+		return
+	var m := BCGunAudit.measure(rig.skel, rig.hold)
+	ws_m_acc = BCGunAudit.worst(ws_m_acc, m)
+	ws_m_t += get_process_delta_time()
+	if ws_m.is_empty() or ws_m_t >= 1.0:
+		ws_m = ws_m_acc
+		ws_m_acc = {}
+		ws_m_t = 0.0
+		var sn := rig.hold.stance_now()
+		ws_fl = BCGunAudit.flags(ws_m, _ws_state(), bool((rig.hold.w.stances.get(sn, {}) as Dictionary).get("one", false)))
+		ws_check.add_theme_color_override("font_color", Color(0.6, 0.95, 0.7) if ws_fl.is_empty() else Color(1.0, 0.6, 0.45))
+		ws_check.text = "КОНТРОЛЬ: %s\nлокти: высота %+.0f / %+.0f см, отвод %.0f / %.0f см · ладони %.1f / %s см\nкорпус %+.0f° · таз-плечи %+.0f° · ствол %.0f° · в тело %.0f см" % [
+			"замечаний нет" if ws_fl.is_empty() else "замечаний %d — %s" % [ws_fl.size(), "; ".join(ws_fl)],
+			float(ws_m.el_up_r), float(ws_m.el_up_l), float(ws_m.el_out_r), float(ws_m.el_out_l), float(ws_m.palm_r),
+			("%.1f" % float(ws_m.palm_l)) if float(ws_m.palm_l) >= 0.0 else "—", float(ws_m.lean), float(ws_m.twist), float(ws_m.dev), maxf(0.0, float(ws_m.body))]
+
+
+## что изменено против data/weapons.json у оружия id: {часть: {ключ: значение}} — то, что уйдёт в weapon_tune.json
+func _ws_diff(id: String, base: Dictionary) -> Dictionary:
+	var w: Dictionary = BCWeaponHold.config()[id]
+	var b: Dictionary = base[id]
+	var o := {}
+	for sk in w.stances:
+		if not b.stances.has(sk) or JSON.stringify(w.stances[sk]) != JSON.stringify(b.stances[sk]):
+			if not o.has("stances"):
+				o["stances"] = {}
+			o.stances[sk] = w.stances[sk]
+	if w.has("recoil"):
+		for rk in ["back", "pitch"]:
+			if not is_equal_approx(float(w.recoil[rk]), float(b.recoil[rk])):
+				if not o.has("recoil"):
+					o["recoil"] = {}
+				o.recoil[rk] = w.recoil[rk]
+	for fk in ["clip_fix_reload", "clip_off_reload"]:
+		if w.has(fk) and JSON.stringify(w[fk]) != JSON.stringify(b.get(fk, [0.0, 0.0, 0.0] if fk == "clip_off_reload" else BCWeaponHold.CLIP_FIX_RL.get(String(w.mode), [0.0, 0.0, 0.0]))):
+			if not o.has("set"):
+				o["set"] = {}
+			o.set[fk] = w[fk]
+	return o
+
+
+func _ws_save() -> void:
+	var base := BCWeaponHold.base_config()
+	var n := 0
+	for it in ws_ids:
+		var id := String(it[0])
+		var df := _ws_diff(id, base)
+		for part in df:
+			for key in df[part]:
+				BCWeaponHold.save_tune(id, part, key, df[part][key])
+				n += 1
+	ws_msg.text = "Сохранено (%d правок) в user://weapon_tune.json — в игре оружие держится так же." % n if n > 0 else "Изменений нет — сохранять нечего."
+
+
+func _ws_reset() -> void:
+	var id := _ws_id()
+	BCWeaponHold.reset_tune(id)
+	# несохранённые правки этого оружия тоже уходят: описание читается заново (у остальных — с их сохранённым)
+	_seq += 1
+	rig.hold.equip(id)
+	ws_msg.text = "%s: сброшено к data/weapons.json." % String(ws_ids[ws_i][1])
+	_ws_apply()
+
+
+## текст изменений против data/weapons.json — крупно, для снимка экрана
+func _ws_nums_text() -> String:
+	var base := BCWeaponHold.base_config()
+	var lines := []
+	var names := {"rest": "покой", "ready": "наготове", "run": "бег", "aim": "прицел", "reload": "перезарядка", "carry": "в руке"}
+	for it in ws_ids:
+		var id := String(it[0])
+		var df := _ws_diff(id, base)
+		if df.is_empty():
+			continue
+		var w: Dictionary = BCWeaponHold.config()[id]
+		var b: Dictionary = base[id]
+		for sk in df.get("stances", {}):
+			var s1: Dictionary = w.stances[sk]
+			var s0: Dictionary = b.stances.get(sk, s1)
+			var a1 := ULMeleeTuner.angles_of(ULMeleeTuner._vec(s1.dir))
+			var a0 := ULMeleeTuner.angles_of(ULMeleeTuner._vec(s0.dir))
+			var ch := []
+			for j in 3:
+				var dv := (float(s1.pos[j]) - float(s0.pos[j])) * 100.0
+				if absf(dv) > 0.05:
+					ch.append("%s %+.0f см" % [["вперёд", "вверх", "вправо"][j], dv])
+			if absf(a1.y - a0.y) > 0.3:
+				ch.append("ствол вверх %+.0f°" % (a1.y - a0.y))
+			if absf(a1.x - a0.x) > 0.3:
+				ch.append("ствол вправо %+.0f°" % (a1.x - a0.x))
+			if absf(float(s1.get("roll", 0.0)) - float(s0.get("roll", 0.0))) > 0.05:
+				ch.append("крен %+.0f°" % (float(s1.get("roll", 0.0)) - float(s0.get("roll", 0.0))))
+			if absf(float(s1.get("elbow", 1.0)) - float(s0.get("elbow", 1.0))) > 0.05:
+				ch.append("локти ниже %.1f (было %.1f)" % [float(s1.get("elbow", 1.0)), float(s0.get("elbow", 1.0))])
+			lines.append("%s [%s] · %s: %s\n     %s" % [String(it[1]), id, String(names.get(sk, sk)), ", ".join(ch), JSON.stringify(s1)])
+		if df.has("recoil"):
+			lines.append("%s [%s] · отдача: откат %.1f см (было %.1f), подброс %.0f° (было %.0f°)" % [String(it[1]), id, float(w.recoil.back) * 100.0, float(b.recoil.back) * 100.0, float(w.recoil.pitch), float(b.recoil.pitch)])
+		for fk in df.get("set", {}):
+			lines.append("%s [%s] · перезарядка, %s: %s" % [String(it[1]), id, "поворот [вверх, вправо, крен]°" if fk == "clip_fix_reload" else "сдвиг [вперёд, вверх, вправо] м", JSON.stringify(w[fk])])
+	if lines.is_empty():
+		return "Изменений против data/weapons.json нет."
+	return "ИЗМЕНЕНИЯ СТОЕК (против data/weapons.json)\n\n" + "\n".join(lines)
+
+
+func _ws_show_nums() -> void:
+	ws_nums_lbl.text = _ws_nums_text()
+	ws_nums.visible = true
+	print("[wsed] ", ws_nums_lbl.text)
 
 
 func _toggle_pause() -> void:
@@ -1715,6 +2207,10 @@ func _run_test() -> void:
 		print("[stand] враг «%s»: движений %d, модель %s, костей %d" % [String(ULEnemy.KINDS[who].n), entries.size(), rig.model_path.get_file(), rig.skel.get_bone_count()])
 		get_tree().quit()
 		return
+	if test == "wsed":
+		await _ws_test()
+		get_tree().quit()
+		return
 	if test == "machdbg":
 		for i in entries.size():
 			if entries[i].id == "m_idle":
@@ -2050,6 +2546,202 @@ func _run_test() -> void:
 	if f:
 		f.store_string("\n".join(lines))
 	get_tree().quit()
+
+
+## Автопроверка «Редактора стоек» (--as-test=wsed [--as-out=папка]): нажатия кнопок меняют позу оружия на герое,
+## «Сохранить» пишет user://weapon_tune.json и настройка применяется при новой загрузке описаний (как в игре),
+## «Сбросить» возвращает data/weapons.json. Нажатия — сигналом pressed самих кнопок панели. Снимки интерфейса.
+## Настройки пользователя на время проверки убираются и потом возвращаются.
+func _ws_test() -> void:
+	var fails := 0
+	var chk := func(ok: bool, what: String) -> bool:
+		print("[wsed] %s — %s" % ["ок" if ok else "ОШИБКА", what])
+		return ok
+	var keep := ""
+	if FileAccess.file_exists(BCWeaponHold.TUNE):
+		keep = FileAccess.get_file_as_string(BCWeaponHold.TUNE)
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(BCWeaponHold.TUNE))
+		BCWeaponHold._all = {}
+		BCWeaponHold.plans_reset()
+	var press := func(n: String, times := 1) -> void:
+		for i in times:
+			(ws_btns[n] as Button).pressed.emit()
+	var settle := func(sec := 1.2) -> void:
+		var t := 0.0
+		var n := 0
+		while t < sec or n < 8:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			n += 1
+	# положение рукояти и направление ствола в системе героя: [вперёд, вверх, вправо] м, [вверх, вправо] град
+	var probe := func() -> Dictionary:
+		var h := rig.hold
+		var W := h.node.transform
+		var gp := W * Vector3(h.w.grip[0], h.w.grip[1], h.w.grip[2])
+		var f := (-W.basis.z).normalized()
+		return {"pos": Vector3(gp.dot(h.fwd), gp.dot(h.upv), gp.dot(h.rgt)) / h.k, "pitch": rad_to_deg(asin(clampf(f.dot(h.upv), -1.0, 1.0))), "yaw": rad_to_deg(atan2(f.dot(h.rgt), f.dot(h.fwd)))}
+	await settle.call(1.0)
+	_ws_toggle()
+	if not chk.call(ws.visible and ws_ids.size() >= 10, "редактор открыт, оружия в списке %d" % ws_ids.size()):
+		fails += 1
+	# выбор оружия кнопками ‹ ›
+	var first := _ws_id()
+	press.call("next")
+	await settle.call(0.6)
+	var second := _ws_id()
+	press.call("prev")
+	await settle.call(0.6)
+	if not chk.call(second != first and _ws_id() == first and rig.hold.wid == first, "кнопки ‹ › меняют оружие (%s → %s → %s), оно в руках" % [first, second, _ws_id()]):
+		fails += 1
+	for i in ws_ids.size():
+		if String(ws_ids[i][0]) == "rifle":
+			_ws_pick(i)
+	# стойки: каждая кнопка ставит свою стойку на герое
+	var seen := []
+	for s in WS_STANCES:
+		press.call("st_" + String(s[0]))
+		await settle.call(1.3)
+		seen.append("%s→%s" % [String(s[0]), "reload" if rig.hold._reload_t >= 0.0 else rig.hold.stance_now()])
+	if not chk.call(seen == ["rest→rest", "ready→ready", "run→ready", "aim→aim", "reload→reload"], "кнопки стоек ставят стойку на герое: %s" % ", ".join(seen)):
+		fails += 1
+	# прицел: «−/+» двигают оружие и ствол
+	press.call("st_aim")
+	await settle.call(1.5)
+	var p0: Dictionary = probe.call()
+	if out != "":
+		await _snap("%s/wsed_1_aim.png" % out)
+	press.call("fwd+", 4)
+	await settle.call(1.5)
+	var p1: Dictionary = probe.call()
+	var dfw := ((p1.pos as Vector3).x - (p0.pos as Vector3).x) * 100.0
+	if not chk.call(dfw > 2.0 and dfw < 6.0, "«Вперёд +» ×4: оружие на герое ушло вперёд на %.1f см (ждали ~4)" % dfw):
+		fails += 1
+	press.call("up-", 3)
+	await settle.call(1.5)
+	var p2: Dictionary = probe.call()
+	var dup := ((p2.pos as Vector3).y - (p1.pos as Vector3).y) * 100.0
+	if not chk.call(dup < -1.5 and dup > -5.0, "«Вверх −» ×3: оружие опустилось на %.1f см (ждали ~3)" % -dup):
+		fails += 1
+	press.call("right+", 3)
+	await settle.call(1.5)
+	var p2r: Dictionary = probe.call()
+	var drt := ((p2r.pos as Vector3).z - (p2.pos as Vector3).z) * 100.0
+	if not chk.call(drt > 1.5 and drt < 5.0, "«Вправо +» ×3: оружие ушло вправо на %.1f см (ждали ~3)" % drt):
+		fails += 1
+	press.call("pitch+", 2)
+	press.call("yaw+", 2)
+	await settle.call(1.5)
+	var p3: Dictionary = probe.call()
+	if not chk.call(float(p3.pitch) - float(p2r.pitch) > 2.5 and float(p3.yaw) - float(p2r.yaw) > 2.5, "«Ствол вверх +» ×2 и «вправо +» ×2: ствол поднялся на %.1f° и ушёл вправо на %.1f° (ждали по ~4)" % [float(p3.pitch) - float(p2r.pitch), float(p3.yaw) - float(p2r.yaw)]):
+		fails += 1
+	# контроль видит увод ствола от цели
+	await settle.call(1.4)
+	if not chk.call(not ws_fl.is_empty() and ", ".join(ws_fl).contains("ствол"), "строка контроля: %s" % ("; ".join(ws_fl) if not ws_fl.is_empty() else "замечаний нет")):
+		fails += 1
+	# крен и локти
+	var rollv0 := rig.hold.node.transform.basis.x.normalized().dot(rig.hold.upv)
+	press.call("roll+", 5)
+	await settle.call(1.2)
+	var rollv1 := rig.hold.node.transform.basis.x.normalized().dot(rig.hold.upv)
+	if not chk.call(absf(rad_to_deg(asin(rollv1) - asin(rollv0))) > 5.0, "«Крен +» ×5: оружие наклонилось на %.1f° (ждали ~10)" % absf(rad_to_deg(asin(rollv1) - asin(rollv0)))):
+		fails += 1
+	press.call("roll-", 5)
+	press.call("pitch-", 2)
+	press.call("yaw-", 2)
+	await settle.call(1.6)
+	var e0 := float(ws_m.el_up_l) + float(ws_m.el_out_l) * 0.0
+	var ek0 := rig.hold.el_k
+	press.call("elbow+", 4)
+	await settle.call(2.4)
+	var e1 := float(ws_m.el_up_l)
+	if not chk.call(is_equal_approx(rig.hold.el_k, ek0 + 2.0) and e1 <= e0 + 0.5, "«Локти ниже +» ×4: вес %.1f → %.1f, левый локоть относительно плеча %+.1f → %+.1f см (не выше)" % [ek0, rig.hold.el_k, e0, e1]):
+		fails += 1
+	# отдача
+	var rb0 := float(_ws_w().recoil.back)
+	var rp0 := float(_ws_w().recoil.pitch)
+	press.call("rc_back-", 2)
+	press.call("rc_pitch+", 3)
+	if not chk.call(is_equal_approx(float(_ws_w().recoil.back), rb0 - 0.01) and is_equal_approx(float(_ws_w().recoil.pitch), rp0 + 3.0), "отдача: откат %.1f → %.1f см, подброс %.0f → %.0f°" % [rb0 * 100.0, float(_ws_w().recoil.back) * 100.0, rp0, float(_ws_w().recoil.pitch)]):
+		fails += 1
+	await settle.call(2.5)
+	# «Бег», «Огонь», «Перезарядка» — в движении
+	press.call("run")
+	await settle.call(1.5)
+	var running := float(cur.get("speed", 0.0)) > 1.0 and rig._move_w > 0.5
+	if out != "":
+		await _snap("%s/wsed_2_run.png" % out)
+	press.call("run")
+	await settle.call(0.8)
+	if not chk.call(running and not cur.has("speed"), "«Бег» включает и выключает бег"):
+		fails += 1
+	press.call("fire")
+	var fired := false
+	var tq := 0.0
+	while tq < 1.6:
+		await get_tree().process_frame
+		tq += get_process_delta_time()
+		fired = fired or rig.hold._recoil_t < 0.1
+	if not chk.call(fired, "«Огонь»: выстрел с отдачей"):
+		fails += 1
+	await settle.call(1.6)
+	press.call("reload")
+	await settle.call(0.5)
+	if not chk.call(rig.hold._reload_t >= 0.0, "«Перезарядка»: идёт перезарядка"):
+		fails += 1
+	# «Показать числа»
+	press.call("nums")
+	await settle.call(0.4)
+	if not chk.call(ws_nums.visible and ws_nums_lbl.text.contains("прицел") and ws_nums_lbl.text.contains("вперёд +") and ws_nums_lbl.text.contains("отдача"), "«Показать числа»: изменения текстом (есть «прицел», «вперёд +…», «отдача»)"):
+		fails += 1
+	if out != "":
+		await _snap("%s/wsed_3_nums.png" % out)
+	press.call("nums_close")
+	# «Сохранить»: файл записан, при новой загрузке описаний (как при запуске игры) стойка — изменённая
+	var want_pos: Array = (_ws_w().stances.aim.pos as Array).duplicate()
+	var base_pos: Array = BCWeaponHold.base_config()["rifle"].stances.aim.pos
+	press.call("save")
+	var saved := FileAccess.file_exists(BCWeaponHold.TUNE)
+	BCWeaponHold._all = {}
+	BCWeaponHold.plans_reset()
+	var re: Dictionary = BCWeaponHold.config()["rifle"]
+	if not chk.call(saved and JSON.stringify(re.stances.aim.pos) == JSON.stringify(want_pos) and JSON.stringify(want_pos) != JSON.stringify(base_pos) and is_equal_approx(float(re.recoil.pitch), rp0 + 3.0) and is_equal_approx(float(re.stances.aim.get("elbow", 1.0)), ek0 + 2.0),
+			"«Сохранить»: user://weapon_tune.json записан; после новой загрузки описаний прицел АК pos %s (в проекте %s), подброс %.0f°, локти %.1f" % [JSON.stringify(re.stances.aim.pos), JSON.stringify(base_pos), float(re.recoil.pitch), float(re.stances.aim.get("elbow", 1.0))]):
+		fails += 1
+	rig.hold.equip("rifle")
+	_ws_apply()
+	press.call("st_aim")
+	await settle.call(1.5)
+	var p4: Dictionary = probe.call()
+	# «Сбросить»: описание и поза — как в проекте
+	press.call("reset")
+	await settle.call(1.8)
+	var p5: Dictionary = probe.call()
+	var back := (p5.pos as Vector3).distance_to(p0.pos) * 100.0
+	var tune_left := false
+	if FileAccess.file_exists(BCWeaponHold.TUNE):
+		var tj = JSON.parse_string(FileAccess.get_file_as_string(BCWeaponHold.TUNE))
+		tune_left = tj is Dictionary and (tj as Dictionary).has("rifle")
+	if not chk.call(JSON.stringify(_ws_w().stances.aim.pos) == JSON.stringify(base_pos) and not tune_left and back < 2.0 and (p4.pos as Vector3).distance_to(p0.pos) * 100.0 > 3.0 and is_equal_approx(float(_ws_w().recoil.pitch), rp0),
+			"«Сбросить»: стойка как в проекте, из файла настроек оружие убрано, оружие на герое вернулось (до сброса в %.1f см от исходного, после — %.1f см)" % [(p4.pos as Vector3).distance_to(p0.pos) * 100.0, back]):
+		fails += 1
+	# пистолет: «Бег» правит свою стойку run
+	for i in ws_ids.size():
+		if String(ws_ids[i][0]) == "pistol":
+			_ws_pick(i)
+	press.call("st_run")
+	await settle.call(1.6)
+	if not chk.call(_ws_key() == "run" and rig.hold.stance_now() == "run" and rig.hold.two_hands, "пистолет, «Бег»: стойка run, две руки на оружии"):
+		fails += 1
+	if out != "":
+		await _snap("%s/wsed_4_pistol_run.png" % out)
+	_ws_toggle()
+	# вернуть настройки пользователя
+	if FileAccess.file_exists(BCWeaponHold.TUNE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(BCWeaponHold.TUNE))
+	if keep != "":
+		var kf := FileAccess.open(BCWeaponHold.TUNE, FileAccess.WRITE)
+		kf.store_string(keep)
+	print("[wsed] итог: ошибок %d" % fails)
 
 
 ## насколько «гуляют» части тела в покое: размах (см) и средняя скорость (см/с) за 8 секунд
