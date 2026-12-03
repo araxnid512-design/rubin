@@ -12308,6 +12308,20 @@ func _gun_view() -> void:
 		tgt.def.hear = 0.0
 		tgt.def.walk = 0.0
 		await wait.call(0.5)
+		if "die" in parts and id == ids[0]:
+			# гибель героя покадрово (--as-seq=…,die): падение и как лежит; потом герой встаёт, проверка идёт дальше
+			_hero_fall()
+			var pvd := 0.0
+			for tm in [0.25, 0.7, 1.1, 1.5, 1.9, 2.4, 3.2]:
+				await wait.call(float(tm) - pvd)
+				pvd = tm
+				await shot.call("%s_09_die_%03d" % [nm, int(float(tm) * 100.0)])
+			rig.stop_action()
+			rig.set_pose("")
+			_pose_now = "?"
+			if rig.hold != null:
+				rig.hold.active = true
+			await wait.call(1.0)
 		if id == "":
 			# кулаки: удар покадрово
 			Engine.time_scale = 0.2

@@ -580,24 +580,28 @@
 		},
 		"death": {
 			"src": [
-				"{set}/q_death01.res"
+				"{set}/m2_death_a.res"
 			],
 			"loop": false,
 			"inplace": false,
 			"blend": 0.15,
-			"rate": 1.0,
-			"ground": true
+			"rate": 1.15,
+			"ground": true,
+			"from": 1.2,
+			"to": 4.0
 		},
 		"dead": {
 			"src": [
-				"{set}/q_death01.res"
+				"{set}/m2_death_a.res"
 			],
 			"loop": true,
 			"inplace": false,
 			"blend": 0.2,
 			"rate": 1.0,
 			"hold": true,
-			"ground": true
+			"ground": true,
+			"from": 1.2,
+			"to": 4.0
 		},
 		"melee_light": {
 			"src": [
