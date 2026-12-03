@@ -12387,6 +12387,133 @@ func _gun_view() -> void:
 	clear_enemies()
 	print("[gunview] готово: %d видов" % ids.size())
 
+## Ролик для показа движений (--as-test=animdemo вместе с --write-movie файл.avi --fixed-fps 30): герой с АК, ТТ,
+## дробовиком и РПГ — бег, огонь, перезарядка, шаг назад и боком с огнём; в конце — бой с заражёнными игровой
+## камерой. Камера у героя (сбоку-спереди), между частями — игровая.
+func _anim_demo() -> void:
+	hp_lock = true
+	_hud.visible = false
+	var home_p := Vector3(-30, 0.05, 40)
+	var mc := Camera3D.new()
+	add_child(mc)
+	mc.fov = 34.0
+	var cs := {"a": 0.9, "d": 4.2, "game": false, "pos": Vector3.ZERO}
+	var place_cam := func() -> void:
+		if bool(cs.game):
+			cam.current = true
+			return
+		var a := player.rotation.y + float(cs.a)
+		var want := player.global_position + Vector3(sin(a), 0.0, cos(a)) * float(cs.d) + Vector3.UP * 1.5
+		cs.pos = want if (cs.pos as Vector3) == Vector3.ZERO else (cs.pos as Vector3).lerp(want, 0.12)
+		mc.global_position = cs.pos
+		mc.look_at(player.global_position + Vector3.UP * 1.0, Vector3.UP)
+		mc.current = true
+	var tgt := {"e": null}
+	var run := func(sec: float, dirv: Vector3, kk: float, fire: bool) -> void:
+		var t := 0.0
+		_auto_k = kk
+		while t < sec:
+			if dirv != Vector3.ZERO:
+				_auto = [player.global_position + dirv * 30.0]
+			else:
+				_auto = []
+			if fire and _hand_item() != null:
+				_hud_touch[99] = "fire"
+				_aim_t = 0.0
+				_hand_item().mag = maxi(int(_hand_item().get("mag", 0)), 3)
+			place_cam.call()
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		_hud_touch.erase(99)
+		_auto = []
+		player.velocity = Vector3.ZERO
+	var arm := func(id: String) -> void:
+		var d: Dictionary = ULItems.get_def(id)
+		var slot := "primary" if String(d.kind) == "primary" else "pistol"
+		inv.from_dict({})
+		inv.set(slot, ULItems.make(id))
+		inv.get(slot).mag = int(d.get("mag", 1))
+		inv.add(ULItems.make(String(d.ammo), int(d.get("mag", 1)) * 4))
+		inv.hand = slot
+		_aim_t = 99.0
+		_apply_gear()
+		await _wait_drawn()
+	var dummy := func() -> void:
+		clear_enemies()
+		var e := spawn_enemy("infected", player.global_position + Vector3(8, 0, 0))
+		e.hp = 100000.0
+		e.set_meta("hp", 100000.0)
+		e.def = e.def.duplicate()
+		e.def.see = 0.0
+		e.def.hear = 0.0
+		e.def.walk = 0.0
+		tgt.e = e
+	var reload := func() -> void:
+		var it: Variant = _hand_item()
+		it.mag = 0
+		_aim_t = 99.0
+		reload_weapon()
+		var t := 0.0
+		while t < 6.0 and (t < 0.3 or rig.hold._reload_t >= 0.0):
+			place_cam.call()
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		await run.call(0.5, Vector3.ZERO, 1.0, false)
+	player.global_position = home_p
+	player.rotation.y = PI * 0.5
+	for id in ["ak74m", "tt", "spas12", "rpg7d"]:
+		if not ULItems.ITEMS.has(id):
+			print("[animdemo] нет оружия ", id)
+			continue
+		clear_enemies()
+		player.global_position = home_p
+		player.rotation.y = PI * 0.5
+		cs.pos = Vector3.ZERO
+		await arm.call(id)
+		cs.a = 0.9
+		await run.call(1.2, Vector3.ZERO, 1.0, false)
+		cs.a = PI * 0.5
+		await run.call(2.6, Vector3(1, 0, 0), 1.0, false)
+		cs.a = 0.9
+		await run.call(2.2, Vector3(-1, 0, 0), 1.0, false)
+		player.rotation.y = PI * 0.5
+		await dummy.call()
+		await run.call(0.6, Vector3.ZERO, 1.0, false)
+		await run.call(2.6 if id != "rpg7d" else 1.2, Vector3.ZERO, 1.0, true)
+		await reload.call()
+		if id == "ak74m" or id == "tt":
+			await run.call(2.0, Vector3(-1, 0, 0), 1.0, true)
+			await run.call(2.0, Vector3(0, 0, -1), 1.0, true)
+	# бой игровой камерой: трое заражённых бегут на героя
+	clear_enemies()
+	player.global_position = home_p
+	player.rotation.y = PI * 0.5
+	await arm.call("ak74m")
+	cs.game = true
+	_hud.visible = true
+	for k in 3:
+		var e2 := spawn_enemy("infected" if k < 2 else "lottery", home_p + Vector3(13 + k * 2, 0, -3 + k * 3))
+		e2._notice(player.global_position)
+	var t9 := 0.0
+	while t9 < 11.0:
+		var alive := 0
+		for e3 in enemies:
+			if e3.alive():
+				alive += 1
+		if alive > 0 and _hand_item() != null:
+			_hud_touch[99] = "fire"
+			_aim_t = 0.0
+			if int(_hand_item().get("mag", 0)) <= 0 and rig.hold._reload_t < 0.0:
+				reload_weapon()
+		else:
+			_hud_touch.erase(99)
+		place_cam.call()
+		await get_tree().process_frame
+		t9 += get_process_delta_time()
+	_hud_touch.erase(99)
+	print("[animdemo] готово")
+
+
 ## Раскадровка боя с монстром для фотоотчёта (--as-test=fightview, --as-kind=infected,lottery,ruber; --as-out=папка):
 ## погоня, попадания на бегу, удар по герою (время замедлено), гибель. Камера сбоку от пары «герой — монстр».
 ## Кадр снимается при остановленном времени.
@@ -24435,6 +24562,10 @@ func _run_test() -> void:
 		return
 	if test == "gunview":
 		await _gun_view()
+		get_tree().quit()
+		return
+	if test == "animdemo":
+		await _anim_demo()
 		get_tree().quit()
 		return
 	if test == "armaudit":
