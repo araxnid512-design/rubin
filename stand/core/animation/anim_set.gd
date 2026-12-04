@@ -249,6 +249,8 @@ static func build(skel: Skeleton3D, ap_root: Node, cfg: Dictionary, scale: float
 			_flatten_root(a, skel, root_bone, a.length * 2.0)
 		if c.has("hip_k"):
 			_hip_scale(a, skel, root_bone, float(c.hip_k))
+		if c.has("stand"):
+			_stand_tall(a, skel, root_bone, c.stand, scale, String(clip_name))
 		if c.has("roll_k") or c.has("arm_k") or c.has("roll_mean_k"):
 			_steady(a, skel, root_bone, dir, float(c.get("roll_k", 1.0)), float(c.get("arm_k", 1.0)), float(c.get("arm_base", 12.0)), String(clip_name), float(c.get("roll_mean_k", 1.0)))
 		if c.get("mirror", false):
@@ -976,6 +978,208 @@ static func _legs_center(a: Animation, skel: Skeleton3D, root_bone: String, dir:
 				var pq := skel.get_bone_global_pose(par).basis.get_rotation_quaternion()
 				var q: Quaternion = a.track_get_key_value(tr, k)
 				a.track_set_key_value(tr, k, (pq.inverse() * turn * pq * q).normalized())
+	for i in skel.get_bone_count():
+		skel.set_bone_pose_position(i, saved[i][0])
+		skel.set_bone_pose_rotation(i, saved[i][1])
+
+
+## Стойка не «сидит». Клип покоя с автоматом (Mesh2Motion `rifle-idle`) записан в полуприседе: колени согнуты на
+## 35–38°, таз на 3–5 см позади середины стоп, корпус прямой — со стороны герой будто отклоняется назад.
+## st = {"knee": град, "hip_fwd": м, "stagger": м}: стопы сближаются вперёд-назад до stagger м (в клипе левая
+## впереди правой на 32 см — стойка стрелка, а не покой; задняя нога при этом уже прямая и не даёт поднять таз);
+## таз поднимается (одна величина на весь клип) так, чтобы колени в среднем были согнуты на knee°, и сдвигается
+## вперёд, чтобы в среднем стоять на hip_fwd м впереди середины стоп;
+## бёдра и голени пересчитываются (две кости), стопы остаются там же и так же повёрнуты — ноги не едут.
+## Корпус, руки и голова — как в клипе (поднимаются и сдвигаются вместе с тазом). UL_CLIP_PROBE=1 — печать до/после.
+static func _stand_tall(a: Animation, skel: Skeleton3D, root_bone: String, st: Dictionary, scale: float, nm := "") -> void:
+	var hip := skel.find_bone(root_bone)
+	var legs := []
+	for sd in ["L", "R"]:
+		var b := [skel.find_bone(sd + "_Thigh"), skel.find_bone(sd + "_Calf"), skel.find_bone(sd + "_Foot")]
+		if b.has(-1):
+			return
+		b.append(skel.find_bone(sd + "_ToeBase"))
+		legs.append(b)
+	if hip < 0 or a.length <= 0.0 or scale <= 0.0:
+		return
+	var side := skel.get_bone_global_rest(legs[0][0]).origin - skel.get_bone_global_rest(legs[1][0]).origin
+	side.y = 0.0
+	if side.length() < 1e-4:
+		return
+	var fwd := side.normalized().cross(Vector3.UP).normalized()
+	var tracks: Array = []
+	var tr_pos := -1
+	var tr_rot := {}                       # кость → дорожка поворота
+	var want := [hip]
+	for L in legs:
+		want.append_array(L.slice(0, 3))
+	for tr in a.get_track_count():
+		var bi := skel.find_bone(String(a.track_get_path(tr)).get_slice(":", 1))
+		if bi < 0:
+			continue
+		tracks.append([tr, bi, a.track_get_type(tr)])
+		if a.track_get_type(tr) == Animation.TYPE_POSITION_3D and bi == hip:
+			tr_pos = tr
+		elif a.track_get_type(tr) == Animation.TYPE_ROTATION_3D and bi in want and bi != hip:
+			tr_rot[bi] = tr
+	if tr_pos < 0 or tr_rot.size() < 6:
+		return
+	var saved: Array = []
+	for i in skel.get_bone_count():
+		saved.append([skel.get_bone_pose_position(i), skel.get_bone_pose_rotation(i)])
+	# замер клипа: сгиб колен, длины звеньев, таз над серединой стоп (по кадрам)
+	var times: Array = []
+	for k in a.track_get_key_count(tr_pos):
+		times.append(a.track_get_key_time(tr_pos, k))
+	for bi in tr_rot:
+		for k in a.track_get_key_count(int(tr_rot[bi])):
+			var t := a.track_get_key_time(int(tr_rot[bi]), k)
+			if not times.any(func(x): return absf(float(x) - t) < 1e-4):
+				times.append(t)
+	times.sort()
+	var frames: Array = []                 # по кадрам: по ноге [бедро, колено, щиколотка (цель), длина бедра, длина голени]
+	var off := 0.0
+	for t in times:
+		_pose_at(a, skel, tracks, float(t))
+		var f := []
+		var mid := Vector3.ZERO
+		for L in legs:
+			var A := skel.get_bone_global_pose(int(L[0])).origin
+			var B := skel.get_bone_global_pose(int(L[1])).origin
+			var C := skel.get_bone_global_pose(int(L[2])).origin
+			# подошва под полом (как считает BCFootIK: щиколотка или носок ниже своей высоты в покое) — стопу на пол
+			var rise := maxf(skel.get_bone_global_rest(int(L[2])).origin.y - C.y, 0.0)
+			if int(L[3]) >= 0:
+				rise = maxf(rise, skel.get_bone_global_rest(int(L[3])).origin.y - skel.get_bone_global_pose(int(L[3])).origin.y)
+			f.append([A, B, C, A.distance_to(B), B.distance_to(C), rise])
+			mid += C * 0.5
+		var o := (skel.get_bone_global_pose(hip).origin - mid).dot(fwd)
+		off += o
+		frames.append(f)
+	off /= maxf(times.size(), 1)
+	var push := float(st.get("hip_fwd", 0.0)) / scale - off if st.has("hip_fwd") else 0.0
+	# стопы ближе друг к другу вперёд-назад (середина между ними — на месте)
+	var sep := 0.0
+	for f in frames:
+		sep += ((f[0][2] as Vector3) - (f[1][2] as Vector3)).dot(fwd)
+	sep /= maxf(frames.size(), 1)
+	var fs := [Vector3.ZERO, Vector3.ZERO]
+	if st.has("stagger"):
+		var ex := maxf(absf(sep) - float(st.stagger) / scale, 0.0) * 0.5 * signf(sep)
+		fs = [-fwd * ex, fwd * ex]
+	var rise_max := 0.0
+	for f in frames:
+		for li in 2:
+			f[li][2] = (f[li][2] as Vector3) + (fs[li] as Vector3) + Vector3.UP * float(f[li][5])
+			rise_max = maxf(rise_max, float(f[li][5]))
+	var bend_at := func(lift: float) -> float:
+		var sm := 0.0
+		var n := 0
+		for f in frames:
+			for leg in f:
+				var A: Vector3 = (leg[0] as Vector3) + Vector3.UP * lift + fwd * push
+				var la: float = leg[3]
+				var lb: float = leg[4]
+				var d := clampf(A.distance_to(leg[2]), absf(la - lb) + 1e-4, la + lb - 1e-4)
+				sm += PI - acos(clampf((la * la + lb * lb - d * d) / (2.0 * la * lb), -1.0, 1.0))
+				n += 1
+		return rad_to_deg(sm / maxf(n, 1))
+	# подъём таза — делением отрезка: колени в среднем на knee°, нога нигде не вытягивается в струну (не прямее ~9°)
+	var knee_t := float(st.get("knee", 12.0))
+	var hi := INF
+	for f in frames:
+		for leg in f:
+			var la: float = leg[3]
+			var lb: float = leg[4]
+			var v: Vector3 = (leg[2] as Vector3) - ((leg[0] as Vector3) + fwd * push)
+			var r := (la + lb) * 0.997
+			var hz := Vector2(v.x, v.z).length()
+			var lim := sqrt(maxf(r * r - hz * hz, 0.0)) - absf(v.y) if r > hz else 0.0   # таз выше — на сколько ещё можно
+			hi = minf(hi, lim)
+	hi = maxf(hi, 0.0) if hi < INF else 0.0
+	var bend0: float = bend_at.call(0.0)
+	var lift := 0.0
+	if bend0 > knee_t and hi > 0.0:
+		var lo := 0.0
+		var top := hi
+		for it in 30:
+			var m := (lo + top) * 0.5
+			if float(bend_at.call(m)) > knee_t:
+				lo = m
+			else:
+				top = m
+		lift = (lo + top) * 0.5
+	var delta := Vector3.UP * lift + fwd * push
+	if delta.length() < 1e-5 and (fs[0] as Vector3).length() < 1e-5 and rise_max < 1e-5:
+		for i in skel.get_bone_count():
+			skel.set_bone_pose_position(i, saved[i][0])
+			skel.set_bone_pose_rotation(i, saved[i][1])
+		return
+	# новые ключи: сначала всё посчитать по исходному клипу, потом записать
+	var par := skel.get_bone_parent(hip)
+	var pos_new := []
+	for k in a.track_get_key_count(tr_pos):
+		_pose_at(a, skel, tracks, a.track_get_key_time(tr_pos, k))
+		var pinv := skel.get_bone_global_pose(par).affine_inverse().basis if par >= 0 else Basis.IDENTITY
+		pos_new.append((a.track_get_key_value(tr_pos, k) as Vector3) + pinv * delta)
+	var rot_new := {}
+	for bi in tr_rot:
+		rot_new[bi] = {}
+	for ti in times.size():
+		var t: float = times[ti]
+		_pose_at(a, skel, tracks, t)
+		var keep := []
+		for L in legs:
+			var kf := skel.get_bone_global_pose(int(L[2]))              # стопа: где была (сдвиг, на полу) и как повёрнута
+			kf.origin = frames[ti][keep.size()][2]
+			keep.append(kf)
+		var Gh := skel.get_bone_global_pose(hip)
+		Gh.origin += delta
+		skel.set_bone_global_pose(hip, Gh)
+		for li in legs.size():
+			var L: Array = legs[li]
+			var A := skel.get_bone_global_pose(int(L[0]))
+			var B := skel.get_bone_global_pose(int(L[1]))
+			var C := skel.get_bone_global_pose(int(L[2]))
+			var target: Vector3 = (keep[li] as Transform3D).origin
+			var la := A.origin.distance_to(B.origin)
+			var lb := B.origin.distance_to(C.origin)
+			var at := target - A.origin
+			var d := clampf(at.length(), absf(la - lb) + 1e-4, la + lb - 1e-4)
+			var dir := at.normalized()
+			var ac := (C.origin - A.origin).normalized()
+			var pole := (B.origin - A.origin) - ac * (B.origin - A.origin).dot(ac)
+			if pole.length() < 1e-5:
+				pole = fwd
+			pole = (pole - dir * pole.dot(dir)).normalized()
+			var ca := clampf((la * la + d * d - lb * lb) / (2.0 * la * d), -1.0, 1.0)
+			var nb := A.origin + dir * (la * ca) + pole * (la * sqrt(1.0 - ca * ca))
+			A.basis = Basis(Quaternion((B.origin - A.origin).normalized(), (nb - A.origin).normalized())) * A.basis
+			skel.set_bone_global_pose(int(L[0]), A)
+			var B2 := skel.get_bone_global_pose(int(L[1]))
+			var C2 := skel.get_bone_global_pose(int(L[2]))
+			B2.basis = Basis(Quaternion((C2.origin - B2.origin).normalized(), (target - B2.origin).normalized())) * B2.basis
+			skel.set_bone_global_pose(int(L[1]), B2)
+			var C3 := skel.get_bone_global_pose(int(L[2]))
+			C3.basis = (keep[li] as Transform3D).basis
+			skel.set_bone_global_pose(int(L[2]), C3)
+			for bi in L.slice(0, 3):
+				(rot_new[bi] as Dictionary)[t] = skel.get_bone_pose_rotation(int(bi))
+	for k in pos_new.size():
+		a.track_set_key_value(tr_pos, k, pos_new[k])
+	for bi in tr_rot:
+		var tr := int(tr_rot[bi])
+		var m: Dictionary = rot_new[bi]
+		for k in a.track_get_key_count(tr):
+			var t := a.track_get_key_time(tr, k)
+			for tt in m:
+				if absf(float(tt) - t) < 1e-4:
+					a.track_set_key_value(tr, k, m[tt])
+					break
+	if OS.get_environment("UL_CLIP_PROBE") == "1":
+		print("[stand] %s (%s): колени %.0f° → %.0f°, таз выше на %.1f см, вперёд на %.1f см (был %+.1f см от середины стоп), стопы врозь вперёд-назад %.0f → %.0f см, стопа поднята на пол до %.1f см" % [
+			nm, String(skel.owner.scene_file_path if skel.owner else skel.get_path()), bend0, float(bend_at.call(lift)), lift * scale * 100.0, push * scale * 100.0, off * scale * 100.0,
+			sep * scale * 100.0, (sep + ((fs[0] as Vector3) - (fs[1] as Vector3)).dot(fwd)) * scale * 100.0, rise_max * scale * 100.0])
 	for i in skel.get_bone_count():
 		skel.set_bone_pose_position(i, saved[i][0])
 		skel.set_bone_pose_rotation(i, saved[i][1])

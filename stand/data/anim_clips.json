@@ -867,6 +867,11 @@
 			"blend": 0.25,
 			"rate": 1.0,
 			"center": true,
+			"stand": {
+				"knee": 12.0,
+				"hip_fwd": 0.02,
+				"stagger": 0.16
+			},
 			"ik": true
 		},
 		"r_aim": {
@@ -878,6 +883,11 @@
 			"blend": 0.2,
 			"rate": 1.0,
 			"center": true,
+			"stand": {
+				"knee": 20.0,
+				"hip_fwd": 0.03,
+				"stagger": 0.24
+			},
 			"ik": true
 		},
 		"r_walk": {

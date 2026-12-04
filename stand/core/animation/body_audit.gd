@@ -79,6 +79,8 @@ static func run(w: Node) -> void:
 			await w.get_tree().create_timer(0.3).timeout
 			clip_speeds(e.rig, String(k))
 			w.clear_enemies()
+	if "posture" in args.who:
+		await _posture(w, args.arm)
 	if "hero" in args.who:
 		for id in args.arm:
 			await _hero(w, String(id), rows, st)
@@ -740,3 +742,136 @@ static func _kick(w: Node, rows: Array, st: Dictionary) -> void:
 	print("[strike] mur_boss: начато ударов ногой %d, с уроном %d, мимо %d" % [sm.starts.size(), sm.hits.size(), sm.whiffs.size()])
 	w.clear_enemies()
 	w.hp = w.HP_MAX
+
+
+## стойка героя сбоку (--as-who=posture [--as-arm=none,tt,ak74m] [--as-hero=hero2]): наклон корпуса вперёд (+) и
+## назад (−) — линия таз → голова, её низ (таз → середина спины) и верх (середина спины → голова); где голова, таз и
+## колени над серединой стоп (щиколоток), см вперёд. Стоя ровно человек держит голову и таз над стопами (линия отвеса
+## от уха через плечо и таз проходит чуть впереди щиколотки), корпус — почти вертикально. Снимки posture_<…>.png сбоку
+static func _posture(w: Node, arms: Array) -> void:
+	var rig: BCCharacter = w.rig
+	var fk := rig.skel.get_node_or_null("FootIK")
+	if fk != null and "debug" in fk:
+		fk.debug = true
+	for n in ["Hip", "Head", "Spine02", "L_Foot", "R_Foot", "L_Calf", "R_Calf", "L_Thigh", "R_Thigh"]:
+		if not rig.probe.bones.has(n):
+			rig.probe.bones.append(n)
+	rig.probe._idx.clear()
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = 2.3
+	w.add_child(cam)
+	var hero := ULHeroes.current()
+	if "--as-raw=1" in OS.get_cmdline_user_args():
+		# поза самого клипа: без поправок (стопы на землю, руки к оружию, выравнивание конечностей, отшатывание)
+		for ch in rig.skel.get_children():
+			if ch is SkeletonModifier3D and not (ch is BCProbe):
+				(ch as SkeletonModifier3D).active = false
+				print("[posture] выключено: %s" % ch.name)
+		hero += "_raw"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-off="):
+			# выключить только эти поправки (поиск, какая из них меняет стойку)
+			for nmo in a.substr(9).split(","):
+				var ch := rig.skel.get_node_or_null(nmo)
+				if ch is SkeletonModifier3D:
+					(ch as SkeletonModifier3D).active = false
+			hero += "_off_" + a.substr(9).replace(",", "_")
+	for id in arms:
+		var nm := String(id) if String(id) != "" else "руки"
+		w.clear_enemies()
+		w.player.global_position = HOME
+		w.player.rotation.y = PI * 0.5
+		w.player.velocity = Vector3.ZERO
+		await _arm(w, String(id))
+		# --as-stance=aim — стойка прицела (как при стрельбе: левая нога вперёд, корпус к оружию)
+		var aim := "--as-stance=aim" in OS.get_cmdline_user_args() and String(id) != ""
+		if aim:
+			nm += "_aim"
+		var t0 := 0.0
+		while t0 < 1.5:
+			if aim:
+				w.aiming = true
+				rig.hold.set_stance("aim")
+			await w.get_tree().process_frame
+			t0 += w.get_process_delta_time()
+		var sum := {}
+		var n := 0
+		var t := 0.0
+		while t < 2.0:
+			if aim:
+				w.aiming = true
+				rig.hold.set_stance("aim")
+			await w.get_tree().process_frame
+			t += w.get_process_delta_time()
+			var pp: Dictionary = rig.probe.pos
+			if not pp.has("Hip") or not pp.has("L_Foot") or not pp.has("L_Calf"):
+				continue
+			var sx := rig.skel.global_transform
+			var f: Vector3 = w.player.global_transform.basis.z
+			f.y = 0.0
+			f = f.normalized()
+			var hip: Vector3 = sx * (pp.Hip as Vector3)
+			var mid: Vector3 = sx * (pp.Spine02 as Vector3)
+			var head: Vector3 = sx * (pp.Head as Vector3)
+			var feet: Vector3 = (sx * (pp.L_Foot as Vector3) + sx * (pp.R_Foot as Vector3)) * 0.5
+			var knee: Vector3 = (sx * (pp.L_Calf as Vector3) + sx * (pp.R_Calf as Vector3)) * 0.5
+			var v := {
+				"trunk": rad_to_deg(atan2((head - hip).dot(f), (head - hip).y)),
+				"low": rad_to_deg(atan2((mid - hip).dot(f), (mid - hip).y)),
+				"up": rad_to_deg(atan2((head - mid).dot(f), (head - mid).y)),
+				"head": (head - feet).dot(f) * 100.0,
+				"hip": (hip - feet).dot(f) * 100.0,
+				"knee": (knee - feet).dot(f) * 100.0,
+				"hip_h": (hip.y - feet.y) * 100.0,
+				"lf": (sx * (pp.L_Foot as Vector3) - feet).dot(f) * 100.0,
+			}
+			if pp.has("L_Thigh"):
+				for sd in ["L", "R"]:
+					var th: Vector3 = sx * (pp[sd + "_Thigh"] as Vector3)
+					var ca: Vector3 = sx * (pp[sd + "_Calf"] as Vector3)
+					var ft: Vector3 = sx * (pp[sd + "_Foot"] as Vector3)
+					v["k" + sd] = rad_to_deg((ca - th).angle_to(ft - ca))
+			for k in v:
+				sum[k] = float(sum.get(k, 0.0)) + float(v[k])
+			n += 1
+		for k in sum:
+			sum[k] = float(sum[k]) / maxf(float(n), 1.0)
+		print("[posture] %s / %s (%s): корпус %+.1f° (низ %+.1f°, верх %+.1f°); над стопами: голова %+.0f см, таз %+.0f см, колени %+.0f см; кадров %d" % [
+			hero, nm, String(rig.cur_state) if "cur_state" in rig else "", float(sum.get("trunk", 0.0)), float(sum.get("low", 0.0)), float(sum.get("up", 0.0)),
+			float(sum.get("head", 0.0)), float(sum.get("hip", 0.0)), float(sum.get("knee", 0.0)), n])
+		print("[posture-state] %s / %s: поза клипа «%s», стойка оружия «%s», выбрано героем «%s»" % [hero, nm, String(rig._pose),
+			rig.hold.stance_now() if rig.hold != null and rig.hold.wid != "" else "—", String(w._pose_now)])
+		var fik := rig.skel.get_node_or_null("FootIK")
+		print("[posture-legs] %s / %s: таз над стопами %.0f см; сгиб колена Л %.0f°, П %.0f°; левая стопа %+.0f см от середины (вперёд +); таз опущен поправкой стоп %s" % [
+			hero, nm, float(sum.get("hip_h", 0.0)), float(sum.get("kL", 0.0)), float(sum.get("kR", 0.0)), float(sum.get("lf", 0.0)),
+			("%.1f см" % (float(fik._pelvis) * 100.0)) if fik != null and "_pelvis" in fik else "—"])
+		if fik != null and "_off" in fik:
+			var ld: Dictionary = fik.last_debug
+			print("[posture-fik] %s / %s: стопы подняты на %.1f / %.1f см, проскальзывание %.1f / %.1f см, сдвиг к фиксации %s" % [hero, nm,
+				float(fik._off[0]) * 100.0, float(fik._off[1]) * 100.0, float(fik._skim[0]) * 100.0, float(fik._skim[1]) * 100.0,
+				str((ld.get("lock_d", []) as Array).map(func(x): return snappedf((x as Vector3).length() * 100.0, 0.1)))])
+		var o: Vector3 = w.player.global_position
+		var fw: Vector3 = w.player.global_transform.basis.z
+		fw.y = 0.0
+		fw = fw.normalized()
+		var right := Vector3(-fw.z, 0.0, fw.x)
+		cam.look_at_from_position(o + right * 5.0 + Vector3.UP * 0.95, o + Vector3.UP * 0.95, Vector3.UP)
+		cam.current = true
+		await w.get_tree().process_frame
+		# точки костей на снимке (x, y в пикселях) — для линий скелета и отвеса от щиколотки
+		var pts := []
+		var sx2 := rig.skel.global_transform
+		for b in ["Head", "Spine02", "Hip", "L_Calf", "R_Calf", "L_Foot", "R_Foot"]:
+			if rig.probe.pos.has(b):
+				var sp := cam.unproject_position(sx2 * (rig.probe.pos[b] as Vector3))
+				pts.append("%s=%.0f,%.0f" % [b, sp.x, sp.y])
+		print("[posture-px] %s_%s %s" % [hero, nm, " ".join(pts)])
+		await w._snap("posture_%s_%s" % [hero, nm])
+		cam.current = false
+		await w.get_tree().create_timer(0.3).timeout
+		await w._snap("posture_game_%s_%s" % [hero, nm])
+		if aim:
+			w.aiming = false
+			rig.hold.set_stance("ready")
+	cam.queue_free()
