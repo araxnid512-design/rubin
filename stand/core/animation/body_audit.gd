@@ -7,13 +7,17 @@ extends RefCounted
 ##   [--as-arm=none,ak74m,tt] [--as-who=hero,mur,monsters] [--as-kinds=infected,lottery,ruber]
 ##   [--as-out=папка] — таблица bodyaudit.tsv, графики хода таза и головы (bodyaudit_<…>.csv)
 ##   [--as-shots=1] — кадры камерой сзади (отрезки бег, разворот 90°, по кругу, прицел влево) в папку
+##   --as-who=strikes — удары монстров (BCStrikeMeter): достаёт ли лапа (у укуса — голова) до тела героя в миг
+##     урона; таблица strikes.tsv, кадры сбоку в миг первых трёх ударов (strike_<вид>_<N>.png);
+##     [--as-sec=16] — сколько секунд бьёт каждый, [--as-clip=slash_r,bite] — только эти удары по очереди, [--as-walk=0.3] — герой уходит по кругу,
+##     [--as-raw=1] — без поправок удара (BCHandIK: доворот корпуса, рывок, когти на цель) — для сравнения
 ## Итог — «[body] итог: замечаний N».
 
 const HOME := Vector3(-30, 0.05, 40)
 
 
 static func _args() -> Dictionary:
-	var r := {"arm": ["", "ak74m", "tt"], "who": ["hero", "mur", "monsters"], "kinds": ["infected", "lottery", "ruber"], "shots": false}
+	var r := {"arm": ["", "ak74m", "tt"], "who": ["hero", "mur", "monsters", "strikes"], "kinds": ["infected", "lottery", "ruber"], "shots": false}
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--as-arm="):
 			r.arm = []
@@ -40,6 +44,16 @@ static func run(w: Node) -> void:
 		c.fov = 34.0
 		w.add_child(c)
 		st.cam = c
+	if "reach" in args.who:
+		# только разбор ударов в клипах монстров
+		for k in args.kinds:
+			var e: ULEnemy = w.spawn_enemy(String(k), HOME + Vector3(9, 0, 0))
+			await w.get_tree().create_timer(0.3).timeout
+			var cl := []
+			for a in e.def.get("attacks", []):
+				cl.append([String(a.clip), float(a.get("hit", 0.45))])
+			clip_reach(e.rig, String(k), cl)
+			w.clear_enemies()
 	if "stride" in args.who:
 		# только скорости шага клипов: герой, мур, монстры
 		clip_speeds(w.rig, "герой")
@@ -59,7 +73,61 @@ static func run(w: Node) -> void:
 	var f := FileAccess.open(outd + "/bodyaudit.tsv", FileAccess.WRITE)
 	if f != null:
 		f.store_string("\n".join(rows) + "\n")
+	if "strikes" in args.who:
+		var sr: Array = [BCStrikeMeter.HEAD]
+		for k in args.kinds:
+			await _strike(w, String(k), sr, st)
+		var f2 := FileAccess.open(outd + "/strikes.tsv", FileAccess.WRITE)
+		if f2 != null:
+			f2.store_string("\n".join(sr) + "\n")
 	print("[body] итог: замечаний %d" % int(st.bad))
+
+
+## Удары в клипе: как далеко вперёд (от таза, по ходу модели) уходят плечи и кисти по долям клипа. Печать:
+## [reach] кто клип: доля → плечо Л/П, кисть Л/П (м); «hit» удара из enemies.json — для сравнения.
+static func clip_reach(rig: BCCharacter, tag: String, clips: Array) -> void:
+	var sk := rig.skel
+	var on := rig.tree.active if rig.tree != null else false
+	if rig.tree != null:
+		rig.tree.active = false
+	var saved: Array = []
+	for i in sk.get_bone_count():
+		saved.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i)])
+	var sc := sk.global_transform.basis.get_scale().x
+	var fw := (sk.get_bone_global_rest(sk.find_bone("L_ToeBase")).origin + sk.get_bone_global_rest(sk.find_bone("R_ToeBase")).origin - sk.get_bone_global_rest(sk.find_bone("L_Foot")).origin - sk.get_bone_global_rest(sk.find_bone("R_Foot")).origin)
+	fw.y = 0.0
+	fw = fw.normalized()
+	var ids := {}
+	for n in ["Hip", "L_Upperarm", "R_Upperarm", "L_Hand", "R_Hand", "L_Index3", "R_Index3", "Head", "L_ToeBase", "R_ToeBase"]:
+		ids[n] = sk.find_bone(n)
+	for c in clips:
+		var an: Animation = rig.ap.get_animation("bc/" + String(c[0]))
+		if an == null:
+			print("[reach] %s %s: нет клипа" % [tag, c[0]])
+			continue
+		var tracks: Array = []
+		for ti in an.get_track_count():
+			var bi := sk.find_bone(String(an.track_get_path(ti)).get_slice(":", 1))
+			if bi >= 0:
+				tracks.append([ti, bi, an.track_get_type(ti)])
+		var ln := []
+		var k := 0.0
+		while k <= 1.001:
+			BCAnimSet._pose_at(an, sk, tracks, an.length * k)
+			var hp := sk.get_bone_global_pose(ids.Hip).origin
+			var v := []
+			for n in ["L_Upperarm", "R_Upperarm", "L_Index3", "R_Index3", "Head", "L_ToeBase", "R_ToeBase"]:
+				var p := sk.get_bone_global_pose(ids[n]).origin - hp
+				v.append(p.dot(fw) * sc)
+			var hh := sk.get_bone_global_pose(ids.Head).origin.y * sc
+			ln.append("%.2f: плечи %+.2f/%+.2f кисти %+.2f/%+.2f голова %+.2f (h %.2f) носки %+.2f/%+.2f" % [k, v[0], v[1], v[2], v[3], v[4], hh, v[5], v[6]])
+			k += 0.05
+		print("[reach] %s %s (hit %.2f, %.2f с):\n  %s" % [tag, c[0], float(c[1]), an.length, "\n  ".join(ln)])
+	for i in sk.get_bone_count():
+		sk.set_bone_pose_position(i, saved[i][0])
+		sk.set_bone_pose_rotation(i, saved[i][1])
+	if rig.tree != null:
+		rig.tree.active = on
 
 
 ## «Родная» скорость шага клипов передвижения: клип играется на месте прямо на скелете (без дерева и поправок),
@@ -159,6 +227,17 @@ static func _cam(st: Dictionary, b: Node3D) -> void:
 	f.y = 0.0
 	f = f.normalized()
 	c.look_at_from_position(b.global_position - f * 3.4 + Vector3.UP * 1.7, b.global_position + Vector3.UP * 0.95, Vector3.UP)
+	c.current = true
+
+
+## камера сбоку от пары «герой — враг»
+static func _cam_side(st: Dictionary, a: Node3D, b: Node3D) -> void:
+	var c: Camera3D = st.cam
+	var mid := (a.global_position + b.global_position) * 0.5
+	var ax := b.global_position - a.global_position
+	ax.y = 0.0
+	var side := ax.normalized().cross(Vector3.UP) if ax.length() > 0.05 else Vector3.FORWARD
+	c.look_at_from_position(mid + side * 3.2 + Vector3.UP * 1.2, mid + Vector3.UP * 0.95, Vector3.UP)
 	c.current = true
 
 
@@ -361,5 +440,76 @@ static func _enemy(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
 			at += dt3
 	if at > 0.0:
 		_put(w, rows, st, ma, "%s / удар (%.1f с)" % [nm, at])
+	w.clear_enemies()
+	w.hp = w.HP_MAX
+
+
+## удары: герой стоит, монстр подбегает и бьёт (16 с); в миг каждого урона — где бьющая кисть относительно тела героя
+static func _strike(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
+	w.clear_enemies()
+	await _arm(w, "")
+	w.player.global_position = HOME
+	w.player.rotation.y = PI * 0.5
+	w.player.velocity = Vector3.ZERO
+	var e: ULEnemy = w.spawn_enemy(kind, HOME + Vector3(4, 0, 0))
+	if e == null:
+		print("[strike] нет врага ", kind)
+		return
+	e.hp = 100000.0
+	e.set_meta("hp", 100000.0)
+	e._notice(w.player.global_position)
+	var sm := BCStrikeMeter.new(e, w.player, w.rig)
+	var n := 0
+	var sec := 16.0
+	var clips := [""]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-sec="):
+			sec = float(a.substr(9))
+		elif a.begins_with("--as-clip="):
+			clips = Array(a.substr(10).split(","))     # только эти удары, по очереди (разбор клипов)
+		elif a == "--as-raw=1" and e.rig.hands != null:
+			# «как было»: без доворота корпуса, рывка и когтей на цель — для снимков до/после
+			e.rig.hands.lean_max = 0.0
+			e.rig.hands.head_lean_max = 0.0
+			e.rig.hands.head_lunge = 0.0
+			e.rig.hands.tip = false
+	var walk := 0.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-walk="):
+			walk = float(a.substr(10))                   # герой не стоит, а уходит по кругу с этой долей скорости
+	var d := Vector3(0, 0, 1)
+	for cl in clips:
+		if clips.size() > 1 and not e.def.get("attacks", []).any(func(x: Dictionary) -> bool: return String(x.clip) == String(cl)):
+			continue
+		e.force_clip = String(cl)
+		var t := 0.0
+		while t < sec:
+			if walk > 0.0:
+				w._auto_k = walk
+				d = d.rotated(Vector3.UP, deg_to_rad(40.0) * w.get_process_delta_time())
+				w._auto = [w.player.global_position + d * 30.0]
+			if st.get("cam") != null:
+				_cam_side(st, w.player, e)
+			await w.get_tree().process_frame
+			var dt: float = w.get_process_delta_time()
+			t += dt
+			sm.sample(dt)
+			if OS.get_environment("UL_BODY_DBG") == "1" and int(t) != int(t - dt):
+				print("[strikedbg] %s t=%.0f %s до героя %.2f" % [kind, t, e.state, e.global_position.distance_to(w.player.global_position)])
+			if sm.hits.size() > n:
+				n = sm.hits.size()
+				if n <= 3 or clips.size() > 1:
+					await _shot(w, st, "strike_%s_%d" % [kind, n])
+	w._auto = []
+	for h in sm.hits:
+		if not sm.judge(h).ok:
+			st.bad = int(st.bad) + 1
+	for r in sm.rows(kind):
+		rows.append(r)
+		print("[strike] " + r)
+	var ms := sm.missed()
+	print("[strike] %s: начато ударов %d, с уроном %d, без урона %d" % [kind, sm.starts.size(), sm.hits.size(), ms.size()])
+	for s in ms:
+		print("[strike] %s: удар «%s» без урона (t=%.1f)" % [kind, s.atk, float(s.t)])
 	w.clear_enemies()
 	w.hp = w.HP_MAX

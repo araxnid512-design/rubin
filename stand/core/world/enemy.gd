@@ -604,6 +604,9 @@ func damage(d: float, from := Vector3.INF) -> void:
 		_snap_at = -1.0
 		_lunge_t = 0.0
 		_strikes.clear()
+		if not _live.is_empty() and rig.hands != null:
+			rig.hands.cancel()                      # лапа уже тянулась к герою — опускается
+		_live = {}
 		_atk = maxf(_atk, float(def.cd) * 0.6)
 		interrupts += 1
 		var hc0 := "hit_back" if side == "back" and rig.has_clip("hit_back") else "hit_front"
@@ -637,7 +640,7 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 		if hv.length() < 12.0:
 			_hero_v = _hero_v.lerp(hv, clampf(delta * 4.0, 0.0, 1.0))
 	_hero_prev = p
-	if not _strikes.is_empty():
+	if not _strikes.is_empty() or not _live.is_empty():
 		_strike_tick(delta)
 	if state == "dead":
 		_dead_tick(delta)
@@ -1055,6 +1058,8 @@ func _start_attack(dist: float) -> void:
 	_plan_strikes(clip, len_s, _hit_due)
 	if String(a.get("hands", "")) == "both" and rig.hands != null:
 		_strikes = [[_hit_due, "R"], [_hit_due, "L"]]          # удар двумя руками: обе кисти доходят до героя
+	if _fx_bite and rig.hands != null:
+		_strikes = [[_hit_due, "H"]]                           # укус: пасть доходит до шеи героя (корпус подаётся вперёд)
 	if _menace:
 		_menace = false
 		rig.set_pose("")
@@ -1094,9 +1099,33 @@ func _plan_strikes(clip: String, len_s: float, hit_s: float) -> void:
 			_strikes = [[hit_s, "R"], [hit_s, "L"]]          # обе лапы доходят до героя разом
 
 
+var _live := {}                   ## удар, который сейчас идёт: {side, t, top} — лапа следует за отходящим героем
+
+
+func _strike_target(side: String) -> Vector3:
+	var to := _hero_p - global_position
+	to.y = 0.0
+	var f := to.normalized() if to.length() > 0.01 else global_transform.basis.z
+	if side == "H":
+		return _hero_p + Vector3.UP * 1.48 - f * 0.12
+	var right := Vector3(-f.z, 0, f.x)                # правая рука врага (смотрит на героя): f × вверх
+	var sgn := 1.0 if side == "R" else -1.0
+	return _hero_p + Vector3.UP * (1.35 if last_attack.contains("сверху") else 1.2) - f * 0.16 + right * sgn * 0.14
+
+
 func _strike_tick(delta: float) -> void:
 	for st in _strikes:
 		st[0] = float(st[0]) - delta
+	# лапа (пасть) идущего удара следует за героем, пока он в досягаемости: отходящий герой получает удар туда,
+	# где он сейчас, а не туда, где стоял за 0,16 с до удара
+	if not _live.is_empty():
+		_live.t = float(_live.t) - delta
+		var dd := _hero_p - global_position
+		dd.y = 0.0
+		if float(_live.t) <= 0.0 or dd.length() > _hit_reach + 0.6:
+			_live = {}
+		else:
+			rig.hands.retarget(_strike_target(String(_live.side)))
 	# за 0.16 с до удара кисть начинает тянуться к герою
 	while not _strikes.is_empty() and float(_strikes[0][0]) <= 0.16:
 		var side := String(_strikes[0][1])
@@ -1104,13 +1133,14 @@ func _strike_tick(delta: float) -> void:
 		_strikes.pop_front()
 		var to := _hero_p - global_position
 		to.y = 0.0
-		if to.length() > 1.6:
-			continue                                   # герой отскочил — лапа рассекает воздух, как в клипе
-		var f := to.normalized()
-		var right := Vector3(-f.z, 0, f.x)                # правая рука врага (смотрит на героя): f × вверх
-		var sgn := 1.0 if side == "R" else -1.0
-		var tgt := _hero_p + Vector3.UP * (1.35 if last_attack.contains("сверху") else 1.2) - f * 0.16 + right * sgn * 0.14
-		rig.hands.reach(side, tgt, 0.0, lead, 0.07, 0.24)
+		# где будет враг в миг удара: на выпаде он ещё летит к герою (за 0,16 с — до метра), поэтому дальность
+		# считается с поправкой на скорость сближения; герой отскочил дальше досягаемости — лапа рассекает воздух
+		var closing := maxf(0.0, Vector3(velocity.x, 0.0, velocity.z).dot(to.normalized())) * lead
+		if to.length() - closing > _hit_reach + 0.25:
+			continue
+		var hold := 0.12 if side == "H" else 0.07
+		rig.hands.reach(side, _strike_target(side), 0.0, lead, hold, 0.3 if side == "H" else 0.24)
+		_live = {"side": side, "t": lead + hold}
 
 
 ## Обход препятствий: луч вперёд на уровне голени; упёрся (стена, забор, ящик, другой враг) — пробуются повороты

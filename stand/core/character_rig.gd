@@ -176,9 +176,14 @@ func setup(path := "", set_dir := "") -> void:
 		hands.name = "HandIK"
 		skel.add_child(hands)
 	elif strike_ik:
-		# враг: из поправок — только «кисть к цели», чтобы лапа на ударе доставала до героя
+		# враг: из поправок — только «кисть к цели», чтобы лапа на ударе доставала до героя; не хватает руки —
+		# корпус подаётся в удар (до 35°)
 		hands = BCHandIK.new()
 		hands.name = "HandIK"
+		hands.lean_max = 35.0
+		hands.tip = true                       # когти — на тело героя, а не в него
+		hands.head_lean_max = 55.0             # укус: корпус и грудь подаются к герою,
+		hands.head_lunge = 0.3                 # а если туловища не хватает — всё тело рывком до 30 см
 		skel.add_child(hands)
 	fx = null
 	if not fx_cfg.is_empty():
