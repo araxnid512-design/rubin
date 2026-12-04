@@ -79,6 +79,7 @@ var peeks := 0                      ## для проверок: выглядыв
 var dashes := 0
 const DASH_CROUCH := 0.5            ## перебежка к укрытию — пригнувшись (наполовину присед)
 var _kick_cd := 0.0
+var _kick_go := 0.0                  ## главарь: сколько уже подходит вплотную перед ударом ногой
 var _kick_rec := 0.0
 var _gr_cd := 0.0
 var _gr_rec := 0.0
@@ -428,10 +429,20 @@ func _combat_inner(delta: float, p: Vector3, to: Vector3, dist: float, can_see: 
 	# главарь: прицельный выстрел
 	if phase.begins_with("sp_"):
 		return _special_tick(delta, p, can_see)
-	# главарь: подошли вплотную — бьёт ногой (и перезарядку прервёт)
+	# главарь: подошли вплотную — бьёт ногой (и перезарядку прервёт). Стопа в ударе уходит вперёд чуть больше
+	# метра (замер --as-test=bodyaudit --as-who=boss): герой дальше — сначала короткий шаг к нему (kick.close —
+	# откуда стопа достаёт до тела, close_v — скорость подшага), не дольше close_s, потом удар. Урон, дальность
+	# и откуда начинается удар (from) — прежние.
 	if boss and def.has("kick") and _kick_cd <= 0.0 and can_see and dist <= float(def.kick.get("from", 2.4)) and rig.has_clip("kick"):
-		_kick_start(to)
-		return 0.0
+		var kc: Dictionary = def.kick
+		if not kc.has("close") or dist <= float(kc.close) or _kick_go >= float(kc.get("close_s", 0.7)):
+			_kick_go = 0.0
+			_kick_start(to)
+			return 0.0
+		_kick_go += delta
+		_move_dir = to
+		return float(kc.get("close_v", 2.5))
+	_kick_go = 0.0
 	if (boss or aim_shot) and def.has("special") and _sp_cd <= 0.0 and _sp_gap <= 0.0 and can_see and dist >= float(def.special.get("from", 4.0)) and dist <= float(def.special.get("to", 20.0)) and phase != "reload":
 		_special_start(p)
 		return 0.0

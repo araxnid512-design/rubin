@@ -71,6 +71,16 @@ var _el_t := 0.0                         ## часы для меток в events
 var _death_len := 3.0
 var _cur_clip := ""                      ## движение идущего удара
 var _ev_t := {}                          ## [движение, метка] → время метки
+var _next := ""                          ## удар выбран — Элита подходит на него (см. _strike_gap)
+var _close_t := 0.0                      ## сколько уже подходит на выбранный удар
+var _pressed := false                    ## упёрлась (в тело героя или в стену рядом): ближе не подойти — бьёт
+var _aim_pt := {}                        ## [движение, удар] → точка удара в миг метки, в осях тела
+## удар начинается, когда точка удара в миг метки будет не дальше CLOSE_GAP от тела героя (толщина тела героя —
+## HERO_BODY_R), когда Элита упёрлась и ближе не подойти (_pressed), или подход длится дольше CLOSE_MAX (стоит у
+## стены, обходит) — тогда как есть. Было 0,3 м: левая лапа начинала с 3,3 м и в миг урона не доставала 33–41 см
+const CLOSE_GAP := 0.05
+const CLOSE_MAX := 1.0
+const HERO_BODY_R := 0.16
 
 
 static func cfg() -> Dictionary:
@@ -402,9 +412,20 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 				state = "chase"
 				_route_t = 0.0
 		"chase":
+			# удар выбран заранее и начинается, когда его точка (пасть, когти) в миг метки окажется у тела героя
+			# (_strike_gap); не подошла за CLOSE_MAX — бьёт как есть (урон решает _strike по досягаемости)
+			var go := true
 			if _atk_left <= 0.0 and _atk_ready <= 0.0 and _can_attack(p):
-				_el_attack(p)
+				if _next == "":
+					_next = _roll(p)
+					_close_t = 0.0
+				_close_t += delta
+				if _close_t > CLOSE_MAX or _pressed or _strike_gap(_next, p) <= CLOSE_GAP:
+					_el_attack(p, _next)
+					go = false
 			else:
+				_next = ""
+			if go:
 				var dir := _nav(p, delta)
 				if dir == Vector3.ZERO:
 					_start_wait(p)
@@ -413,13 +434,18 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 					# близко к герою — не несётся, а подходит на удар
 					want_sp = float(c.run) if dist > 6.0 else lerpf(float(c.walk) * 1.4, float(c.run), clampf((dist - 2.5) / 3.5, 0.0, 1.0))
 					turn = float(c.turn_run) if _sp > 3.5 else float(c.turn_fight)
-				if _growl <= 0.0:
-					noise.emit("growl", global_position + Vector3.UP * 2.0)
-					_growl = _rng.randf_range(4.0, 7.0)
+			if _growl <= 0.0:
+				noise.emit("growl", global_position + Vector3.UP * 2.0)
+				_growl = _rng.randf_range(4.0, 7.0)
 		"attack":
 			_atk_left -= delta
 			face = to
 			turn = float(c.turn_fight) * (0.35 if _atk_left < 0.5 else 1.0)
+			# комбо: первый удар отбросил героя — Элита подаётся следом, чтобы вторая лапа дошла до тела (раньше
+			# когти левой в миг урона были в 40–45 см от героя); урон и отброс те же
+			if _atk_name == "combo" and not _hit_open.get("claw_r", true) and _hit_open.get("claw_l", false) \
+					and _strike_gap("claw_l", p) > CLOSE_GAP:
+				want_sp = float(c.walk) * 1.4
 			if _atk_left <= 0.0:
 				for k in _hit_open:
 					if _hit_open[k]:
@@ -433,7 +459,7 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 			face = to
 			turn = float(c.turn_walk)
 			if _can_attack(p) and _atk_ready <= 0.0:
-				_el_attack(p)
+				_el_attack(p, _roll(p))
 			elif _wait_t <= 0.0:
 				state = "wander"
 				_patrol = home
@@ -629,18 +655,40 @@ func _can_attack(p: Vector3) -> bool:
 	return _clear(mouth + Vector3.UP * 1.2, p + Vector3.UP * 1.0)
 
 
-func _el_attack(p: Vector3) -> void:
+## какой удар: укус — когда герой прямо перед пастью; лапа — когда сбоку от морды; иногда два удара подряд
+func _roll(p: Vector3) -> String:
 	var f := Vector3(sin(rotation.y), 0, cos(rotation.y))
 	var right := Vector3(-f.z, 0, f.x)       # правая сторона тела (у четвероногого, смотрящего вдоль +Z)
 	var to := p - global_position
 	to.y = 0.0
 	var side := to.dot(right)
-	# укус — когда герой прямо перед пастью; лапа — когда сбоку от морды; иногда два удара подряд
 	var pick := "bite" if absf(side) < 0.6 and _rng.randf() < 0.55 else ("claw_r" if side >= 0.0 else "claw_l")
 	if pick != "bite" and _rng.randf() < float(c.claw_combo):
 		pick = "combo"
 	if force_clip != "":
 		pick = force_clip
+	return pick
+
+
+## Насколько точка удара (кончик челюсти, когти) в миг метки не достанет до тела героя, если ударить сейчас, с места:
+## расстояние по земле до героя за вычетом толщины его тела, м. Точка — из самого движения, в осях тела (кэш).
+func _strike_gap(pick: String, p: Vector3) -> float:
+	var what := "claw_r" if pick == "combo" else pick
+	var clip: String = {"bite": String(states.BiteAttack), "claw_r": "elite_claw_r", "claw_l": "elite_claw_l"}.get(what, "")
+	if pick == "combo":
+		clip = String(states.ClawAttack)
+	if clip == "" or anim == null or not anim.has_animation(clip):
+		return 0.0
+	var key := clip + "|" + what
+	if not _aim_pt.has(key):
+		var ev: String = {"bite": "bite_hit", "claw_r": "claw_r_hit", "claw_l": "claw_l_hit"}[what]
+		_aim_pt[key] = global_transform.affine_inverse() * clip_point(clip, _event_time(clip, ev), what)
+	var w: Vector3 = global_transform * (_aim_pt[key] as Vector3)
+	return Vector2(w.x - p.x, w.z - p.z).length() - HERO_BODY_R
+
+
+func _el_attack(p: Vector3, pick: String) -> void:
+	_next = ""
 	_atk_name = pick
 	state = "attack"
 	_hit_open.clear()
@@ -704,6 +752,9 @@ func _move_tick(delta: float, want_sp: float, face: Vector3, turn: float) -> voi
 	move_and_slide()
 	velocity.x /= maxf(step_k, 0.001)
 	velocity.z /= maxf(step_k, 0.001)
+	# упёрлась: идёт, а с места почти не сдвинулась (тело героя или стена) — ближе не подойти
+	var want := _sp * step_k
+	_pressed = delta > 0.0 and want > 0.4 and Vector2(global_position.x - was.x, global_position.z - was.z).length() / delta < want * 0.35
 	# упёрся (стена, техника): не пробивает, а ищет обход — путь заново, долго стоит — ждёт
 	if want_sp > 0.5 and delta > 0.0:
 		var moved := Vector2(global_position.x - was.x, global_position.z - was.z).length() / delta

@@ -6,6 +6,8 @@ extends RefCounted
 ##   at    — зазор в кадр урона
 ##   best  — наименьший зазор в окне от 0,3 с до урона до 0,15 с после и когда он был (dt: минус — раньше урона)
 ## Поза — итоговая (BCProbe: после IK руки, которая доводит лапу до героя).
+## Элита (свой скелет четвероногого) — пасть и когти передних лап (ULElite.strike_point: кончик челюсти, когти);
+## главарь муров — стопа в ударе ногой (сигнал melee; попал ли — по тому же правилу, что в мире: дальность и дуга).
 
 const BODY_R := 0.16          ## полтолщины туловища героя
 const REACH_OK := 0.15        ## зазор до 15 см — достал
@@ -20,18 +22,41 @@ var t := 0.0
 var hist: Array = []          ## [t, {кость: [зазор, высота над землёй]}]
 var hits: Array = []          ## {t, atk, clip, bite, dist, dmg, hv}
 var starts: Array = []        ## {t, atk} — начатые удары (замах)
+var whiffs: Array = []        ## главарь: удар ногой, герой вне дальности или дуги (урона нет)
 var _due_prev := -1.0
+var _st_prev := ""
+var kind_t := 0              ## 0 — монстр на BCCharacter, 1 — Элита (свой скелет), 2 — главарь муров (удар ногой)
 
 
 func _init(en: ULEnemy, player: Node3D, hero_rig: BCCharacter) -> void:
 	e = en
 	hero = player
 	hrig = hero_rig
-	e.hit_player.connect(_on_hit)
-	for n in ["L_Index1", "L_Index3", "R_Index1", "R_Index3"]:
+	if e is ULElite:
+		kind_t = 1
+		e.hit_player.connect(_on_hit)
+		return
+	if e is ULMur:
+		kind_t = 2
+		(e as ULMur).melee.connect(_on_melee)
+	else:
+		e.hit_player.connect(_on_hit)
+	for n in ["L_Index1", "L_Index3", "R_Index1", "R_Index3", "L_ToeBase", "R_ToeBase"]:
 		if not e.rig.probe.bones.has(n):
 			e.rig.probe.bones.append(n)
 			e.rig.probe._idx.clear()
+
+
+## главарь муров: удар ногой — попал ли, решается как в мире (world._mur_melee): дальность от места удара и дуга
+func _on_melee(at: Vector3, dir: Vector3, reach: float, arc: float, _pct: float, _knock: float) -> void:
+	var rel := hero.global_position - at
+	var dy := absf(rel.y)
+	rel.y = 0.0
+	var rec := {"t": t, "atk": "kick", "clip": "kick", "bite": false, "dist": rel.length(), "dmg": 0.0, "hv": 0.0, "lean": 0.0, "eff": ["L_Foot", "R_Foot"]}
+	if rel.length() > reach or dy > 1.5 or (rel.length() > 0.3 and rad_to_deg(dir.angle_to(rel.normalized())) > arc * 0.5):
+		whiffs.append(rec)
+		return
+	hits.append(rec)
 
 
 func _on_hit(dmg: float, _from: Vector3) -> void:
@@ -41,6 +66,13 @@ func _on_hit(dmg: float, _from: Vector3) -> void:
 	if hero is CharacterBody3D:
 		hv = (hero as CharacterBody3D).velocity
 	hv.y = 0.0
+	if kind_t == 1:
+		# Элита: каким ударом — по последней метке движения (комбо — два удара разными лапами в одном взмахе)
+		var el := e as ULElite
+		var ev := String(el.events.back()[1]) if not el.events.is_empty() else "bite_hit"
+		var eff: Array = {"bite_hit": ["Jaw"], "claw_r_hit": ["R_Claws"], "claw_l_hit": ["L_Claws"]}.get(ev, ["Jaw"])
+		hits.append({"t": t, "atk": ev.trim_suffix("_hit"), "clip": el._cur_clip, "bite": ev == "bite_hit", "dist": d.length(), "dmg": dmg, "hv": hv.length(), "lean": 0.0, "eff": eff})
+		return
 	hits.append({"t": t, "atk": String(e.last_attack), "clip": String(e.rig._action), "bite": bool(e._fx_bite), "dist": d.length(), "dmg": dmg, "hv": hv.length(), "lean": e.rig.hands.last_lean if e.rig.hands != null else 0.0})
 	if OS.get_environment("UL_BODY_DBG") == "1" and e.rig.hands != null:
 		# разбор: недотянул ли IK руки (цель дальше длины руки) и где плечо
@@ -68,21 +100,40 @@ func _on_hit(dmg: float, _from: Vector3) -> void:
 
 func sample(dt: float) -> void:
 	t += dt
-	if e._hit_due >= 0.0 and _due_prev < 0.0:
-		starts.append({"t": t, "atk": String(e.last_attack)})
-	_due_prev = e._hit_due
-	var pp: Dictionary = e.rig.probe.pos
-	var sx := e.rig.skel.global_transform
 	var a := hero.global_position
 	var b := a + Vector3.UP * 1.7
 	if hrig.probe.pos.has("Head"):
 		b = hrig.skel.global_transform * (hrig.probe.pos.Head as Vector3)
 	var g := {}
+	if kind_t == 1:
+		var el := e as ULElite
+		if String(el.state) == "attack" and _st_prev != "attack":
+			# подходила на удар (с) и сколько не доставало бы, ударь она с места (если бить как есть — после CLOSE_MAX)
+			starts.append({"t": t, "atk": String(el.last_attack), "close": el._close_t, "gap0": el._strike_gap(String(el.last_attack), a)})
+		_st_prev = String(el.state)
+		for pr in [["Jaw", "bite"], ["R_Claws", "claw_r"], ["L_Claws", "claw_l"]]:
+			var p := el.strike_point(String(pr[1]))
+			var q := Geometry3D.get_closest_point_to_segment(p, a, b)
+			g[pr[0]] = [p.distance_to(q) - BODY_R, p.y - a.y]
+		hist.append([t, g])
+		return
+	if kind_t == 2:
+		var ph := String((e as ULMur).phase)
+		if ph == "sp_kick" and _st_prev != "sp_kick":
+			starts.append({"t": t, "atk": "kick"})
+		_st_prev = ph
+	elif e._hit_due >= 0.0 and _due_prev < 0.0:
+		starts.append({"t": t, "atk": String(e.last_attack)})
+	_due_prev = e._hit_due
+	var pp: Dictionary = e.rig.probe.pos
+	var sx := e.rig.skel.global_transform
 	# кисть — ближайшая к телу из трёх точек: запястье, костяшки, концы пальцев (кулак бьёт костяшками, лапа — когтями)
 	for n in ["L_Hand", "R_Hand", "Head", "L_Foot", "R_Foot"]:
 		var pts := [n]
 		if n.ends_with("_Hand"):
 			pts = [n, n.left(2) + "Index1", n.left(2) + "Index3"]
+		elif n.ends_with("_Foot"):
+			pts = [n, n.left(2) + "ToeBase"]                     # стопа бьёт и пяткой, и носком
 		for m in pts:
 			if not pp.has(m):
 				continue
@@ -96,6 +147,8 @@ func sample(dt: float) -> void:
 
 ## чем бьёт: укус — голова, топот — стопы, остальное — кисти
 static func effectors(h: Dictionary) -> Array:
+	if h.has("eff"):
+		return h.eff
 	if bool(h.bite):
 		return ["Head"]
 	if String(h.clip).contains("stomp"):
@@ -141,7 +194,8 @@ func judge(h: Dictionary) -> Dictionary:
 
 
 static func _ru(n: String) -> String:
-	return {"L_Hand": "левая кисть", "R_Hand": "правая кисть", "Head": "голова", "L_Foot": "левая стопа", "R_Foot": "правая стопа"}.get(n, n)
+	return {"L_Hand": "левая кисть", "R_Hand": "правая кисть", "Head": "голова", "L_Foot": "левая стопа", "R_Foot": "правая стопа",
+		"Jaw": "пасть", "R_Claws": "когти правой лапы", "L_Claws": "когти левой лапы"}.get(n, n)
 
 
 ## удары, которые начались, но урона не было (герой стоял рядом — так быть не должно)
@@ -149,7 +203,7 @@ func missed() -> Array:
 	var r := []
 	for s in starts:
 		var got := false
-		for h in hits:
+		for h in hits + whiffs:
 			if float(h.t) >= float(s.t) and float(h.t) - float(s.t) < 2.5:
 				got = true
 				break

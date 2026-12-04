@@ -29,6 +29,7 @@ var _pk := {}               ## имя → наибольшее по модулю
 var _prev := {}
 var _gy := 0.0
 var series: Array = []      ## [t, hip_lat, head_lat, roll] — для графика
+var _frame := -10           ## кадр прошлого замера: был перерыв (замер только в ударе или в погоне) — скольжение не считается
 
 
 func _init(b: Node3D, r: BCCharacter) -> void:
@@ -64,6 +65,10 @@ func _add(n: String, v: float, steady: bool) -> void:
 ## один кадр; moving_dir — куда идёт (по земле), aim_move — прицельный шаг (боком и назад бёдра по ходу не меряются)
 func sample(dt: float, aim_move := false) -> void:
 	_t += dt
+	var fr := Engine.get_process_frames()
+	if fr != _frame + 1:
+		_prev.clear()
+	_frame = fr
 	var pp: Dictionary = rig.probe.pos
 	if not pp.has("Hip") or not pp.has("Head") or not pp.has("L_Thigh"):
 		return

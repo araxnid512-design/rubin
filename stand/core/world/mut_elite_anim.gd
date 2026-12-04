@@ -13,6 +13,15 @@ extends ULEliteAnim
 ##                     набок, удар о землю (land), последние движения хвоста и лап, замирает (end).
 
 
+## свои числа ударов: передние лапы в покое стоят дальше вперёд и шире, грудь — длиннее (ULEliteAnim.bite_dz, claw_d);
+## модель в 1,4 раза крупнее — корпус в ударе лапой сдвигается и поворачивается вбок слабее (sway_k), иначе грудь
+## уходила от оси тела на 28 см, таз гулял на 38 см
+func _init() -> void:
+	bite_dz = 0.58
+	claw_d = Vector3(1.0, 0.2, 0.3)
+	sway_k = 0.7
+
+
 static func make_library(sk: Skeleton3D, verts := PackedVector3Array(), wts := []) -> AnimationLibrary:
 	var g := ULMutEliteAnim.new()
 	g.setup(sk, verts, wts)

@@ -11,13 +11,18 @@ extends RefCounted
 ##     урона; таблица strikes.tsv, кадры сбоку в миг первых трёх ударов (strike_<вид>_<N>.png);
 ##     [--as-sec=16] — сколько секунд бьёт каждый, [--as-clip=slash_r,bite] — только эти удары по очереди, [--as-walk=0.3] — герой уходит по кругу,
 ##     [--as-raw=1] — без поправок удара (BCHandIK: доворот корпуса, рывок, когти на цель) — для сравнения
+##   --as-who=boss — боссы: главарь муров (занос тела — BCBodyMeter; удар ногой: герой на 1,2 / 1,8 / 2,4 м —
+##     достаёт ли стопа), Элита и Мутировавшая Элита (занос тела четвероногого — BCQuadMeter, таблица quad.tsv;
+##     укус и лапы — BCStrikeMeter по пасти и когтям). Удары боссов — strikes_boss.tsv.
+##     [--as-bosses=mur_boss,elite,mut_elite] — только эти; [--as-kd=1.2,1.8,2.4] — где стоит герой при ударе ногой
 ## Итог — «[body] итог: замечаний N».
 
 const HOME := Vector3(-30, 0.05, 40)
 
 
 static func _args() -> Dictionary:
-	var r := {"arm": ["", "ak74m", "tt"], "who": ["hero", "mur", "monsters", "strikes"], "kinds": ["infected", "lottery", "ruber"], "shots": false}
+	var r := {"arm": ["", "ak74m", "tt"], "who": ["hero", "mur", "monsters", "strikes"], "kinds": ["infected", "lottery", "ruber"], "shots": false,
+		"bosses": ["mur_boss", "elite", "mut_elite"]}
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--as-arm="):
 			r.arm = []
@@ -27,6 +32,8 @@ static func _args() -> Dictionary:
 			r.who = Array(a.substr(9).split(","))
 		elif a.begins_with("--as-kinds="):
 			r.kinds = Array(a.substr(11).split(","))
+		elif a.begins_with("--as-bosses="):
+			r.bosses = Array(a.substr(12).split(","))
 		elif a == "--as-shots=1":
 			r.shots = true
 	return r
@@ -54,6 +61,16 @@ static func run(w: Node) -> void:
 				cl.append([String(a.clip), float(a.get("hit", 0.45))])
 			clip_reach(e.rig, String(k), cl)
 			w.clear_enemies()
+	if "elreach" in args.who:
+		# Элита и Мутировавшая Элита: где точка удара (пасть, когти) в миг метки — в осях тела (x — влево, z — вперёд)
+		for k in ["elite", "mut_elite"]:
+			var el := w.spawn_enemy(k, HOME + Vector3(9, 0, 0)) as ULElite
+			await w.get_tree().create_timer(0.3).timeout
+			for pr in [["bite", String(el.states.BiteAttack), "bite_hit"], ["claw_r", "elite_claw_r", "claw_r_hit"], ["claw_l", "elite_claw_l", "claw_l_hit"]]:
+				var tt := el._event_time(String(pr[1]), String(pr[2]))
+				var lp: Vector3 = el.global_transform.affine_inverse() * el.clip_point(String(pr[1]), tt, String(pr[0]))
+				print("[elreach] %s %s: метка %.2f с, точка удара: вбок %+.2f, высота %.2f, вперёд %.2f; тело: %s" % [k, pr[0], tt, lp.x, lp.y, lp.z, str(el.c.body)])
+			w.clear_enemies()
 	if "stride" in args.who:
 		# только скорости шага клипов: герой, мур, монстры
 		clip_speeds(w.rig, "герой")
@@ -70,6 +87,8 @@ static func run(w: Node) -> void:
 	if "monsters" in args.who:
 		for k in args.kinds:
 			await _enemy(w, String(k), rows, st)
+	if "boss" in args.who and "mur_boss" in args.bosses:
+		await _enemy(w, "mur_boss", rows, st)
 	var f := FileAccess.open(outd + "/bodyaudit.tsv", FileAccess.WRITE)
 	if f != null:
 		f.store_string("\n".join(rows) + "\n")
@@ -80,6 +99,23 @@ static func run(w: Node) -> void:
 		var f2 := FileAccess.open(outd + "/strikes.tsv", FileAccess.WRITE)
 		if f2 != null:
 			f2.store_string("\n".join(sr) + "\n")
+	if "boss" in args.who:
+		var qr: Array = [BCQuadMeter.HEAD]
+		var br: Array = [BCStrikeMeter.HEAD]
+		for k in args.bosses:
+			if String(k) != "mur_boss":
+				await _quad(w, String(k), qr, st)
+		for k in args.bosses:
+			if String(k) == "mur_boss":
+				await _kick(w, br, st)
+			else:
+				await _strike(w, String(k), br, st)
+		var f3 := FileAccess.open(outd + "/quad.tsv", FileAccess.WRITE)
+		if f3 != null:
+			f3.store_string("\n".join(qr) + "\n")
+		var f4 := FileAccess.open(outd + "/strikes_boss.tsv", FileAccess.WRITE)
+		if f4 != null:
+			f4.store_string("\n".join(br) + "\n")
 	print("[body] итог: замечаний %d" % int(st.bad))
 
 
@@ -451,12 +487,14 @@ static func _strike(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
 	w.player.global_position = HOME
 	w.player.rotation.y = PI * 0.5
 	w.player.velocity = Vector3.ZERO
-	var e: ULEnemy = w.spawn_enemy(kind, HOME + Vector3(4, 0, 0))
+	var el := kind in ["elite", "mut_elite"]
+	var e: ULEnemy = w.spawn_enemy(kind, HOME + Vector3(10 if el else 4, 0, 0))
 	if e == null:
 		print("[strike] нет врага ", kind)
 		return
 	e.hp = 100000.0
 	e.set_meta("hp", 100000.0)
+	_boss_calm(e)
 	e._notice(w.player.global_position)
 	var sm := BCStrikeMeter.new(e, w.player, w.rig)
 	var n := 0
@@ -467,7 +505,7 @@ static func _strike(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
 			sec = float(a.substr(9))
 		elif a.begins_with("--as-clip="):
 			clips = Array(a.substr(10).split(","))     # только эти удары, по очереди (разбор клипов)
-		elif a == "--as-raw=1" and e.rig.hands != null:
+		elif a == "--as-raw=1" and e.rig != null and e.rig.hands != null:
 			# «как было»: без доворота корпуса, рывка и когтей на цель — для снимков до/после
 			e.rig.hands.lean_max = 0.0
 			e.rig.hands.head_lean_max = 0.0
@@ -479,7 +517,7 @@ static func _strike(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
 			walk = float(a.substr(10))                   # герой не стоит, а уходит по кругу с этой долей скорости
 	var d := Vector3(0, 0, 1)
 	for cl in clips:
-		if clips.size() > 1 and not e.def.get("attacks", []).any(func(x: Dictionary) -> bool: return String(x.clip) == String(cl)):
+		if clips.size() > 1 and e.rig != null and not e.def.get("attacks", []).any(func(x: Dictionary) -> bool: return String(x.clip) == String(cl)):
 			continue
 		e.force_clip = String(cl)
 		var t := 0.0
@@ -508,8 +546,197 @@ static func _strike(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
 		rows.append(r)
 		print("[strike] " + r)
 	var ms := sm.missed()
+	if e is ULElite:
+		print("[strike] %s: промахов по правилу Элиты %d (%s)" % [kind, (e as ULElite).misses, (e as ULElite).last_miss])
+		for s0 in sm.starts:
+			print("[strike] %s: удар «%s» начат после подхода %.2f с, точка удара не доставала бы %.0f см" % [kind, s0.atk, float(s0.get("close", 0.0)), float(s0.get("gap0", 0.0)) * 100.0])
 	print("[strike] %s: начато ударов %d, с уроном %d, без урона %d" % [kind, sm.starts.size(), sm.hits.size(), ms.size()])
 	for s in ms:
 		print("[strike] %s: удар «%s» без урона (t=%.1f)" % [kind, s.atk, float(s.t)])
+	w.clear_enemies()
+	w.hp = w.HP_MAX
+
+
+## Мутировавшая Элита: бой сразу (арена не нужна), особые приёмы (топот, рывок, хвост, призыв) не мешают замеру
+## укуса, лап и заноса тела
+static func _boss_calm(e: ULEnemy) -> void:
+	if e is ULMutElite:
+		var me := e as ULMutElite
+		me.fight = true
+		for k in me._cd:
+			me._cd[k] = 1e9
+
+
+## Элита и Мутировавшая Элита: занос тела четвероногого — сама по себе (стоит, бродит), в погоне за героем,
+## бегущим по кругу (галоп, развороты), и в ударе
+static func _quad(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
+	w.clear_enemies()
+	await _arm(w, "")
+	w.player.velocity = Vector3.ZERO
+	w.player.global_position = HOME + Vector3(-40, 0, 0)
+	var e := w.spawn_enemy(kind, HOME + Vector3(10, 0, 0)) as ULElite
+	if e == null:
+		print("[quad] нет врага ", kind)
+		return
+	e.hp = 100000.0
+	e.set_meta("hp", 100000.0)
+	var m := BCQuadMeter.new(e, e.skel)
+	var mw := BCQuadMeter.new(e, e.skel)
+	var t := 0.0
+	var wt := 0.0
+	while t < 8.0:
+		if st.get("cam") != null:
+			_cam_far(st, e)
+		await w.get_tree().process_frame
+		var dt: float = w.get_process_delta_time()
+		t += dt
+		if String(e.state) == "wander" and e._sp > 0.3:
+			mw.sample(dt)
+			wt += dt
+		else:
+			m.sample(dt)
+		if t >= 2.0 and t - dt < 2.0:
+			await _shot(w, st, "quad_%s_idle" % kind)
+	_putq(rows, st, m, "%s / стоит" % kind)
+	if wt > 1.0:
+		_putq(rows, st, mw, "%s / шаг (%.1f с)" % [kind, wt], true)
+	# погоня: герой бежит по кругу
+	_boss_calm(e)
+	w.player.global_position = e.global_position + Vector3(-12, 0, 0)
+	w.player.global_position.y = HOME.y
+	e._notice(w.player.global_position)
+	var mc := BCQuadMeter.new(e, e.skel)
+	var ma := BCQuadMeter.new(e, e.skel)
+	var d := Vector3(0, 0, 1)
+	t = 0.0
+	var dt2 := 0.0
+	var ch := 0.0
+	var at := 0.0
+	var shots := 0
+	w._auto_k = 0.6
+	while t < 10.0:
+		d = d.rotated(Vector3.UP, deg_to_rad(40.0) * dt2)
+		w._auto = [w.player.global_position + d * 30.0]
+		if st.get("cam") != null:
+			_cam_far(st, e)
+		await w.get_tree().process_frame
+		dt2 = w.get_process_delta_time()
+		t += dt2
+		var s := String(e.state)
+		if s == "chase" and e._sp > 3.4:
+			mc.sample(dt2)
+			ch += dt2
+			if shots < 2 and ch > 1.0 + shots * 0.8:
+				await _shot(w, st, "quad_%s_run_%d" % [kind, shots])
+				shots += 1
+		elif s == "attack":
+			ma.sample(dt2)
+			at += dt2
+	w._auto = []
+	if ch > 0.5:
+		_putq(rows, st, mc, "%s / галоп (%.1f с)" % [kind, ch], true)
+	# удар: герой стоит
+	w.player.velocity = Vector3.ZERO
+	t = 0.0
+	while t < 8.0:
+		if st.get("cam") != null:
+			_cam_far(st, e)
+		await w.get_tree().process_frame
+		var dt3: float = w.get_process_delta_time()
+		t += dt3
+		if String(e.state) == "attack":
+			ma.sample(dt3)
+			at += dt3
+	if at > 0.0:
+		_putq(rows, st, ma, "%s / удар (%.1f с)" % [kind, at])
+	print("[quad] %s: самый быстрый поворот корпуса %.0f°/с, состояние %s" % [kind, e.turn_max, e.state])
+	w.clear_enemies()
+	w.hp = w.HP_MAX
+
+
+static func _putq(rows: Array, st: Dictionary, m: BCQuadMeter, tag: String, turning := false) -> void:
+	var r := m.row(tag, turning)
+	rows.append(r)
+	print("[quad] " + r)
+	print("[quad]   лапы: " + m.paws())
+	if not m.faults(turning).is_empty():
+		st.bad = int(st.bad) + 1
+
+
+static func _cam_far(st: Dictionary, b: Node3D) -> void:
+	var c: Camera3D = st.cam
+	var f := b.global_transform.basis.z
+	f.y = 0.0
+	f = f.normalized()
+	var side := Vector3(f.z, 0.0, -f.x)
+	c.look_at_from_position(b.global_position + side * 8.0 - f * 2.0 + Vector3.UP * 3.5, b.global_position + Vector3.UP * 1.3, Vector3.UP)
+	c.current = true
+
+
+## Главарь муров, удар ногой: герой стоит перед ним на 1,2 / 1,8 / 2,4 м (дальше 2,4 удар не начинается),
+## по два удара на каждое место. Пока удар не начат, герой держится на этом расстоянии (главарь держит дистанцию
+## и может отходить). Замер — где стопа относительно тела героя в миг урона (BCStrikeMeter, сигнал melee).
+static func _kick(w: Node, rows: Array, st: Dictionary) -> void:
+	w.clear_enemies()
+	await _arm(w, "")
+	w.player.velocity = Vector3.ZERO
+	w.player.global_position = HOME
+	var e := w.spawn_enemy("mur_boss", HOME + Vector3(3, 0, 0)) as ULMur
+	if e == null:
+		print("[strike] нет главаря")
+		return
+	e.hp = 100000.0
+	e.set_meta("hp", 100000.0)
+	e._notice(w.player.global_position)
+	var sm := BCStrikeMeter.new(e, w.player, w.rig)
+	var dists := [1.2, 1.8, 2.4]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-kd="):
+			dists = Array(a.substr(8).split(",")).map(func(x: String) -> float: return float(x))
+	# освоиться: заметил, развернулся
+	var t := 0.0
+	while t < 1.5:
+		await w.get_tree().process_frame
+		t += w.get_process_delta_time()
+	var n := 0
+	for dd in dists:
+		for rep in 2:
+			var f := Vector3(sin(e.rotation.y), 0, cos(e.rotation.y))
+			w.player.global_position = Vector3(e.global_position.x, HOME.y, e.global_position.z) + f * float(dd)
+			w.player.velocity = Vector3.ZERO
+			e._kick_cd = 0.0
+			var n0: int = sm.hits.size() + sm.whiffs.size()
+			t = 0.0
+			var after := -1.0
+			while t < 5.0:
+				var ph := String(e.phase)
+				# пока главарь не начал подходить на удар (или бить) — герой на месте dd (главарь держит дистанцию)
+				if after < 0.0 and not ph.begins_with("sp_kick") and e._kick_go <= 0.0:
+					var to: Vector3 = w.player.global_position - e.global_position
+					to.y = 0.0
+					if absf(to.length() - float(dd)) > 0.05 and to.length() > 0.05:
+						w.player.global_position = Vector3(e.global_position.x, HOME.y, e.global_position.z) + to.normalized() * float(dd)
+				if st.get("cam") != null:
+					_cam_side(st, w.player, e)
+				await w.get_tree().process_frame
+				var dt: float = w.get_process_delta_time()
+				t += dt
+				sm.sample(dt)
+				if after < 0.0 and sm.hits.size() + sm.whiffs.size() > n0:
+					after = t
+					n += 1
+					await _shot(w, st, "kick_%d_%.1f" % [n, float(dd)])
+				if after >= 0.0 and t - after > 0.3:
+					break
+	for h in sm.hits:
+		if not sm.judge(h).ok:
+			st.bad = int(st.bad) + 1
+	for h in sm.whiffs:
+		st.bad = int(st.bad) + 1
+		print("[strike] главарь: удар ногой мимо по правилу мира (герой в %.2f м)" % float(h.dist))
+	for r in sm.rows("mur_boss"):
+		rows.append(r)
+		print("[strike] " + r)
+	print("[strike] mur_boss: начато ударов ногой %d, с уроном %d, мимо %d" % [sm.starts.size(), sm.hits.size(), sm.whiffs.size()])
 	w.clear_enemies()
 	w.hp = w.HP_MAX
