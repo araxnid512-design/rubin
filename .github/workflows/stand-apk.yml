@@ -93,7 +93,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           R="${{ github.repository }}"
-          BN=$(grep -o 'Сборка [0-9]*' stand/tools/apk_build.txt | head -1)
+          BN=$(grep -o 'Сборка [0-9]*' stand/tools/apk_build.txt | sort -t' ' -k2 -n | tail -1)
           if ! gh release view stiks --repo "$R" > /dev/null 2>&1; then
             gh release create stiks --repo "$R" --target "${GITHUB_SHA}" --title "Стикс: Человеческий улей — APK" --notes "APK для телефона."
           fi
