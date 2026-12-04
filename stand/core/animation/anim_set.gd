@@ -194,8 +194,21 @@ static func build(skel: Skeleton3D, ap_root: Node, cfg: Dictionary, scale: float
 					mirror_fwd = rr[1]
 				break
 	floor_probe = OS.get_environment("UL_FLOOR_PROBE") == "1"
+	# поправки своего набора (папка набора, steady.json): {"*": {…}, "клип": {…}} — дописываются к описанию клипа
+	# (например, у лоторейщика корпус во всех клипах завален вбок — roll_mean_k для всех)
+	var own := {}
+	if FileAccess.file_exists(set_dir + "/steady.json"):
+		var j: Variant = JSON.parse_string(FileAccess.get_file_as_string(set_dir + "/steady.json"))
+		if j is Dictionary:
+			own = j
 	for clip_name in clips:
 		var c: Dictionary = clips[clip_name]
+		if not own.is_empty():
+			c = c.duplicate()
+			if own.has("*"):
+				c.merge(own["*"], true)
+			if own.has(clip_name):
+				c.merge(own[clip_name], true)
 		var src: Animation = null
 		var src_path := ""
 		for spec in c.get("src", []):
@@ -236,6 +249,8 @@ static func build(skel: Skeleton3D, ap_root: Node, cfg: Dictionary, scale: float
 			_flatten_root(a, skel, root_bone, a.length * 2.0)
 		if c.has("hip_k"):
 			_hip_scale(a, skel, root_bone, float(c.hip_k))
+		if c.has("roll_k") or c.has("arm_k") or c.has("roll_mean_k"):
+			_steady(a, skel, root_bone, dir, float(c.get("roll_k", 1.0)), float(c.get("arm_k", 1.0)), float(c.get("arm_base", 12.0)), String(clip_name), float(c.get("roll_mean_k", 1.0)))
 		if c.get("mirror", false):
 			a = _mirror(a, skel, mirror_fwd)
 		if c.get("level", false):
@@ -697,6 +712,138 @@ static func _level(a: Animation, skel: Skeleton3D, root_bone: String) -> void:
 			sm += d[kk] * ww
 			w += ww
 		a.track_set_key_value(track, k, (a.track_get_key_value(track, k) as Vector3) + up * (sm / w))
+
+
+## Поза клипа a в момент t — на скелете (tracks — [дорожка, кость, тип])
+static func _pose_at(a: Animation, skel: Skeleton3D, tracks: Array, t: float) -> void:
+	for q in tracks:
+		if int(q[2]) == Animation.TYPE_POSITION_3D:
+			skel.set_bone_pose_position(int(q[1]), a.position_track_interpolate(int(q[0]), t))
+		elif int(q[2]) == Animation.TYPE_ROTATION_3D:
+			skel.set_bone_pose_rotation(int(q[1]), a.rotation_track_interpolate(int(q[0]), t))
+
+
+## «Тело не заносит»: бег Tripo валит корпус то влево, то вправо (голова от таза — до ±11°) и размахивает руками
+## в стороны — со спины персонаж мотается. roll_k — крен корпуса вбок (вокруг оси хода, линия поясница → голова)
+## от своего среднего ×roll_k, сам средний крен — ×roll_mean_k (mean_k): доворот у поясницы (Waist), грудь, руки и
+## голова идут за ней. arm_k — отвод плеча
+## в сторону сверх arm_base градусов ×arm_k (доворот плечевой кости вокруг оси хода; мах вперёд-назад не
+## трогается). dir — направление хода (из _strip_root). UL_CLIP_PROBE=1 — печать замеров до и после.
+static func _steady(a: Animation, skel: Skeleton3D, root_bone: String, dir: Vector3, roll_k: float, arm_k: float, arm_base: float, nm := "", mean_k := 1.0) -> void:
+	var wb := skel.find_bone("Waist")
+	var hb := skel.find_bone("Head")
+	if wb < 0 or hb < 0 or a.length <= 0.0:
+		return
+	var up := Vector3.UP
+	if dir == Vector3.ZERO:
+		# стойка, удар (без хода): «вперёд» — по исходной позе (бёдра, носок)
+		var lt := skel.find_bone("L_Thigh")
+		var rt := skel.find_bone("R_Thigh")
+		if lt < 0 or rt < 0:
+			return
+		var sv := skel.get_bone_global_rest(lt).origin - skel.get_bone_global_rest(rt).origin
+		sv.y = 0.0
+		dir = sv.cross(up)
+		var lf := skel.find_bone("L_Foot")
+		var ltb := skel.find_bone("L_ToeBase")
+		if lf >= 0 and ltb >= 0 and (skel.get_bone_global_rest(ltb).origin - skel.get_bone_global_rest(lf).origin).dot(dir) < 0.0:
+			dir = -dir
+		if dir.length() < 1e-5:
+			return
+	var fwd := (dir - up * dir.dot(up)).normalized()
+	var side := up.cross(fwd).normalized()          # влево от хода
+	var tracks: Array = []
+	var rtr := {}                                    # кость → дорожка поворота
+	for tr in a.get_track_count():
+		var b2 := skel.find_bone(String(a.track_get_path(tr)).get_slice(":", 1))
+		if b2 >= 0:
+			tracks.append([tr, b2, a.track_get_type(tr)])
+			if a.track_get_type(tr) == Animation.TYPE_ROTATION_3D:
+				rtr[b2] = tr
+	if not rtr.has(wb):
+		return
+	var saved: Array = []
+	for i in skel.get_bone_count():
+		saved.append([skel.get_bone_pose_position(i), skel.get_bone_pose_rotation(i)])
+	var probe := OS.get_environment("UL_CLIP_PROBE") == "1"
+	var roll_of := func() -> float:
+		var v := skel.get_bone_global_pose(hb).origin - skel.get_bone_global_pose(wb).origin
+		return rad_to_deg(atan2(v.dot(side), v.dot(up)))
+	var arm_of := func(s: String) -> float:
+		var ub := skel.find_bone(s + "_Upperarm")
+		var fb := skel.find_bone(s + "_Forearm")
+		if ub < 0 or fb < 0:
+			return 0.0
+		var u := (skel.get_bone_global_pose(fb).origin - skel.get_bone_global_pose(ub).origin).normalized()
+		var out := side if s == "L" else -side
+		return rad_to_deg(asin(clampf(u.dot(out), -1.0, 1.0)))      # уход плеча из плоскости хода (мах вперёд-назад — 0)
+	var stat := func() -> String:
+		var r := [INF, -INF, INF, -INF, INF, -INF]
+		var t := 0.0
+		while t < a.length:
+			_pose_at(a, skel, tracks, t)
+			var vv: Array = [roll_of.call(), arm_of.call("L"), arm_of.call("R")]
+			for j in 3:
+				r[j * 2] = minf(r[j * 2], vv[j])
+				r[j * 2 + 1] = maxf(r[j * 2 + 1], vv[j])
+			t += 1.0 / 30.0
+		return "крен %+.0f…%+.0f°, левое плечо в сторону %+.0f…%+.0f°, правое %+.0f…%+.0f°" % r
+	var before := String(stat.call()) if probe else ""
+	if roll_k < 0.999 or mean_k < 0.999:
+		var tw: int = rtr[wb]
+		var n := a.track_get_key_count(tw)
+		var rolls: PackedFloat32Array = []
+		for k in n:
+			_pose_at(a, skel, tracks, a.track_get_key_time(tw, k))
+			rolls.append(roll_of.call())
+		var m := 0.0
+		for v in rolls:
+			m += v
+		m /= maxf(n, 1)
+		var pw := skel.get_bone_parent(wb)
+		for k in n:
+			_pose_at(a, skel, tracks, a.track_get_key_time(tw, k))
+			var pq := skel.get_bone_global_pose(pw).basis.get_rotation_quaternion() if pw >= 0 else Quaternion.IDENTITY
+			# поворот вокруг оси хода на -Δ: линия поясница → голова — к среднему крену (и сам средний крен ×mean_k:
+			# корпус, заваленный вбок всё время, выпрямляется)
+			var rq := Quaternion(fwd, deg_to_rad((rolls[k] - m) * (1.0 - roll_k) + m * (1.0 - mean_k)))
+			var lq: Quaternion = a.track_get_key_value(tw, k)
+			a.track_set_key_value(tw, k, (pq.inverse() * rq * pq * lq).normalized())
+	if arm_k < 0.999:
+		for s in ["L", "R"]:
+			var ub := skel.find_bone(s + "_Upperarm")
+			if ub < 0 or not rtr.has(ub):
+				continue
+			var tu: int = rtr[ub]
+			var pu := skel.get_bone_parent(ub)
+			var sg := 1.0 if s == "L" else -1.0
+			for k in a.track_get_key_count(tu):
+				_pose_at(a, skel, tracks, a.track_get_key_time(tu, k))
+				var ab: float = arm_of.call(s)
+				if ab <= arm_base:
+					continue
+				# плечо — в плоскости «в сторону — вниз» (поперёк хода) под углом φ к отвесу, длина проекции r;
+				# уход из плоскости хода ψ = asin(r·sin φ). Нужный ψ' = база + k·(ψ − база) → φ' = asin(sin ψ' / r)
+				var u := (skel.get_bone_global_pose(skel.find_bone(s + "_Forearm")).origin - skel.get_bone_global_pose(ub).origin).normalized()
+				var out := side * sg
+				var r := Vector2(u.dot(out), -u.dot(up)).length()
+				if r < 0.05:
+					continue
+				var phi := atan2(u.dot(out), -u.dot(up))
+				var want := deg_to_rad(arm_base + (ab - arm_base) * arm_k)
+				var phi2 := asin(clampf(sin(want) / r, -1.0, 1.0))
+				if -u.dot(up) < 0.0:
+					phi2 = PI - phi2                          # рука выше плеча — та же ветвь
+				var pq := skel.get_bone_global_pose(pu).basis.get_rotation_quaternion() if pu >= 0 else Quaternion.IDENTITY
+				# вокруг оси хода: у левой руки «+» — от тела, у правой — наоборот
+				var rq := Quaternion(fwd, sg * (phi2 - phi))
+				var lq: Quaternion = a.track_get_key_value(tu, k)
+				a.track_set_key_value(tu, k, (pq.inverse() * rq * pq * lq).normalized())
+	if probe:
+		print("[steady] %s: было %s; стало %s" % [nm, before, stat.call()])
+	for i in skel.get_bone_count():
+		skel.set_bone_pose_position(i, saved[i][0])
+		skel.set_bone_pose_rotation(i, saved[i][1])
 
 
 static func _floor_apply(a: Animation, skel: Skeleton3D, root_bone: String, shift: float) -> void:

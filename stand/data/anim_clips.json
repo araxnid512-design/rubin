@@ -93,7 +93,9 @@
 			"speed": 4.22,
 			"phase": 0.233,
 			"strides": 2.0,
-			"root_smooth": 0.625
+			"root_smooth": 0.625,
+			"roll_k": 0.45,
+			"arm_k": 0.4
 		},
 		"start": {
 			"src": [

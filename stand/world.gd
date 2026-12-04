@@ -24807,6 +24807,10 @@ func _run_test() -> void:
 		print("[inv] итог: ошибок %d" % _fails)
 		get_tree().quit()
 		return
+	if test == "bodyaudit":
+		await BCBodyAudit.run(self)
+		get_tree().quit()
+		return
 	if test == "animaudit":
 		await _anim_audit()
 		get_tree().quit()

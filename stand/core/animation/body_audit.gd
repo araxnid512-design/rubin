@@ -1,0 +1,365 @@
+class_name BCBodyAudit
+extends RefCounted
+## Проверка «заноса» тела (--as-test=bodyaudit): герой с пустыми руками, с автоматом и с пистолетом проходит
+## отрезки — стойка, лёгкий бег, бег, разворот на 90° и 180°, остановка, бег по кругу; с оружием ещё прицел
+## стоя, прицельный шаг вперёд, влево, вправо, назад, огонь стоя и с шагом вбок. Затем враги: мур в дозоре и в
+## бою, пустыш, лоторейщик и Рубер — в погоне за героем, бегущим по кругу, и в ударе. Замеры — BCBodyMeter.
+##   [--as-arm=none,ak74m,tt] [--as-who=hero,mur,monsters] [--as-kinds=infected,lottery,ruber]
+##   [--as-out=папка] — таблица bodyaudit.tsv, графики хода таза и головы (bodyaudit_<…>.csv)
+##   [--as-shots=1] — кадры камерой сзади (отрезки бег, разворот 90°, по кругу, прицел влево) в папку
+## Итог — «[body] итог: замечаний N».
+
+const HOME := Vector3(-30, 0.05, 40)
+
+
+static func _args() -> Dictionary:
+	var r := {"arm": ["", "ak74m", "tt"], "who": ["hero", "mur", "monsters"], "kinds": ["infected", "lottery", "ruber"], "shots": false}
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--as-arm="):
+			r.arm = []
+			for s in a.substr(9).split(","):
+				r.arm.append("" if s == "none" else s)
+		elif a.begins_with("--as-who="):
+			r.who = Array(a.substr(9).split(","))
+		elif a.begins_with("--as-kinds="):
+			r.kinds = Array(a.substr(11).split(","))
+		elif a == "--as-shots=1":
+			r.shots = true
+	return r
+
+
+static func run(w: Node) -> void:
+	var args := _args()
+	w.hp_lock = true
+	var outd: String = w.out
+	DirAccess.make_dir_recursive_absolute(outd)
+	var rows: Array = [BCBodyMeter.HEAD]
+	var st := {"bad": 0, "shots": bool(args.shots), "cam": null}
+	if bool(args.shots):
+		var c := Camera3D.new()
+		c.fov = 34.0
+		w.add_child(c)
+		st.cam = c
+	if "stride" in args.who:
+		# только скорости шага клипов: герой, мур, монстры
+		clip_speeds(w.rig, "герой")
+		for k in ["mur_ak"] + args.kinds:
+			var e: ULEnemy = w.spawn_enemy(String(k), HOME + Vector3(9, 0, 0))
+			await w.get_tree().create_timer(0.3).timeout
+			clip_speeds(e.rig, String(k))
+			w.clear_enemies()
+	if "hero" in args.who:
+		for id in args.arm:
+			await _hero(w, String(id), rows, st)
+	if "mur" in args.who:
+		await _enemy(w, "mur_ak", rows, st)
+	if "monsters" in args.who:
+		for k in args.kinds:
+			await _enemy(w, String(k), rows, st)
+	var f := FileAccess.open(outd + "/bodyaudit.tsv", FileAccess.WRITE)
+	if f != null:
+		f.store_string("\n".join(rows) + "\n")
+	print("[body] итог: замечаний %d" % int(st.bad))
+
+
+## «Родная» скорость шага клипов передвижения: клип играется на месте прямо на скелете (без дерева и поправок),
+## опорная стопа (носок не выше 2 см над самым низким за цикл) уходит назад — её скорость по земле (медиана)
+## и есть скорость, при которой стопы не скользят. Сравнивается со скоростью, под которую игра подгоняет темп
+## (описание клипа × длина шага персонажа). Печать: [stride] кто клип: описано … м/с, стопы … м/с (×отношение).
+static func clip_speeds(rig: BCCharacter, tag: String) -> Dictionary:
+	var res := {}
+	var sk := rig.skel
+	var on := rig.tree.active if rig.tree != null else false
+	if rig.tree != null:
+		rig.tree.active = false
+	var saved: Array = []
+	for i in sk.get_bone_count():
+		saved.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i)])
+	var sc := sk.global_transform.basis.get_scale().x
+	var toes := []
+	for fn in ["L_ToeBase", "R_ToeBase"]:
+		if sk.find_bone(fn) >= 0:
+			toes.append(sk.find_bone(fn))
+	for n in ["walk", "run", "r_walk", "r_run", "walk_back", "strafe_left", "strafe_right", "crouch_walk"]:
+		if not rig.info.has(n) or toes.size() < 2:
+			continue
+		var an: Animation = rig.ap.get_animation("bc/" + n)
+		if an == null or an.length <= 0.0:
+			continue
+		var tracks: Array = []
+		for ti in an.get_track_count():
+			var bi := sk.find_bone(String(an.track_get_path(ti)).get_slice(":", 1))
+			if bi >= 0:
+				tracks.append([ti, bi, an.track_get_type(ti)])
+		var dt := 1.0 / 60.0
+		var pts: Array = []
+		var t := 0.0
+		var lo := INF
+		while t < an.length:
+			BCAnimSet._pose_at(an, sk, tracks, t)
+			var row := []
+			for b in toes:
+				var p: Vector3 = sk.get_bone_global_pose(b).origin * sc
+				row.append(p)
+				lo = minf(lo, p.y)
+			pts.append(row)
+			t += dt
+		# опорная — нижняя из двух стоп, у земли (до 2 см над самым низким) и уходит назад против хода; волочащаяся
+		# стопа в начале переноса тоже у земли, но идёт вперёд — она не считается
+		var dirv: Vector3 = rig.info[n].get("dir", Vector3.ZERO) * sc
+		dirv.y = 0.0
+		dirv = dirv.normalized()
+		var sp: PackedFloat32Array = []
+		for i in range(1, pts.size()):
+			var j := 0 if (pts[i][0] as Vector3).y <= (pts[i][1] as Vector3).y else 1
+			var a: Vector3 = pts[i - 1][j]
+			var b: Vector3 = pts[i][j]
+			if a.y < lo + 0.02 and b.y < lo + 0.02:
+				var v := Vector3(b.x - a.x, 0.0, b.z - a.z) / dt
+				if dirv == Vector3.ZERO:
+					sp.append(v.length())
+				elif v.dot(dirv) < 0.0:
+					sp.append(-v.dot(dirv))
+		if sp.is_empty():
+			continue
+		sp.sort()
+		var feet := sp[sp.size() / 2]
+		var decl := float(rig.info[n].speed) * rig.speed_k
+		res[n] = [decl, feet]
+		print("[stride] %s %s: описано %.2f м/с, стопы %.2f м/с (×%.2f), длина %.2f с" % [tag, n, decl, feet, feet / maxf(decl, 0.01), an.length])
+	for i in sk.get_bone_count():
+		sk.set_bone_pose_position(i, saved[i][0])
+		sk.set_bone_pose_rotation(i, saved[i][1])
+	if rig.tree != null:
+		rig.tree.active = on
+	return res
+
+
+static func _arm(w: Node, id: String) -> void:
+	w.inv.from_dict({})
+	if id != "":
+		var d: Dictionary = ULItems.get_def(id)
+		var slot := "primary" if String(d.kind) == "primary" else "pistol"
+		w.inv.set(slot, ULItems.make(id))
+		w.inv.get(slot).mag = int(d.get("mag", 1))
+		w.inv.add(ULItems.make(String(d.ammo), int(d.get("mag", 1)) * 6))
+		w.inv.hand = slot
+	w._aim_t = 99.0
+	w._apply_gear()
+	if id != "":
+		await w._wait_drawn()
+	else:
+		await w.get_tree().create_timer(0.6).timeout
+
+
+## камера сзади-сверху от персонажа (видно, как тело уходит вбок)
+static func _cam(st: Dictionary, b: Node3D) -> void:
+	var c: Camera3D = st.cam
+	var f := b.global_transform.basis.z
+	f.y = 0.0
+	f = f.normalized()
+	c.look_at_from_position(b.global_position - f * 3.4 + Vector3.UP * 1.7, b.global_position + Vector3.UP * 0.95, Vector3.UP)
+	c.current = true
+
+
+static func _shot(w: Node, st: Dictionary, name: String) -> void:
+	if not bool(st.shots) or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	w.get_viewport().get_texture().get_image().save_png("%s/%s.png" % [w.out, name])
+
+
+## один отрезок героя. pre — [секунды, направление] разгона перед замером (не меряется)
+static func _phase(w: Node, m: BCBodyMeter, sec: float, dirv: Vector3, k: float, opt := {}) -> void:
+	var aim: bool = opt.get("aim", false)
+	var fire: bool = opt.get("fire", false)
+	var turn: float = opt.get("turn", 0.0)
+	var shots: Array = opt.get("shots", [])
+	var st: Dictionary = opt.get("st", {})
+	var pre: Array = opt.get("pre", [])
+	w._auto_k = k
+	if not pre.is_empty():
+		var t0 := 0.0
+		while t0 < float(pre[0]):
+			w._auto = [w.player.global_position + (pre[1] as Vector3) * 30.0]
+			if aim:
+				w._aim_t = 0.0
+			await w.get_tree().process_frame
+			t0 += w.get_process_delta_time()
+	m.reset()
+	var t := 0.0
+	var d := dirv
+	var dt := 0.0
+	var si := 0
+	while t < sec:
+		if turn != 0.0:
+			d = d.rotated(Vector3.UP, deg_to_rad(turn) * dt)
+		w._auto = [w.player.global_position + d * 30.0] if d != Vector3.ZERO else []
+		if aim:
+			w._aim_t = 0.0
+		if fire and w._hand_item() != null:
+			w._hud_touch[99] = "fire"
+			w._hand_item().mag = maxi(int(w._hand_item().get("mag", 0)), 3)
+		if st.get("cam") != null:
+			_cam(st, w.player)
+		await w.get_tree().process_frame
+		dt = w.get_process_delta_time()
+		t += dt
+		m.sample(dt, aim and d != Vector3.ZERO)
+		if si < shots.size() and t >= float(shots[si][0]):
+			await _shot(w, st, String(shots[si][1]))
+			si += 1
+	w._hud_touch.erase(99)
+	w._auto = []
+
+
+static func _put(w: Node, rows: Array, st: Dictionary, m: BCBodyMeter, tag: String, side := false) -> void:
+	var r := m.row(tag, side)
+	rows.append(r)
+	print("[body] " + r)
+	if not m.faults(side).is_empty():
+		st.bad = int(st.bad) + 1
+	var f := FileAccess.open("%s/bodyaudit_%s.csv" % [w.out, tag.replace(" ", "_").replace("/", "_")], FileAccess.WRITE)
+	if f != null:
+		for s in m.series:
+			f.store_line("%.3f,%.4f,%.4f,%.2f" % s)
+
+
+static func _hero(w: Node, id: String, rows: Array, st: Dictionary) -> void:
+	w.clear_enemies()
+	var nm := id if id != "" else "руки"
+	if id == "":
+		clip_speeds(w.rig, "герой")
+	var m := BCBodyMeter.new(w.player, w.rig)
+	var X := Vector3(1, 0, 0)
+	var Z := Vector3(0, 0, 1)
+	var plan := [
+		["стойка", 2.0, Vector3.ZERO, 0.0, {}],
+		["лёгкий бег", 2.4, X, 0.15, {}],
+		["бег", 2.4, X, 1.0, {"shots": [[0.6, "run_a"], [0.75, "run_b"], [0.9, "run_c"], [1.05, "run_d"]]}],
+		["разворот 90", 1.4, Z, 1.0, {"pre": [1.0, X], "shots": [[0.05, "t90_a"], [0.15, "t90_b"], [0.3, "t90_c"], [0.5, "t90_d"]]}],
+		["разворот 180", 1.4, -X, 1.0, {"pre": [1.0, X]}],
+		["остановка", 1.2, Vector3.ZERO, 0.0, {"pre": [1.0, X]}],
+		["по кругу", 3.0, X, 1.0, {"turn": 120.0, "shots": [[1.0, "circ_a"], [1.4, "circ_b"], [1.8, "circ_c"], [2.2, "circ_d"]]}],
+	]
+	if id != "":
+		plan += [
+			["прицел стоя", 1.6, Vector3.ZERO, 0.0, {"aim": true}],
+			["прицел вперёд", 2.0, X, 1.0, {"aim": true}],
+			["прицел влево", 2.0, -Z, 1.0, {"aim": true, "side": true, "shots": [[0.6, "sl_a"], [0.8, "sl_b"], [1.0, "sl_c"], [1.2, "sl_d"]]}],
+			["прицел вправо", 2.0, Z, 1.0, {"aim": true, "side": true}],
+			["прицел назад", 2.0, -X, 1.0, {"aim": true, "side": true}],
+			["огонь стоя", 1.6, Vector3.ZERO, 0.0, {"aim": true, "fire": true}],
+			["огонь вбок", 2.0, -Z, 1.0, {"aim": true, "fire": true, "side": true}],
+		]
+	for p in plan:
+		w.player.global_position = HOME
+		w.player.rotation.y = PI * 0.5
+		w.player.velocity = Vector3.ZERO
+		if p[0] == "стойка":
+			await _arm(w, id)
+		else:
+			await w.get_tree().create_timer(0.5).timeout
+		var opt: Dictionary = (p[4] as Dictionary).duplicate()
+		opt["st"] = st
+		var sh: Array = []
+		for s in opt.get("shots", []):
+			sh.append([s[0], "body_%s_%s" % [nm, s[1]]])
+		opt["shots"] = sh
+		await _phase(w, m, float(p[1]), p[2], float(p[3]), opt)
+		_put(w, rows, st, m, "%s / %s" % [nm, p[0]], bool(opt.get("side", false)))
+
+
+## враг: стоит или в дозоре; погоня за героем, бегущим по кругу; удар (герой стоит рядом)
+static func _enemy(w: Node, kind: String, rows: Array, st: Dictionary) -> void:
+	w.clear_enemies()
+	await _arm(w, "")
+	w.player.global_position = HOME
+	w.player.velocity = Vector3.ZERO
+	var e: ULEnemy = w.spawn_enemy(kind, HOME + Vector3(9, 0, 0))
+	if e == null:
+		print("[body] нет врага ", kind)
+		return
+	e.hp = 100000.0
+	e.set_meta("hp", 100000.0)
+	clip_speeds(e.rig, kind)
+	var m := BCBodyMeter.new(e, e.rig)
+	var ma := BCBodyMeter.new(e, e.rig)
+	var mc := BCBodyMeter.new(e, e.rig)
+	var nm := kind
+	if e is ULMur:
+		(e as ULMur).patrol = PackedVector3Array([HOME + Vector3(9, 0, 0), HOME + Vector3(9, 0, 9), HOME + Vector3(16, 0, 9), HOME + Vector3(16, 0, 0)])
+		w.player.global_position = HOME + Vector3(-40, 0, 0)
+	# 1) сам по себе (стоит, бродит, дозор) — 4 с, герой далеко
+	else:
+		w.player.global_position = HOME + Vector3(-40, 0, 0)
+	m.reset()
+	var t := 0.0
+	while t < 4.0:
+		if st.get("cam") != null:
+			_cam(st, e)
+		await w.get_tree().process_frame
+		var dt: float = w.get_process_delta_time()
+		t += dt
+		m.sample(dt)
+		if is_equal_approx(snappedf(t, 0.5), 2.0) and t < 2.05:
+			await _shot(w, st, "body_%s_idle" % nm)
+	_put(w, rows, st, m, "%s / сам по себе" % nm)
+	# 2) погоня: герой бежит по кругу радиусом ~4 м, враг заметил
+	w.player.global_position = e.global_position + Vector3(-7, 0, 0)
+	w.player.global_position.y = HOME.y
+	e._notice(w.player.global_position)
+	m.reset()
+	ma.reset()
+	mc.reset()
+	var d := Vector3(0, 0, 1)
+	t = 0.0
+	var dt2 := 0.0
+	var ch := 0.0
+	var at := 0.0
+	var shots := 0
+	w._auto_k = 0.6
+	while t < 9.0:
+		d = d.rotated(Vector3.UP, deg_to_rad(60.0) * dt2)
+		w._auto = [w.player.global_position + d * 30.0]
+		if st.get("cam") != null:
+			_cam(st, e)
+		await w.get_tree().process_frame
+		dt2 = w.get_process_delta_time()
+		t += dt2
+		var s := String(e.state)
+		if OS.get_environment("UL_BODY_DBG") == "1" and int(t * 2.0) != int((t - dt2) * 2.0):
+			var tr: AnimationTree = e.rig.tree
+			print("[bodydbg] %s t=%.1f %s v=%.2f loco=%s ts=%s move=%s speeds=%s" % [kind, t, s, Vector3(e.velocity.x, 0, e.velocity.z).length(), str(tr.get("parameters/loco/blend_position")), str(tr.get("parameters/loco_ts/scale")), str(tr.get("parameters/move/blend_amount")), str(e.rig._speeds)])
+		if OS.get_environment("UL_BODY_DBG") == "1" and e.rig.probe.pos.has("L_ToeBase"):
+			var sxx: Transform3D = e.rig.skel.global_transform
+			var lp: Vector3 = sxx * (e.rig.probe.pos.L_ToeBase as Vector3)
+			var rp: Vector3 = sxx * (e.rig.probe.pos.R_ToeBase as Vector3)
+			print("[toe] %.3f %s %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f" % [t, s, e.velocity.x, e.velocity.z, lp.x, lp.y, lp.z, rp.x, rp.y, rp.z, e.global_position.y])
+		if s == "chase" or s == "run" or (e is ULMur and s != "attack"):
+			mc.sample(dt2, e is ULMur)
+			ch += dt2
+			if shots < 4 and ch > 1.0 + shots * 0.3:
+				await _shot(w, st, "body_%s_chase_%d" % [nm, shots])
+				shots += 1
+		elif s == "attack":
+			ma.sample(dt2)
+			at += dt2
+	w._auto = []
+	_put(w, rows, st, mc, "%s / %s (%.1f с)" % [nm, "бой" if e is ULMur else "погоня", ch])
+	# 3) удар: герой стоит, враг подходит и бьёт
+	w.player.velocity = Vector3.ZERO
+	t = 0.0
+	while t < 6.0:
+		if st.get("cam") != null:
+			_cam(st, e)
+		await w.get_tree().process_frame
+		var dt3: float = w.get_process_delta_time()
+		t += dt3
+		if String(e.state) == "attack":
+			ma.sample(dt3)
+			at += dt3
+	if at > 0.0:
+		_put(w, rows, st, ma, "%s / удар (%.1f с)" % [nm, at])
+	w.clear_enemies()
+	w.hp = w.HP_MAX
