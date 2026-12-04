@@ -398,6 +398,8 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 		if _unseen > float(def.lose_s) and dist > float(def.lose):
 			state = "wander"
 			_patrol = home
+	if state != "chase":
+		_next = ""                           # удар выбирается заново при каждом подходе, старый выбор не тянется
 	match state:
 		"idle", "wander":
 			_calm_tick(delta)
@@ -416,7 +418,7 @@ func tick(delta: float, p: Vector3, can_see: bool, hero_alive: bool) -> void:
 			# (_strike_gap); не подошла за CLOSE_MAX — бьёт как есть (урон решает _strike по досягаемости)
 			var go := true
 			if _atk_left <= 0.0 and _atk_ready <= 0.0 and _can_attack(p):
-				if _next == "":
+				if _next == "" or (force_clip != "" and _next != force_clip):
 					_next = _roll(p)
 					_close_t = 0.0
 				_close_t += delta
