@@ -22,7 +22,7 @@ const VW = +(process.env.VW || 844), VH_ = +(process.env.VH || 390), DUEL = +(pr
   await tapL(g.tx + g.tw * ((ELI + 1) % 5 + 0.5), g.ty + 8); ok(await p.evaluate(e => __dbg.tab !== e && __dbg.tab !== 'all', EL), 'вкладка чужой стихии открывается для просмотра'); await D(() => { __dbg.SAVE.xp = 9; }); await tapL(g.x + g.cs * 0.5, g.y + g.cs / 2); await tapL(W - 150, 198); ok(await D(() => __dbg.SAVE.spells.length === 2 && __dbg.SAVE.xp === 9), 'чужую стихию нельзя учить, пока её маг не побеждён'); await D(() => { __dbg.SAVE.xp = 1; });
   await tapL(g.tx + g.tw * 5.5, g.ty + 8); ok(await D(() => __dbg.tab) === 'all', 'общая вкладка'); await p.screenshot({ path: SH + 'f_book.png' });
   if (DUEL) await p.evaluate(([d, e]) => { __dbg.SAVE.duel = d; __dbg.SAVE.spells = RULES.ELEMENTS[e].items.slice(); __dbg.SAVE.manaUp = 1; }, [DUEL, EL]);
-  await tapL(W - 50, 198); ok(await D(() => __dbg.scr) === 'intro', 'в бой → представление'); await p.waitForTimeout(600); await p.screenshot({ path: SH + 'f_intro.png' });
+  await tapL(W - 50, 198); ok(await D(() => __dbg.scr) === 'map', 'в бой → карта похода'); await p.waitForTimeout(700); await p.screenshot({ path: SH + 'f_map.png' }); await tapL(W / 2, 100); ok(await D(() => __dbg.scr) === 'intro', 'карта → представление'); await p.waitForTimeout(600); await p.screenshot({ path: SH + 'f_intro.png' });
   await tapL(W / 2, 100); ok(await D(() => __dbg.scr) === 'battle', 'начало дуэли'); await idle(); await p.waitForTimeout(300);
   ok(await D(() => { const w = __dbg.B.units.find(u => u.wiz && !u.side); return __dbg.sel === w.id && Object.keys(__dbg.hl.reach).length > 0; }), 'маг выбран, есть синие клетки');
   // меню

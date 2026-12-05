@@ -15,7 +15,7 @@ const { chromium } = require('playwright'); const SH = (process.env.SHOTS || req
   await D(() => { __dbg.SAVE.xp = 3; }); await tapL(g.tx + g.tw * 1.5, g.ty + 8); await tapL(g.x + g.cs * 0.5, g.y + g.cs / 2); await tapL(W - 150, 198); ok(await D(() => !__dbg.SAVE.spells.includes('crab')), 'закрытая стихия (вода) не продаётся');
   await tapL(g.tx + g.tw * 3.5, g.ty + 8); await p.screenshot({ path: SH + 'e_book.png' });
   ok(await D(() => window.__back()) === 'ok' && await D(() => __dbg.scr) === 'title', '«Назад» из книги — на заставку');
-  await D(() => __dbg.openBook()); await tapL(W - 50, 198); await p.waitForTimeout(600); await p.screenshot({ path: SH + 'e_intro.png' }); await tapL(W / 2, 100); await p.waitForTimeout(300);
+  await D(() => __dbg.openBook()); await tapL(W - 50, 198); await p.waitForTimeout(600); ok(await D(() => __dbg.scr) === 'map', 'на карте похода'); await tapL(W / 2, 100); await p.waitForTimeout(600); await p.screenshot({ path: SH + 'e_intro.png' }); await tapL(W / 2, 100); await p.waitForTimeout(300);
   ok(await D(() => { const w = __dbg.B.units.find(u => u.wiz && !u.side); return w.maxHp === 22 && w.maxMana === 18 && w.spells.length === 16 && w.spells[0] === 'skel'; }), 'в бою маг с улучшениями: 22 жизни, 18 маны, 16 заклинаний, свои — первыми');
   await p.waitForTimeout(1200); await p.screenshot({ path: SH + 'e_battle16.png' });
   const gr = await D(() => __dbg.GRID()); await tapL(gr.x + gr.cs * 1.5, gr.y + gr.cs * 7.5); ok(await D(() => __dbg.spell) === await D(() => __dbg.B.units[0].spells[15]), 'шестнадцатое заклинание нажимается в сетке');

@@ -12,12 +12,16 @@ const unit = (name, w, h, fn, o) => { reg(name, w, h, p => fn(p, 0), o); reg(nam
 A.buildSprites = function () {
   /* маги: балахон, колпак, посох с огоньком; цвет — свой у каждого */
   for (const k in ROBES) { const R = ROBES[k], beard = k === 'grey' || k === 'stone' || k === 'red' || k === 'blue' || k === 'gold', orb = k === 'blue' || k === 'ice' || k === 'cyan' ? C.cyan : k === 'purple' || k === 'grey' ? C.purple : k === 'green' || k === 'stone' ? C.lime : k === 'gold' ? C.red : C.gold;
-    unit('wiz_' + k, 24, 30, (p, f) => { p.ball(24, 56, 9, 2.6, R, { k: -0.3 }); p.poly([[15 - f, 56], [33 + f, 56], [29, 30], [19, 30]], (x, y) => R[x < 20 ? 3 : x > 28 ? 1 : 2]);
-      p.inside(q => { q.seg(24, 34, 24 + f, 56, R[1], 1.4); q.rect(16, 50, 18, 2, C.gold[3]); }); p.cap(19, 33, 13, 42 - f, 3, 2.6, R); p.ball(13, 44 - f, 2.2, 2.2, C.skin); p.cap(29, 33, 35, 41, 3, 2.6, R, { k: -0.2 });
-      p.seg(37, 16, 37, 56, C.wood[2], 2.2); p.seg(36.4, 16, 36.4, 56, C.wood[4], 0.8); p.ball(36, 42, 2.2, 2.2, C.skin); p.ball(37, 13, 4.2 + f * 0.8, 4.2 + f * 0.8, orb, { k: 0.2 }); p.dot(35, 11, '#ffffff'); p.dot(36, 11, '#ffffff'); if (f) { p.dot(37, 6, '#ffffff'); p.dot(43, 13, '#ffffff'); p.dot(31, 13, '#ffffff'); }
+    const wiz = (p, f) => { const c = f === 2; if (c) f = 0; p.ball(24, 56, 9, 2.6, R, { k: -0.3 }); p.poly([[15 - f, 56], [33 + f, 56], [29, 30], [19, 30]], (x, y) => R[x < 20 ? 3 : x > 28 ? 1 : 2]);
+      p.inside(q => { q.seg(24, 34, 24 + f, 56, R[1], 1.4); q.rect(16, 50, 18, 2, C.gold[3]); }); if (c) { /* поза колдовства: левая рука вскинута, посох поднят над головой */
+        p.cap(19, 33, 11, 26, 3, 2.6, R); p.ball(10, 24, 2.2, 2.2, C.skin); p.cap(29, 33, 35, 31, 3, 2.6, R, { k: -0.2 });
+        p.seg(37, 5, 37, 48, C.wood[2], 2.2); p.seg(36.4, 5, 36.4, 48, C.wood[4], 0.8); p.ball(36, 32, 2.2, 2.2, C.skin); p.ball(37, 3, 5.4, 5.4, orb, { k: 0.3 }); p.ball(37, 3, 2.4, 2.4, null, { flat: '#ffffff' });
+        for (const [x, y] of [[37, -3], [44, 3], [30, 3], [42, -1], [32, 8], [6, 19], [13, 18], [8, 28]]) p.dot(x, y, '#ffffff'); }
+      else { p.cap(19, 33, 13, 42 - f, 3, 2.6, R); p.ball(13, 44 - f, 2.2, 2.2, C.skin); p.cap(29, 33, 35, 41, 3, 2.6, R, { k: -0.2 });
+      p.seg(37, 16, 37, 56, C.wood[2], 2.2); p.seg(36.4, 16, 36.4, 56, C.wood[4], 0.8); p.ball(36, 42, 2.2, 2.2, C.skin); p.ball(37, 13, 4.2 + f * 0.8, 4.2 + f * 0.8, orb, { k: 0.2 }); p.dot(35, 11, '#ffffff'); p.dot(36, 11, '#ffffff'); if (f) { p.dot(37, 6, '#ffffff'); p.dot(43, 13, '#ffffff'); p.dot(31, 13, '#ffffff'); } }
       p.ball(24, 24, 6, 6, C.skin); p.dot(21, 23, INK); p.dot(22, 23, INK); p.dot(26, 23, INK); p.dot(27, 23, INK);
       if (beard) p.poly([[18.5, 26], [29.5, 26], [27, 33], [24, 37], [21, 33]], (x, y) => C.white[x < 22 ? 3 : x > 26 ? 1 : 2]); else p.seg(22, 28, 26, 28, '#a04848', 1);
-      p.ball(24, 20, 10.5, 2.8, R, { k: 0.1 }); p.poly([[16.5, 20], [31.5, 20], [27 + f, 5], [22, 9]], (x, y) => R[x < 21 ? 4 : x > 27 ? 1 : x > 24 ? 2 : 3]); p.rect(18, 17, 12, 2, C.gold[2]); p.rect(18, 17, 5, 1, C.gold[4]); p.dot(27 + f, 5, R[4]); }); }
+      p.ball(24, 20, 10.5, 2.8, R, { k: 0.1 }); p.poly([[16.5, 20], [31.5, 20], [27 + f, 5], [22, 9]], (x, y) => R[x < 21 ? 4 : x > 27 ? 1 : x > 24 ? 2 : 3]); p.rect(18, 17, 12, 2, C.gold[2]); p.rect(18, 17, 5, 1, C.gold[4]); p.dot(27 + f, 5, R[4]); }; unit('wiz_' + k, 24, 30, wiz); reg('wiz_' + k + '_c', 24, 30, p => wiz(p, 2)); }
   /* ЗЕМЛЯ */
   unit('wolf', 24, 22, (p, f) => { p.cap(8, 20 - f * 3, 13, 26, 1.4, 2.6, FUR); p.cap(14, 28, 32, 27, 6, 5.4, FUR); p.ball(36, 22, 5.4, 5, FUR); p.cap(38, 24, 44, 26, 3, 2, FUR); p.dot(44, 25, INK); p.dot(45, 25, INK);
     p.poly([[32, 19], [34, 12], [37, 18]], FUR[3]); p.poly([[37, 18], [40, 12], [41, 19]], FUR[2]); p.dot(38, 21, '#ffe040'); p.dot(39, 21, '#ffe040'); [13, 18, 29, 34].forEach((x, i) => { const d = (i % 2 === f ? 3 : -2); p.cap(x, 31, x + d, 40 - (i % 2 === f ? 0 : 1), 2.2, 1.8, FUR, { k: i % 2 ? -0.3 : 0 }); }); p.inside(q => q.cap(16, 31, 30, 31, 3, 3, null, { flat: FUR[4], a: 0.5 })); });
