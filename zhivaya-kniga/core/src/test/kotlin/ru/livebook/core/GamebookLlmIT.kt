@@ -40,7 +40,8 @@ class GamebookLlmIT {
             val before = saves.state(g)!!.gamebook!!
             val label = before.choices.firstOrNull { it.id == choice }?.label ?: "Начало"
             val tw = System.nanoTime()
-            val r = game.gamebookTurn(g, choice, settings, rng = rng)
+            // Со страницами наперёд кубики бросаются как в приложении — заранее известными для каждого выбора.
+            val r = game.gamebookTurn(g, choice, settings, rng = if (ahead) null else rng)
             waits += (System.nanoTime() - tw) / 1e6
             turns++
             val gb = r.state.gamebook!!
