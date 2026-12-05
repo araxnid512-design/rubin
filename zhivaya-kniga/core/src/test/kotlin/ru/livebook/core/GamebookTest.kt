@@ -1,6 +1,7 @@
 package ru.livebook.core
 
 import ru.livebook.core.game.GamebookEngine
+import ru.livebook.core.game.TurnResult
 import ru.livebook.core.model.Combat
 import ru.livebook.core.model.GameState
 import ru.livebook.core.model.Item
@@ -234,6 +235,25 @@ class QuestPagesTest {
         assertEquals(1, w.saves.state(g3)!!.gamebook!!.para, "ход без страницы не засчитан")
         // Другой герой — другие страницы; очистка стирает всё.
         assertEquals(2, w.books.pageCount(book)); w.books.clearPages(book); assertEquals(0, w.books.pageCount(book))
+    }
+
+    @Test fun repeatedEventGetsItsOwnPage() = World().use { w ->
+        val book = w.addSample()
+        fun play(dice: Random): List<TurnResult> {
+            val g = w.game.newGame(book, "Арсений", "странник", "canon", true, gamebook = true, rng = Dice(4, 3, 4, 3))
+            w.game.gamebookTurn(g, "start", rng = dice)
+            // Ранен — можно поесть дважды подряд на одном месте.
+            w.db.exec("UPDATE game SET state=? WHERE id=?", w.saves.state(g)!!.let { it.copy(hero = it.hero.copy(hp = 4)) }.let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) }.toJson(), g)
+            return listOf(w.game.gamebookTurn(g, "eat", rng = dice), w.game.gamebookTurn(g, "eat", rng = dice))
+        }
+        val (e1, e2) = play(Dice())
+        // Второй раз — не тот же текст слово в слово, а своя страница.
+        assertFalse(e2.cached, "второй раз модель пишет новый вариант"); assertTrue(e1.page != e2.page, "${e1.page} ${e2.page}")
+        // Новая партия по тому же пути открывает те же два варианта готовыми.
+        val calls = w.llm.prompts.size
+        val (f1, f2) = play(Dice())
+        assertTrue(f1.cached && f2.cached); assertEquals(calls, w.llm.prompts.size)
+        assertEquals(listOf(e1.page, e2.page), listOf(f1.page, f2.page))
     }
 
     @Test fun questCanBePreparedInAdvance() = World().use { w ->

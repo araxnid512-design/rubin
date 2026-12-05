@@ -323,7 +323,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
     fun diceRng(gameId: String, state: GameState, choiceId: String): kotlin.random.Random =
         kotlin.random.Random(gameId.hashCode().toLong() * 1_000_003L + (state.gamebook?.para ?: 0) * 7919L + choiceId.hashCode())
 
-    private data class PagePlan(val out: GamebookEngine.Outcome, val state: GameState, val settings: GameSettings, val key: String, val near: List<String>, val enemy: String)
+    private data class PagePlan(val out: GamebookEngine.Outcome, val state: GameState, val settings: GameSettings, val key: String, val near: List<String>, val enemy: String, val base: String = key)
 
     private fun plan(state0: GameState, out: GamebookEngine.Outcome, settings0: GameSettings): PagePlan {
         // Обычная страница — развёрнутая; раунды боя короткие. Страница пишется один раз, поэтому на длине не экономим.
@@ -333,8 +333,10 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val near = state.nearbyNpcs().map { it.name }
         val enemy = state.gamebook?.combat?.enemy ?: state0.gamebook?.combat?.enemy.orEmpty()
         // Страницы квеста постоянны: тот же поворот событий в этой книге всегда ведёт на ту же страницу, без вызова модели.
-        val key = pageKey(state, out, state0.gamebook?.combat?.round ?: 0, if (settings0.economy) "short" else if (settings0.detail) "long" else "")
-        return PagePlan(out, state, settings, key, near, enemy)
+        // Если в этой партии такая страница уже была, берётся следующий её вариант: второй раз — вариант 2, и так далее.
+        val base = pageKey(state, out, state0.gamebook?.combat?.round ?: 0, if (settings0.economy) "short" else if (settings0.detail) "long" else "")
+        val repeat = state0.gamebook?.pages?.count { it == base } ?: 0
+        return PagePlan(out, state, settings, if (repeat == 0) base else "$base-$repeat", near, enemy, base)
     }
 
     private data class Written(val body: String, val num: Int, val cached: Boolean, val failed: Boolean, val problem: String = "",
@@ -369,7 +371,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         // Модель любит переписывать описание места и начало прошлых страниц слово в слово. Такие предложения на развёрнутой странице
         // не показываются, не озвучиваются и не сохраняются.
         val seenSents = if (settings.rich || settings.fight) (Text.splitSentences(placeFull) + Text.splitSentences(foeFull) + recent.flatMap { Text.splitSentences(it) }).filter { it.length > 20 } else emptyList()
-        val minKept = if (settings.rich) 2 else 1
+        val minKept = if (settings.rich || settings.fight) 2 else 1
         // Страница не выходит за рамки книги. Кроме повторов не показываются предложения: с вещами не из мира книги; с именем героя
         // (страница говорит читателю «вы»); с персонажем, которого нет рядом; с оружием, которого у героя нет; с именем, которого нет в книге.
         val characters = state.characters.map { it.name }
@@ -527,7 +529,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         // Механика уже сработала, поэтому при сбое модели параграф заменяется сухой записью исхода — и об этом сказано прямо.
         val body = if (w.failed) (out.important.joinToString(" ").ifEmpty { "Вы действуете, как решили." }).also { listener.onText(prefix + it) } else w.body
         val gb = p.state.gamebook!!
-        val next = p.state.copy(history = (p.state.history + TurnBrief(out.action, body)).takeLast(6), gamebook = gb.copy(seen = (gb.seen + marks).distinct().takeLast(200)))
+        val next = p.state.copy(history = (p.state.history + TurnBrief(out.action, body)).takeLast(6), gamebook = gb.copy(seen = (gb.seen + marks).distinct().takeLast(200), pages = if (w.rules) gb.pages else (gb.pages + p.base).takeLast(400)))
         val narrative = prefix + body
         val statsText = w.stats?.let { "ttft=${it.ttftMs.toInt()}мс; ${"%.1f".format(it.tokensPerSecond)} ток/с; всего ${it.totalMs.toInt()}мс" }.orEmpty()
         val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, if (w.num > 0) "Страница ${w.num}. $label" else label, narrative, listOf(note), if (w.failed) "fallback" else if (w.rules) "rules" else if (w.cached) "page" else "llm", statsText))

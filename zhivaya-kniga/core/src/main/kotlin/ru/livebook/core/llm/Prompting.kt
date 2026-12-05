@@ -23,15 +23,15 @@ data class GameSettings(
     val prep: Boolean = false,
     /** Писать страницы за кнопками, пока игрок читает. */
     val ahead: Boolean = true,
-    /** Страница раунда боя: 2–3 предложения о самом ударе. */
+    /** Страница конца боя (победа или гибель): 3–4 предложения. Промежуточные раунды описываются правилами, без модели. */
     val fight: Boolean = false,
     /** Длина новых приключений книги-игры: 0 — короткое, 1 — обычное, 2 — длинное. */
     val length: Int = 1,
 ) {
-    val maxTokens: Int get() = when { economy -> 50; rich && prep -> if (detail) 640 else 560; rich -> if (detail) 340 else 260; detail -> 170; fight -> 130; else -> 84 }
+    val maxTokens: Int get() = when { economy -> 50; rich && prep -> if (detail) 640 else 560; rich -> if (detail) 340 else 260; detail -> 170; fight -> 190; else -> 84 }
     val loreChars: Int get() = when { economy -> 220; rich && prep -> 1600; rich -> 760; detail -> 520; else -> 420 }
     /** Сколько предложений в странице: от и до. */
-    val sentences: Pair<Int, Int> get() = when { economy -> 1 to 2; rich && prep -> if (detail) 8 to 12 else 7 to 10; rich -> if (detail) 5 to 8 else 4 to 6; detail -> 3 to 5; fight -> 2 to 3; else -> 2 to 2 }
+    val sentences: Pair<Int, Int> get() = when { economy -> 1 to 2; rich && prep -> if (detail) 8 to 12 else 7 to 10; rich -> if (detail) 5 to 8 else 4 to 6; detail -> 3 to 5; fight -> 3 to 4; else -> 2 to 2 }
     val historyTurns: Int get() = if (economy) 2 else 3
 }
 
@@ -77,7 +77,7 @@ object PromptBuilder {
             settings.economy -> "1-2 коротких предложения"
             settings.rich -> "${settings.sentences.first}-${settings.sentences.second} предложений. Само место читатель уже видел: напомни его одной-двумя подробностями (свет, звук, запах), а потом подробно расскажи, что произошло: что вы делаете, что замечаете, что говорят персонажи и чем всё кончилось"
             settings.detail -> "4-5 предложений"
-            settings.fight -> "2-3 предложения: опиши сам раунд — как движется и бьёт противник, что делаете вы и чем кончилось (кто ранен или удары отбиты)"
+            settings.fight -> "3-4 предложения: опиши, чем кончился бой — последний удар, что стало с противником, что вы чувствуете и замечаете после схватки"
             else -> "2 коротких предложения"
         }
         val mode = if (storyMode == "canon") "Держись фактов книги и характеров её персонажей." else "История может пойти иначе, чем в книге, но мир и характеры остаются прежними."

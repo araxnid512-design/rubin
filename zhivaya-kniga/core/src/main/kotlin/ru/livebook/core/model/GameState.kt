@@ -65,6 +65,9 @@ data class Gamebook(
     val talked: List<String> = emptyList(),
     /** Места и персонажи, которых читатель уже видел описанными (описание показывается один раз). */
     val seen: List<String> = emptyList(),
+    /** Ключи страниц, уже показанных в этой партии: повторный случай (снова поесть, снова купить, снова победить того же врага)
+     *  получает свой вариант страницы, а не тот же текст слово в слово. */
+    val pages: List<String> = emptyList(),
     val dead: Boolean = false,
     val won: Boolean = false,
     val kills: Int = 0,
