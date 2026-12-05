@@ -368,11 +368,17 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         // не показываются, не озвучиваются и не сохраняются.
         val seenSents = if (settings.rich || settings.fight) (Text.splitSentences(placeFull) + Text.splitSentences(foeFull) + recent.flatMap { Text.splitSentences(it) }).filter { it.length > 20 } else emptyList()
         val minKept = if (settings.rich) 2 else 1
-        // Кроме повторов не показываются предложения с вещами не из мира книги и с именем героя (страница говорит читателю «вы»).
-        val others = state.characters.map { it.name } + listOfNotNull(p.enemy.ifEmpty { null })
-        fun alien(st: String) = WorldCheck.alien(books, state.bookId, st).isNotEmpty()
-        fun named(st: String) = WorldCheck.namesHero(st, state.hero.name, others)
-        fun dup(st: String) = seenSents.any { ResponseParser.overlap(st, it) > 0.6 } || alien(st) || named(st)
+        // Страница не выходит за рамки книги. Кроме повторов не показываются предложения: с вещами не из мира книги; с именем героя
+        // (страница говорит читателю «вы»); с персонажем, которого нет рядом; с оружием, которого у героя нет; с именем, которого нет в книге.
+        val characters = state.characters.map { it.name }
+        val others = characters + listOfNotNull(p.enemy.ifEmpty { null })
+        val facts = (listOf(out.action, out.beat) + out.important).joinToString(" ")
+        val allowedNames = p.near + listOfNotNull(p.enemy.ifEmpty { null }, state.hero.name)
+        val known = others + state.hero.name + state.hero.role + state.knownLocations + state.location + state.inventory.map { it.name } + title + facts
+        val items = state.inventory.map { it.name }
+        val problems = HashMap<String, String?>()
+        fun problem(st: String): String? = problems.getOrPut(st) { WorldCheck.problem(books, state.bookId, st, state.hero.name, others, characters, allowedNames, facts, items, known) }
+        fun dup(st: String) = seenSents.any { ResponseParser.overlap(st, it) > 0.6 } || problem(st) != null
         fun shownText(vis: String): String {
             val ss = Text.splitSentences(vis); val complete = vis.isNotEmpty() && vis.last() in ".!?…»"
             return ((if (complete) ss else ss.dropLast(1)).filterNot { dup(it) } + (if (complete) emptyList() else listOfNotNull(ss.lastOrNull()))).joinToString(" ")
@@ -402,8 +408,9 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             if (parsed.valid) {
                 val all = Text.splitSentences(parsed.narrative); val kept = all.filterNot { dup(it) }
                 // Если вырезано почти всё, страницу пишем заново.
-                val why = when { all.any { alien(it) } -> "вещь не из мира книги: " + WorldCheck.alien(books, state.bookId, parsed.narrative).first(); all.any { named(it) } -> "героя назвали по имени"; else -> "повтор описания места" }
-                if (kept.size < all.size) { rejected += why; parsed = if (kept.size >= minKept) parsed.copy(narrative = kept.joinToString(" ")) else parsed.copy(valid = false, problem = why) }
+                // По одной записи на каждое вырезанное предложение — с причиной.
+                val why = all.filter { dup(it) }.map { problem(it) ?: "повтор описания места" }
+                if (why.isNotEmpty()) { rejected += why; parsed = if (kept.size >= minKept) parsed.copy(narrative = kept.joinToString(" ")) else parsed.copy(valid = false, problem = why.first()) }
             }
             if (parsed.valid && attempt == 0) {
                 val first = Text.splitSentences(parsed.narrative).firstOrNull().orEmpty()
@@ -462,9 +469,11 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             if (!parsed.valid || SERVICE.any { parsed.narrative.contains(it) }) continue
             // Почти дословный пересказ книги или образца — это не описание.
             if (ResponseParser.overlap(parsed.narrative, clipped) > 0.85 || ResponseParser.overlap(parsed.narrative, PromptBuilder.PLACE_EXAMPLE) > 0.6) continue
-            // Вещи не из мира книги и имя героя: первая попытка пишется заново, во второй такие предложения вырезаются.
+            // Вещи не из мира книги, имя героя и имена, которых нет в книге: первая попытка пишется заново, во второй такие предложения вырезаются.
             var body = parsed.narrative
-            val clean = WorldCheck.clean(books, state.bookId, body, state.hero.name, state.characters.map { it.name } + name)
+            val names = state.characters.map { it.name } + name
+            val clean = WorldCheck.clean(books, state.bookId, body, state.hero.name, names,
+                known = names + state.hero.name + state.hero.role + state.knownLocations + state.location + (books.book(state.bookId)?.title.orEmpty()))
             if (clean.length < body.length) { if (attempt == 0) continue; body = clean; if (Text.splitSentences(body).size < 2) return null }
             listener.onText(prefix + body)
             Text.splitSentences(body).forEach { listener.onSentence(it) }

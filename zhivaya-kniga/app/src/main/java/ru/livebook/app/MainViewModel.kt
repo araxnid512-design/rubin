@@ -206,6 +206,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Оперативная память телефона в ГБ (только настоящая: «расширенная» память на накопителе сюда не входит и модели не помогает). */
+    fun ramGb(): Double = runCatching {
+        val am = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem / 1e9
+    }.getOrDefault(0.0)
+
+    /** Какую модель ставить на этот телефон — по объёму памяти. Скорость покажет только замер. */
+    fun modelAdvice(): String {
+        val gb = ramGb()
+        val n = Math.round(gb)
+        return when {
+            gb <= 0.0 -> "Советуем основную модель Qwen3.5-2B Q4_K_M (1,3 ГБ). Если замер покажет, что страница пишется слишком долго, — Qwen3-1.7B или Qwen3-0.6B."
+            gb >= 6.5 -> "На этом телефоне около $n ГБ памяти. Советуем основную модель Qwen3.5-2B Q4_K_M (1,3 ГБ), а для подготовки квеста — Qwen3-4B-Instruct-2507 Q4_0 (2,4 ГБ). Если замер покажет, что страница пишется дольше минуты, поставьте Qwen3-1.7B."
+            gb >= 4.5 -> "На этом телефоне около $n ГБ памяти. Подойдёт Qwen3.5-2B Q4_K_M или Qwen3-1.7B. Модель 4B для подготовки может не поместиться."
+            gb >= 2.8 -> "На этом телефоне около $n ГБ памяти. Советуем Qwen3-1.7B Q4_K_M, а если будет тесно — Qwen3-0.6B. Модель 4B не поместится."
+            else -> "На этом телефоне около $n ГБ памяти. Подойдёт только Qwen3-0.6B Q4_K_M (400 МБ)."
+        }
+    }
+
     fun memoryMb(): Double {
         val am = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val pss = runCatching { am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid()))[0].totalPss / 1024.0 }.getOrDefault(0.0)

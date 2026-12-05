@@ -4,11 +4,14 @@ import ru.livebook.core.game.GamebookEngine
 import ru.livebook.core.game.WorldCheck
 import ru.livebook.core.model.Combat
 import ru.livebook.core.model.GameState
+import ru.livebook.core.model.Text
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 
 /** Версия 1.4: длина приключения, поручения, покупка припасов, события в пути, проверки текста. */
 class LongerStoryTest {
@@ -181,5 +184,51 @@ class LongerStoryTest {
         assertFalse(r.narrative.contains("пистолет")); assertFalse(r.narrative.contains("Арсений кивает"))
         assertTrue(r.narrative.contains("Вы садитесь у окна"))
         assertTrue(r.filtered.any { it.startsWith("вещь не из мира книги") }, r.filtered.toString())
+    }
+
+    @Test fun pageStaysInsideTheBook() = World().use { w ->
+        val book = w.addSample()
+        // Персонаж, которого нет рядом, — только если о нём не говорят факты страницы; «мир» — не «Мира».
+        assertEquals("Борин", WorldCheck.absent("Борин выходит из-за стойки.", listOf("Мира", "Борин"), listOf("Мира"), "расспросить Миру"))
+        assertNull(WorldCheck.absent("Мира выходит из-за стойки.", listOf("Мира", "Борин"), listOf("Мира"), ""))
+        assertNull(WorldCheck.absent("Борин, по словам хозяйки, стоит у ворот.", listOf("Мира", "Борин"), listOf("Мира"), "У северных ворот стоял старый страж Борин."))
+        assertNull(WorldCheck.absent("Тайны этого мира пугают вас.", listOf("Мира"), emptyList(), ""))
+        // Оружие, которого у героя нет.
+        assertEquals("стреляли", WorldCheck.unarmed("Вы стреляли, но голем не упал.", listOf("потёртый плащ")))
+        assertNull(WorldCheck.unarmed("Вы стреляли из лука.", listOf("охотничий лук")))
+        assertNotNull(WorldCheck.unarmed("Ваш меч звенит о камень.", listOf("ржавый ключ")))
+        assertNull(WorldCheck.unarmed("Ваш меч звенит о камень.", listOf("короткий меч")))
+        assertNull(WorldCheck.unarmed("Стрелы лежат на полу, вы обходите их.", emptyList()))
+        // Имя, которого нет в книге; «Вы» с заглавной и имена из книги законны.
+        assertEquals("Белгород", WorldCheck.invented(w.books, book, "Вы идёте по дороге в Белгород.", listOf("Арсений")))
+        assertNull(WorldCheck.invented(w.books, book, "Вы видите, как Мира наливает вам воды.", listOf("Арсений")))
+        assertNull(WorldCheck.invented(w.books, book, "Вам кажется, что Вы здесь уже были.", listOf("Арсений")))
+        // Искажённое имя героя тоже ловится.
+        assertTrue(WorldCheck.namesHero("Борин шагнул к Арсенею.", "Арсений", listOf("Мира", "Борин")))
+        // Страница целиком: лишние предложения вырезаются, остальное остаётся.
+        val g = w.game.newGame(book, "Арсений", "странник", "canon", true, gamebook = true, rng = Dice(4, 3, 4, 3))
+        w.game.gamebookTurn(g, "start")
+        w.replies.add("Мира смотрит на вас. Вы стреляли в темноту, но никого не задели. Мира говорит, что дорога в Белгород закрыта. Вы садитесь у окна и ждёте. «Здесь пропадают люди», — тихо говорит Мира.")
+        val r = w.game.gamebookTurn(g, "talk:mira")
+        println("ВЫРЕЗАНО: ${r.filtered}\nОСТАЛОСЬ: ${r.narrative}")
+        assertFalse(r.narrative.contains("стреляли")); assertFalse(r.narrative.contains("Белгород"))
+        assertTrue(r.narrative.contains("Вы садитесь у окна") && r.narrative.contains("Мира смотрит на вас"))
+        assertTrue(r.filtered.any { it.startsWith("оружия у героя нет") } && r.filtered.any { it.startsWith("имени нет в книге") }, r.filtered.toString())
+        // Персонаж из другого места на странице не появляется.
+        val s = w.saves.state(g)!!
+        val away = s.characters.first { s.nearbyNpcs().none { n -> n.name == it.name } }
+        w.replies.add("Мира кивает вам. ${away.name} входит в трактир и садится рядом. Вы молча слушаете ветер за окном.")
+        val r2 = w.game.gamebookTurn(g, w.gb(g).choices.first { it.kind == "talk" }.id)
+        println("ВЫРЕЗАНО 2: ${r2.filtered}\nОСТАЛОСЬ 2: ${r2.narrative}\nЗАЦЕПКА 2: ${r2.beat}\nПЕРСОНАЖИ: ${s.characters.map { it.name + "@" + it.lastSeen }}")
+        // Если о персонаже говорит зацепка этой страницы, упоминать его законно; иначе предложение вырезается.
+        if (Text.mentions(r2.beat, away.name)) assertTrue(r2.narrative.contains(away.name))
+        else { assertFalse(r2.narrative.contains(away.name)); assertTrue(r2.filtered.any { it.startsWith("персонажа нет рядом") }, r2.filtered.toString()) }
+        assertTrue(r2.narrative.contains("Мира кивает вам") && r2.narrative.contains("ветер за окном"))
+        // Страница без зацепки: тот же персонаж появиться не может.
+        w.replies.add("Вы осматриваете углы трактира. ${away.name} стоит рядом с вами и молчит. Под лавкой пусто.")
+        val r3 = w.game.gamebookTurn(g, w.gb(g).choices.first { it.kind == "search" }.id)
+        println("ВЫРЕЗАНО 3: ${r3.filtered}\nОСТАЛОСЬ 3: ${r3.narrative}\nЗАЦЕПКА 3: ${r3.beat}")
+        assertFalse(Text.mentions(r3.beat, away.name))
+        assertFalse(r3.narrative.contains(away.name)); assertTrue(r3.filtered.any { it.startsWith("персонажа нет рядом") }, r3.filtered.toString())
     }
 }

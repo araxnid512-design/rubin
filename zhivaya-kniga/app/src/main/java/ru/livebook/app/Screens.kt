@@ -87,6 +87,8 @@ fun ModelCard(vm: MainViewModel, ui: UiState) {
     Card(warn = !ui.model.installed) {
         Text(if (ui.model.installed) "Модель установлена" else "Нужна локальная модель", fontWeight = FontWeight.SemiBold)
         if (ui.model.installed) Dim(ui.model.label) else Dim("Игра работает только с моделью на самом телефоне. Скопируй на телефон файл модели Qwen3 или Qwen3.5 в формате GGUF и выбери его здесь. Qwen3.5-2B (1,3 ГБ) пишет длиннее и связнее всех; Qwen3-1.7B (1,1 ГБ) — проверенный прежний вариант; Qwen3-0.6B (400 МБ) — быстрее, но небрежно. Интернет для этого не нужен.")
+        val advice = remember { vm.modelAdvice() }
+        Dim(advice)
         if (ui.model.busy) { Dim(ui.model.label); if (ui.model.progress >= 0f) LinearProgressIndicator(progress = { ui.model.progress }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (ui.model.error.isNotEmpty()) Text(ui.model.error, color = MaterialTheme.colorScheme.error)
         if (!ui.model.busy) Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text(if (ui.model.installed) "Заменить модель из файла" else "Установить модель из файла") }
@@ -102,6 +104,8 @@ fun PrepModelCard(vm: MainViewModel, ui: UiState) {
         if (ui.prepModel.installed) Dim(ui.prepModel.label)
         Dim("Большая модель, например Qwen3-4B-Instruct-2507, пишет заметно лучше основной, но в 2–3 раза медленнее. Она работает только в «Подготовить квест заранее» — " +
             "запускайте подготовку, когда телефон на зарядке. В самой игре пишет основная модель.")
+        val ram = remember { vm.ramGb() }
+        if (ram in 0.1..6.4) Text("На этом телефоне около ${Math.round(ram)} ГБ памяти — модели 4B может не хватить места. Расширенная память на накопителе тут не помогает.", color = MaterialTheme.colorScheme.error)
         if (ui.prepModel.busy) { Dim(ui.prepModel.label); if (ui.prepModel.progress >= 0f) LinearProgressIndicator(progress = { ui.prepModel.progress }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (ui.prepModel.error.isNotEmpty()) Text(ui.prepModel.error, color = MaterialTheme.colorScheme.error)
         if (!ui.prepModel.busy) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

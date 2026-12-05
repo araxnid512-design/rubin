@@ -36,12 +36,85 @@ object WorldCheck {
     fun namesHero(text: String, hero: String, others: List<String>): Boolean {
         val stem = Text.stems(hero).firstOrNull { it.length >= 3 } ?: return false
         if (others.any { o -> Text.stems(o).any { it == stem } }) return false
-        return Text.stems(text.replace(Regex("«[^»]*»?"), " ")).any { it == stem }
+        // Модель коверкает имя («Арсенею» вместо «Арсению»): при основе от 4 букв годится и слово, которое с неё начинается.
+        return Text.stems(text.replace(Regex("«[^»]*»?"), " ")).any { it == stem || (stem.length >= 4 && it.startsWith(stem)) }
     }
 
-    /** Предложения без чужих слов и без имени героя. */
-    fun clean(books: BookRepository, bookId: String, text: String, hero: String, others: List<String>): String =
-        Text.splitSentences(text).filter { st -> alien(books, bookId, st).isEmpty() && !namesHero(st, hero, others) }.joinToString(" ")
+    /** Предложения без чужих слов, без имени героя и (если дан список известных имён [known]) без имён, которых нет в книге. */
+    fun clean(books: BookRepository, bookId: String, text: String, hero: String, others: List<String>, known: List<String>? = null): String =
+        Text.splitSentences(text).filter { st -> alien(books, bookId, st).isEmpty() && !namesHero(st, hero, others) && (known == null || invented(books, bookId, st, known) == null) }.joinToString(" ")
 
-    fun forget(bookId: String) { allowed.remove(bookId) }
+    /** Слова с заглавной буквы — кандидаты в имена и названия. */
+    private val CAP = Regex("(?<![А-ЯЁа-яё])[А-ЯЁ][а-яё]+")
+    private val POLITE = setOf("вы", "вас", "вам", "вами", "ваш", "ваша", "ваше", "ваши", "вашего", "вашей", "вашему", "вашим", "вашими", "вашу", "ваших", "вашем")
+    private val vocab = ConcurrentHashMap<String, Set<String>>()
+
+    /** Основы всех слов книги (считается один раз на книгу). */
+    private fun vocabFor(books: BookRepository, bookId: String): Set<String> = vocab.getOrPut(bookId) {
+        books.chapters(bookId).flatMapTo(HashSet()) { Text.stems(it.text) }
+    }
+
+    /**
+     * Имя или название с заглавной буквы посреди предложения, которого нет в книге: модель выдумала город или человека
+     * («Белгород»). Начало предложения и слово после кавычки или тире не проверяются: там заглавная буква законна.
+     */
+    fun invented(books: BookRepository, bookId: String, text: String, known: List<String>): String? {
+        val voc = vocabFor(books, bookId)
+        val knownStems = known.flatMapTo(HashSet()) { Text.stems(it) }
+        for (m in CAP.findAll(text)) {
+            val before = text.substring(0, m.range.first).trimEnd()
+            if (before.isEmpty() || before.last() in "«„\"“—–-(:….!?") continue
+            if (Text.norm(m.value) in POLITE) continue
+            val st = Text.stem(m.value)
+            if (st in voc || st in knownStems) continue
+            // Грубая основа знает не все окончания («Главных ворот»): годится слово книги с тем же началом.
+            if (st.length >= 5 && voc.any { it.startsWith(st.take(5)) }) continue
+            return m.value
+        }
+        return null
+    }
+
+    /**
+     * Персонаж книги, которого на этой странице быть не должно: его нет рядом и о нём не говорят факты страницы
+     * (выбор читателя, важное, зацепка). Считаются только упоминания с заглавной буквы — так «Мира» не путается с «миром».
+     */
+    fun absent(text: String, characters: List<String>, allowed: List<String>, facts: String): String? {
+        val caps = CAP.findAll(text).mapTo(HashSet()) { Text.stem(it.value) }
+        if (caps.isEmpty()) return null
+        val ok = allowed.flatMapTo(HashSet()) { Text.stems(it) }
+        val factStems = Text.stems(facts).toSet()
+        return characters.firstOrNull { c ->
+            val cs = Text.stems(c).filter { it.length >= 3 }
+            cs.any { it in caps } && cs.none { it in ok || it in factStems }
+        }
+    }
+
+    private val YOU = Regex("(?<![а-яё])вы(?![а-яё])", RegexOption.IGNORE_CASE)
+    private val SHOOT = Regex("(?<![а-яё])(вы)?стрел(ял|яе|яй|ил|ит|ять|ьнул)[а-яё]*", RegexOption.IGNORE_CASE)
+    private val RANGED = listOf("лук", "арбалет", "пращ", "пистолет", "ружь", "ружье", "мушкет", "самострел")
+    private val OWN_WEAPON = Regex("(?<![а-яё])ваш(?:им|его|ему|ей|ем|у|а|е)?\\s+(меч|кинжал|нож|топор|копь|лук|арбалет|булав|секир|шпаг|сабл|клинок|клинк|молот|дубин|посох)[а-яё]*", RegexOption.IGNORE_CASE)
+    private val MELEE = listOf("меч", "кинжал", "нож", "топор", "копь", "булав", "секир", "шпаг", "сабл", "клинок", "молот", "дубин", "посох")
+
+    /** Герой пользуется оружием, которого у него нет: «вы стреляли» без лука, «ваш меч» без меча. */
+    fun unarmed(text: String, items: List<String>): String? {
+        val inv = items.joinToString(" ") { Text.norm(it) }
+        if (YOU.containsMatchIn(text) && RANGED.none { it in inv }) SHOOT.find(text)?.let { return it.value }
+        OWN_WEAPON.find(text)?.let { m ->
+            val w = Text.norm(m.groupValues[1])
+            val has = if (w.startsWith("клин")) MELEE.any { it in inv } else w.take(4) in inv
+            if (!has) return m.value
+        }
+        return null
+    }
+
+    /** Все проверки страницы разом: причина, по которой предложение не показывается, или null. */
+    fun problem(books: BookRepository, bookId: String, sentence: String, hero: String, others: List<String>,
+                characters: List<String>, allowedNames: List<String>, facts: String, items: List<String>, known: List<String>): String? =
+        alien(books, bookId, sentence).firstOrNull()?.let { "вещь не из мира книги: $it" }
+            ?: if (namesHero(sentence, hero, others)) "героя назвали по имени" else null
+            ?: absent(sentence, characters, allowedNames, facts)?.let { "персонажа нет рядом: $it" }
+            ?: unarmed(sentence, items)?.let { "оружия у героя нет: $it" }
+            ?: invented(books, bookId, sentence, known)?.let { "имени нет в книге: $it" }
+
+    fun forget(bookId: String) { allowed.remove(bookId); vocab.remove(bookId) }
 }
