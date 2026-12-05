@@ -3,6 +3,10 @@
 (function (root) {
 'use strict';
 const T = 16, VW = 256, VH = 224, ROWS = 14, GRAV = 0.22, MAXFALL = 5, FLOOR = 192;
+/* VW — ширина арены босса (16 клеток); VIEW — сколько видно на экране: на широком телефоне больше;
+   PADL и PADR — на сколько камера может уйти за край уровня, чтобы сенсорные кнопки в углах не закрывали героя у старта и у двери */
+let VIEW = 256, PADL = 0, PADR = 0; function setView(w, padL, padR) { VIEW = Math.max(256, Math.min(512, Math.round(w))); PADL = Math.max(0, Math.round(padL || 0)); PADR = Math.max(0, Math.round(padR || 0)); }
+const camFor = (L, x) => { const lo = -PADL, hi = L.w * T - VIEW + PADR; return hi <= lo ? Math.round((L.w * T - VIEW) / 2) : clamp(x, lo, hi); };
 const D = root.LEVELDATA;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, sign = v => v < 0 ? -1 : v > 0 ? 1 : 0;
 let seed = 7;
@@ -89,7 +93,7 @@ function register(L, c) { const tx = Math.round(c.x / T), ty = Math.round(c.y / 
 function unregister(L, c) { const i = L.crateAt.indexOf(c); if (i >= 0) L.crateAt[i] = null; }
 function loadMap(G, L, keepHp) {
   G.L = L; G.ents = L.ents0.slice(); for (const e of G.ents) if (e.kind === 'crate' && !e.heavy) register(L, e);
-  const old = G.P && keepHp ? G.P : null; G.P = mkPlayer(L.spawn.x, L.spawn.y); if (old) { G.P.hp = old.hp; G.P.shield = old.shield; G.P.boost = old.boost; G.P.power = old.power; } G.cam = 0; G.cp = { x: L.spawn.x, y: L.spawn.y };
+  const old = G.P && keepHp ? G.P : null; G.P = mkPlayer(L.spawn.x, L.spawn.y); if (old) { G.P.hp = old.hp; G.P.shield = old.shield; G.P.boost = old.boost; G.P.power = old.power; } G.cam = camFor(L, L.spawn.x - VIEW / 2); G.cp = { x: L.spawn.x, y: L.spawn.y };
 }
 function startLevel(G, idx) {
   G.level = idx; const def = D.LEVELS[idx]; seed = 7 + idx * 131;
@@ -225,7 +229,7 @@ function updateCrate(G, c) {
     c.x += c.vx; c.y += c.vy; c.t++;
     const cx = c.x + 8, cy = c.y + 8;
     if (solid(L, Math.floor(cx / T), Math.floor(cy / T)) && cy > 0) { breakCrate(G, c); return; }
-    if (cx < G.cam - 40 || cx > G.cam + VW + 40 || c.y > VH + 32 || c.y < -260) { c.dead = true; return; }
+    if (cx < G.cam - 40 || cx > G.cam + VIEW + 40 || c.y > VH + 32 || c.y < -260) { c.dead = true; return; }
     if (c.power && c.t % 3 === 0) fx(G, 'spark', cx - 4 - c.vx, cy - 4 + (c.t % 2 ? 3 : -3), 0, 0, 9);
     if (damageFrom(G, c, c.power ? 2 : 1, !c.power) && (!c.power || c.hitBoss)) breakCrate(G, c);
   }
@@ -251,7 +255,7 @@ function updateItem(G, it) {
 function shot(G, x, y, vx, vy, o) { const s = Object.assign({ kind: 'shot', x, y, w: 6, h: 6, vx, vy, grav: false, sprite: 'fire', life: 320, t: 0 }, o || {}); G.ents.push(s); return s; }
 function updateShot(G, s) {
   const L = G.L; s.t++; if (s.grav) s.vy = Math.min(s.vy + 0.2, 5); s.x += s.vx; s.y += s.vy;
-  if (--s.life <= 0 || s.x < G.cam - 24 || s.x > G.cam + VW + 24 || s.y > VH + 16 || s.y < -80) { s.dead = true; return; }
+  if (--s.life <= 0 || s.x < G.cam - 24 || s.x > G.cam + VIEW + 24 || s.y > VH + 16 || s.y < -80) { s.dead = true; return; }
   const tx = Math.floor((s.x + s.w / 2) / T), ty = Math.floor((s.y + s.h / 2) / T);
   if (ty >= 0 && ty < L.h && tx >= 0 && tx < L.w && (L.tiles[ty][tx] === '#' || L.tiles[ty][tx] === 'B')) { s.dead = true; fx(G, 'spark', s.x, s.y, 0, 0, 10); }
 }
@@ -385,11 +389,11 @@ function updateBoss(G) {
 function stepWorld(G) {
   const P = G.P, L = G.L;
   updatePlayer(G);
-  const camC = G.cam + VW / 2;
+  const camC = G.cam + VIEW / 2, act = VIEW / 2 + 82;
   for (const e of G.ents) {
     if (e.dead) continue;
     if (e.kind === 'crate') { if (e.state !== 'carried') updateCrate(G, e); }
-    else if (e.kind === 'enemy') { if (Math.abs(e.x - camC) < 210) updateEnemy(G, e); }
+    else if (e.kind === 'enemy') { if (Math.abs(e.x - camC) < act) updateEnemy(G, e); }
     else if (e.kind === 'item') updateItem(G, e);
     else if (e.kind === 'shot') updateShot(G, e);
     else if (e.kind === 'fx') { e.t++; e.x += e.vx; e.y += e.vy; e.vy += e.grav; if (e.t >= e.life) e.dead = true; }
@@ -419,7 +423,7 @@ function stepWorld(G) {
   }
   if (G.ents.length > 40 || G.time % 30 === 0) G.ents = G.ents.filter(e => !e.dead);
   /* камера */
-  const target = clamp(P.x + P.w / 2 - VW / 2 + P.dir * 16, 0, Math.max(0, L.w * T - VW)); if (!P.dead) G.cam += (target - G.cam) * 0.14; if (Math.abs(target - G.cam) < 0.3) G.cam = target;
+  const target = camFor(L, P.x + P.w / 2 - VIEW / 2 + P.dir * 16); if (!P.dead) G.cam += (target - G.cam) * 0.14; if (Math.abs(target - G.cam) < 0.3) G.cam = target;
 }
 const KEYS = ['left', 'right', 'up', 'down', 'a', 'b'];
 function tick(G, inp) {
@@ -439,5 +443,5 @@ function tick(G, inp) {
   }
 }
 
-root.GAME = { T, VW, VH, ROWS, FLOOR, ENEMY, LEVELS: D.LEVELS, newGame, startLevel, enterBoss, tick, solid, oneWay, buildRows, parseMap, mkPlayer, MOROK_SLOTS };
+root.GAME = { setView, get VIEW() { return VIEW; }, T, VW, VH, ROWS, FLOOR, ENEMY, LEVELS: D.LEVELS, newGame, startLevel, enterBoss, tick, solid, oneWay, buildRows, parseMap, mkPlayer, MOROK_SLOTS };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

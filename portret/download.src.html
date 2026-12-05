@@ -7,7 +7,7 @@
    PICTURE the game's own title screen, pixel-crisp, hung in a gold frame like the portrait from the plot
    COLOUR night blue ground, gold frame and titles, cream text, the red of the game's A and B buttons for the download
    TYPE Press Start 2P for titles (the game's own font) + Alegreya Sans for reading
-   LAYOUT title and download on top; framed screen left, how to install and controls right; then five level frames */
+   LAYOUT title and download on top; one wide framed phone screen with the touch buttons; install, controls, what's new in three cards; then twelve frames */
 :root{color-scheme:dark;--night:#141432;--night2:#0c0c20;--gold:#f8b800;--gold2:#ac7c00;--cream:#f4ecd8;--muted:#b4b0c8;--red:#d82800;--red2:#881400;--card:#1c1c44}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--night);color:var(--cream);font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
@@ -25,12 +25,12 @@ h1{font-size:clamp(18px,3vw,30px);color:var(--gold);text-shadow:3px 3px 0 var(--
 .btn:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
 .btn.alt{background:var(--card);box-shadow:0 5px 0 #0c0c20;font-size:11px;padding:10px 14px}
 .meta{font-size:14px;color:var(--muted);white-space:nowrap}
-.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px;align-items:start}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start;margin-top:22px}
+.cap{margin:10px 0 0;font-size:15px;color:var(--muted);text-align:center}
 .frame{border:6px solid var(--gold);outline:3px solid var(--gold2);box-shadow:inset 0 0 0 3px #101018,0 8px 0 rgba(0,0,0,.4);background:#101018}
 .frame img,.shots img{display:block;width:100%;height:auto;image-rendering:pixelated}
 .card{background:var(--card);border:3px solid #101018;border-radius:8px;padding:16px 18px}
 .card h2{font-size:13px;color:var(--gold);margin-bottom:10px}
-.card+.card{margin-top:14px}
 ol,ul{margin:0;padding-left:22px}
 li{margin:5px 0}
 .keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0}
@@ -38,7 +38,7 @@ li{margin:5px 0}
 .keys dd{margin:0}
 .new{margin:0;font-size:16px}.card a{color:var(--gold)}
 .note{border-left:4px solid var(--gold2);padding:4px 0 4px 12px;margin:12px 0 0;font-size:15px;color:var(--muted)}
-.shots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.shots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .shots figure{margin:0}
 .shots img{border:3px solid var(--gold2)}
 .shots figcaption{font-size:14px;color:var(--muted);margin-top:6px}
@@ -46,21 +46,22 @@ li{margin:5px 0}
 .sum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere;color:var(--muted)}
 footer{font-size:14px;color:var(--muted)}
 footer a{color:inherit}
-@media (max-width:860px){.shots{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:720px){.head{grid-template-columns:auto minmax(0,1fr)}.dl{grid-column:1/-1;align-items:stretch}.grid{grid-template-columns:1fr}.shots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.cards{grid-template-columns:1fr}.shots{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:720px){.head{grid-template-columns:auto minmax(0,1fr)}.dl{grid-column:1/-1;align-items:stretch}.shots{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 
 <header class="band top"><div class="wrap">
  <div class="head">
   <img src="{{ICON}}" alt="">
   <div><h1>Сбежавший портрет</h1><p class="lead">Мультяшный платформер в духе 16-битных игр про Гарри Поттера: бегай по Хогвартсу, поднимай сундуки и швыряй их в ожившие доспехи, книги и тыквы. Собери семь осколков рамы, найди дневник Морока и узнай, зачем ему кубок. Неофициальная фан-игра со своим сюжетом, графикой и музыкой.</p></div>
-  <div class="dl"><a class="btn" href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/portret.apk">СКАЧАТЬ APK</a><span class="meta">версия 4.0 · {{SIZE}} · Android 7 и новее</span></div>
+  <div class="dl"><a class="btn" href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/portret.apk">СКАЧАТЬ APK</a><span class="meta">версия 4.1 · {{SIZE}} · Android 7 и новее</span></div>
  </div>
 </div></header>
 
-<section class="band"><div class="wrap grid">
- <div class="frame"><img src="{{TITLE}}" alt="Заставка игры: замок на закате, герой держит сундук над головой, меню «Новая игра»" width="768" height="672"></div>
- <div>
+<section class="band"><div class="wrap">
+ <div class="frame"><img src="{{TOUCH}}" alt="Игра на экране телефона во всю ширину: библиотека, герой несёт сундук; поверх картинки полупрозрачные кнопки — стрелки влево и вправо и «Вниз» слева, «Прыжок», «Сундук» и «Вверх» справа, «Пауза» в углу" width="996" height="448"></div>
+ <p class="cap">Так игра выглядит на телефоне: картинка во весь экран, кнопки — прямо поверх неё.</p>
+ <div class="cards">
   <article class="card">
    <h2>Как установить</h2>
    <ol>
@@ -73,34 +74,35 @@ footer a{color:inherit}
   <article class="card">
    <h2>Управление</h2>
    <dl class="keys">
-    <dt>✚</dt><dd>ходить; вниз — присесть</dd>
-    <dt>A</dt><dd>прыжок (на клавиатуре Z)</dd>
-    <dt>B</dt><dd>взять сундук и бросить (X)</dd>
-    <dt>↑ + B</dt><dd>бросок вверх — по летающим боссам</dd>
-    <dt>↓ с сундуком</dt><dd>спрятаться: враг разобьётся о сундук</dd>
+    <dt>◀ ▶</dt><dd>ходить; палец можно вести с одной стрелки на другую</dd>
+    <dt>ПРЫЖОК</dt><dd>прыжок (на клавиатуре Z)</dd>
+    <dt>СУНДУК</dt><dd>взять сундук и бросить (X)</dd>
+    <dt>ВВЕРХ</dt><dd>бросок вверх — по летающим боссам</dd>
+    <dt>ВНИЗ</dt><dd>присесть; с сундуком — спрятаться: враг разобьётся о сундук</dd>
    </dl>
-   <p class="note">{{VERIFIED}}</p>
+   <p class="note">В меню, на паузе и в дневнике нажимайте пальцем прямо на строки. {{VERIFIED}}</p>
   </article>
   <article class="card">
-   <h2>Что нового в версии 4.0</h2>
-   <p class="new"><b>В игре появился сюжет.</b> Рама Морока разлетелась на семь осколков — их сторожат боссы, и без целой рамы беглеца не запереть. В начале каждого уровня друзья подсказывают через зачарованную монету, а перед каждым боем Морок дразнит героев — у Гарри, Рона и Гермионы свои ответы. На каждом уровне спрятан листок из дневника Морока: семь листков рассказывают, кто он такой и зачем ему кубок. После победы осколок встаёт в раму, найденные листки можно перечитать в меню «Дневник Морока». Концовок теперь две: обычная и настоящая — для тех, кто собрал весь дневник. После прохождения в меню открывается выбор уровня, чтобы вернуться за пропущенными листками. В версии 3.2 стала красивее анимация, в 3.1 появилась карта погони, в 3.0 — оранжерея, крыши замка и зелья. Примеры музыки и звуков: <a href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/music-preview.mp3">музыка</a>, <a href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/sounds-preview.mp3">звуки</a>.</p>
+   <h2>Что нового в версии 4.1</h2>
+   <p class="new"><b>Во весь экран и под палец.</b> Картинка растягивается на всю ширину телефона: чёрных полей по бокам нет, видно почти вдвое больше уровня. Крестовины и кнопок A и B больше нет — вместо них крупные полупрозрачные кнопки со значками и подписями поверх игры. Они появляются только во время игры, а меню, паузу, выбор героя и дневник можно нажимать прямо по строкам.</p>
+   <p class="new" style="margin-top:8px"><b>В версии 4.0</b> появился сюжет: разговоры с Мороком, семь листков его дневника, осколки рамы и две концовки.</p>
   </article>
  </div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap shots">
- <figure><img src="{{TALK}}" alt="Перед боем в оранжерее: в рамке сверху портрет Морока в лиловой шляпе и его слова «Я вырастил её из семечка. Она не любит, когда топчут грядки!»" width="768" height="672"><figcaption><b>Разговоры</b>Морок дразнит перед каждым боем</figcaption></figure>
- <figure><img src="{{DIARY}}" alt="Листок пергамента поверх подземелья: «Дневник Морока, лист 3 из 7» с лиловой сургучной печатью" width="768" height="672"><figcaption><b>Дневник Морока</b>семь листков — его история</figcaption></figure>
- <figure><img src="{{FRAME}}" alt="Экран победы над Паучихой: золотая рама, собранная из пяти осколков из семи, и найденный листок" width="768" height="672"><figcaption><b>Осколки рамы</b>по одному у каждого босса</figcaption></figure>
- <figure><img src="{{HALL}}" alt="Настоящая концовка: портрет Морока висит над кубком, трое друзей радуются" width="768" height="672"><figcaption><b>Две концовки</b>настоящая — за весь дневник</figcaption></figure>
- <figure><img src="{{MAP}}" alt="Карта погони: долина с горами и рекой, семь мест, герой идёт по золотой дорожке к Запретному лесу" width="768" height="672"><figcaption><b>Карта погони</b>перед каждой локацией</figcaption></figure>
- <figure><img src="{{YARD}}" alt="Двор замка: герой несёт сундук навстречу доспехам" width="768" height="672"><figcaption><b>Двор замка</b>босс — Тыква-великан</figcaption></figure>
- <figure><img src="{{LIBRARY}}" alt="Библиотека: сундук попал в доспехи, летят звёзды" width="768" height="672"><figcaption><b>Библиотека</b>босс — Гримуар</figcaption></figure>
- <figure><img src="{{GREEN}}" alt="Оранжерея: Мухоловка на длинном стебле плюётся семенами, герой под щитом-пузырём держит сундук" width="768" height="672"><figcaption><b>Оранжерея</b>босс — Мухоловка</figcaption></figure>
- <figure><img src="{{ROOF}}" alt="Крыши замка под дождём: Железный Страж со щитом разбегается на героя" width="768" height="672"><figcaption><b>Крыши замка</b>босс — Железный Страж</figcaption></figure>
- <figure><img src="{{FOREST}}" alt="Запретный лес: пауки на паутине над площадками" width="768" height="672"><figcaption><b>Запретный лес</b>босс — Паучиха</figcaption></figure>
- <figure><img src="{{BOSS1}}" alt="Бой с Тыквой-великаном: тыква в прыжке, герой с сундуком" width="768" height="672"><figcaption><b>Семь боссов</b>у каждого свои повадки</figcaption></figure>
- <figure><img src="{{BOSS5}}" alt="Картинная галерея: Магистр Морок колдует из рамы" width="768" height="672"><figcaption><b>Магистр Морок</b>прыгает из рамы в раму</figcaption></figure>
+ <figure><img src="{{TALK}}" alt="Перед боем в оранжерее: в рамке сверху портрет Морока в лиловой шляпе и его слова «Я вырастил её из семечка. Она не любит, когда топчут грядки!»" width="996" height="448"><figcaption><b>Разговоры</b>Морок дразнит перед каждым боем</figcaption></figure>
+ <figure><img src="{{DIARY}}" alt="Листок пергамента поверх подземелья: «Дневник Морока, лист 3 из 7» с лиловой сургучной печатью" width="996" height="448"><figcaption><b>Дневник Морока</b>семь листков — его история</figcaption></figure>
+ <figure><img src="{{FRAME}}" alt="Экран победы над Паучихой: золотая рама, собранная из пяти осколков из семи, и найденный листок" width="996" height="448"><figcaption><b>Осколки рамы</b>по одному у каждого босса</figcaption></figure>
+ <figure><img src="{{HALL}}" alt="Настоящая концовка: портрет Морока висит над кубком, трое друзей радуются" width="996" height="448"><figcaption><b>Две концовки</b>настоящая — за весь дневник</figcaption></figure>
+ <figure><img src="{{MAP}}" alt="Карта погони: долина с горами и рекой, семь мест, герой идёт по золотой дорожке к Запретному лесу" width="996" height="448"><figcaption><b>Карта погони</b>перед каждой локацией</figcaption></figure>
+ <figure><img src="{{YARD}}" alt="Двор замка: герой несёт сундук навстречу доспехам" width="996" height="448"><figcaption><b>Двор замка</b>босс — Тыква-великан</figcaption></figure>
+ <figure><img src="{{LIBRARY}}" alt="Библиотека: сундук попал в доспехи, летят звёзды" width="996" height="448"><figcaption><b>Библиотека</b>босс — Гримуар</figcaption></figure>
+ <figure><img src="{{GREEN}}" alt="Оранжерея: Мухоловка на длинном стебле плюётся семенами, герой под щитом-пузырём держит сундук" width="996" height="448"><figcaption><b>Оранжерея</b>босс — Мухоловка</figcaption></figure>
+ <figure><img src="{{ROOF}}" alt="Крыши замка под дождём: Железный Страж со щитом разбегается на героя" width="996" height="448"><figcaption><b>Крыши замка</b>босс — Железный Страж</figcaption></figure>
+ <figure><img src="{{FOREST}}" alt="Запретный лес: пауки на паутине над площадками" width="996" height="448"><figcaption><b>Запретный лес</b>босс — Паучиха</figcaption></figure>
+ <figure><img src="{{BOSS1}}" alt="Бой с Тыквой-великаном: тыква в прыжке, герой с сундуком" width="996" height="448"><figcaption><b>Семь боссов</b>у каждого свои повадки</figcaption></figure>
+ <figure><img src="{{BOSS5}}" alt="Картинная галерея: Магистр Морок колдует из рамы" width="996" height="448"><figcaption><b>Магистр Морок</b>прыгает из рамы в раму</figcaption></figure>
 </div></section>
 
 <footer class="band" style="padding-top:0"><div class="wrap">

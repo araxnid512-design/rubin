@@ -1,6 +1,8 @@
 /* Проверка проходимости: от старта до двери можно дойти одними прыжками (сундуки и враги не учитываются, шипы — нельзя наступать). */
 require('../src/levels.js'); require('../src/engine.js');
 const GM = globalThis.GAME, T = 16;
+/* VIEW=498,112,120 — та же проверка для широкого экрана телефона (ширина поля и отступы камеры под кнопки) */
+if (process.env.VIEW) GM.setView(...process.env.VIEW.split(',').map(Number));
 function prep(idx) { const G = GM.newGame('harry'); GM.startLevel(G, idx); G.doorX = G.L.door.x; G.noteR = G.L.note; G.noteHit = false; G.L.door = null; for (const e of G.ents) e.dead = true; G.ents = []; G.L.crateAt.fill(null); G.noHurt = true; return G; }
 function place(G, x, y) { G.P = GM.mkPlayer(x, y); G.mode = 'play'; G.in = {}; GM.tick(G, {}); GM.tick(G, {}); return G.P.onGround && Math.abs(G.P.y - y) < 0.5; }
 function nodeOf(G) { const P = G.P; return [Math.floor((P.x + P.w / 2) / T), Math.round((P.y + P.h) / T)]; }

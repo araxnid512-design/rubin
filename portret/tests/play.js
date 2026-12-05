@@ -1,6 +1,8 @@
 /* Проверка механик без экрана: сундук поднимается и убивает врага, щит работает, каждого босса можно победить, случайные нажатия не роняют игру. */
 require('../src/levels.js'); require('../src/engine.js');
-const GM = globalThis.GAME; let fail = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
+const GM = globalThis.GAME; let fail = 0;
+/* VIEW=498,112,120 — та же проверка для широкого экрана телефона (ширина поля и отступы камеры под кнопки) */
+if (process.env.VIEW) GM.setView(...process.env.VIEW.split(',').map(Number)); const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
 const run = (G, n, inp) => { for (let i = 0; i < n; i++) GM.tick(G, typeof inp === 'function' ? inp(i) : (inp || {})); };
 { /* поднять и бросить */
   const G = GM.newGame('harry'); GM.startLevel(G, 0); G.noHurt = true; const crate = G.ents.filter(e => e.kind === 'crate').sort((a, b) => a.x - b.x)[0]; G.P.x = crate.x - 12; run(G, 3, { right: 1 }); run(G, 1, { b: 1 }); run(G, 10);
@@ -24,7 +26,7 @@ const run = (G, n, inp) => { for (let i = 0; i < n; i++) GM.tick(G, typeof inp =
   const apex = boost => { const g = GM.newGame('harry'); GM.startLevel(g, 0); g.noHurt = true; run(g, 30); g.P.boost = boost; const y0 = g.P.y; let top = y0; run(g, 1, { a: 1 }); for (let i = 0; i < 70; i++) { GM.tick(g, { a: 1 }); top = Math.min(top, g.P.y); } return y0 - top; };
   const h0 = apex(0), h1 = apex(840); ok(h1 > h0 + 12, 'зелье прыжка: высота ' + Math.round(h0) + ' → ' + Math.round(h1) + ' точек');
   G = GM.newGame('harry'); GM.startLevel(G, 0); G.noHurt = true; const crate = G.ents.filter(e => e.kind === 'crate').sort((a, b) => a.x - b.x)[0]; G.P.x = crate.x - 12; run(G, 3, { right: 1 }); run(G, 1, { b: 1 }); run(G, 10);
-  const foes = G.ents.filter(e => e.kind === 'enemy' && e.type === 'armor').slice(0, 2); foe = foes[0]; G.P.x = foe.x - 40; G.P.y = foe.y - 4; foes[1].x = foe.x + 30; foes[1].y = foe.y; foes[1].x0 = foes[1].x; G.cam = Math.max(0, G.P.x - 100); G.P.power = 840; run(G, 2, { right: 1 }); run(G, 1, { right: 1, b: 1 }); run(G, 40, {});
+  const foes = G.ents.filter(e => e.kind === 'enemy' && e.type === 'armor').slice(0, 2); foe = foes[0]; foe.x = foe.x0; /* на широком экране враг просыпается раньше и успевает отойти — ставим его на место */ G.P.x = foe.x - 40; G.P.y = foe.y - 4; foes[1].x = foe.x + 30; foes[1].y = foe.y; foes[1].x0 = foes[1].x; G.cam = Math.max(0, G.P.x - 100); G.P.power = 840; run(G, 2, { right: 1 }); run(G, 1, { right: 1, b: 1 }); run(G, 40, {});
   ok(foes[0].dead && foes[1].dead, 'зелье силы: один сундук пробил двух врагов подряд');
   G = GM.newGame('harry'); GM.startLevel(G, 3); const kinds = new Set(G.ents.filter(e => e.kind === 'crate').map(e => e.bonus)); ok(['potS', 'potJ', 'potF'].every(k => kinds.has(k)), 'в оранжерее в сундуках спрятаны все три зелья');
   const pc = G.ents.find(e => e.kind === 'crate' && e.bonus === 'potS'); G.noHurt = true; G.P.x = pc.x - 12; G.P.y = pc.y - 4; run(G, 12); G.P.dir = 1; run(G, 3, { right: 1 }); run(G, 1, { b: 1 }); run(G, 10); run(G, 1, { b: 1 }); run(G, 50, {});

@@ -215,6 +215,10 @@ A.buildMap = function () { seed(81); const [c, g] = mk(512, 448), N = A.MAPN.map
   for (let i = 0; i < 14; i++) { const x = Math.floor(rnd() * 512), y = 150 + Math.floor(rnd() * 290); if (!free(x, y, -4)) continue; ell(g, '#3c4068', x, y, 5, 3); ell(g, '#8c90b8', x - 1, y - 1, 3, 2); R(g, '#d0d4f0', x - 2, y - 2, 2, 1); }
   for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(8,6,28,' + (0.3 - i * 0.055).toFixed(3) + ')'; g.fillRect(i * 5, 0, 5, 448); g.fillRect(507 - i * 5, 0, 5, 448); }
   A.MAP = c;
+  /* копия карты без луны — для зеркальных полей по бокам на широком экране (иначе лун было бы две) */
+  { const [m, mg] = mk(512, 448); mg.drawImage(c, 0, 0); const im = mg.getImageData(30, 50, 56, 52), d = im.data, ref = g.getImageData(100, 50, 1, 52).data, mt = ['#4c3c8c', '#7460b4', '#b4bcf0', '#f0f4ff'].map(A.col);
+    for (let y = 0; y < 52; y++) for (let x = 0; x < 56; x++) { const k = (y * 56 + x) * 4; if (mt.some(q => q[0] === d[k] && q[1] === d[k + 1] && q[2] === d[k + 2])) continue; d[k] = ref[y * 4]; d[k + 1] = ref[y * 4 + 1]; d[k + 2] = ref[y * 4 + 2]; }
+    mg.putImageData(im, 30, 50); A.MAPM = m; }
   /* значки мест */
   const reg = A.reg, S0 = C.stone;
   reg('mp0', 28, 28, p => { p.rect(14, 26, 28, 26, S0[2]); p.rect(14, 26, 28, 2, S0[4]); p.rect(14, 48, 28, 4, S0[1]); for (let x = 15; x < 42; x += 8) p.rect(x, 22, 5, 4, S0[2]);
@@ -245,6 +249,12 @@ A.buildMap = function () { seed(81); const [c, g] = mk(512, 448), N = A.MAPN.map
 };
 /* сочные краски: фоны и плитки всех мест становятся насыщеннее */
 A.enrich = function () { for (const k in TH) { const th = TH[k]; th.layers.forEach(l => A.grade(l, 1.3, 1.05)); for (const t of [].concat(th.top, th.fill, [th.block], Object.values(th.plat), th.hazard)) A.grade(t, 1.2, 1.04); th.off = css(A.gradeRGB(0x18, 0x14, 0x44, 1.3, 1.05)); }
-  TH.yard.life = 'bats'; TH.library.life = 'candles'; TH.gallery.life = 'candles'; TH.greenhouse.life = 'moths'; };
+  TH.yard.life = 'bats'; TH.library.life = 'candles'; TH.gallery.life = 'candles'; TH.greenhouse.life = 'moths';
+  /* на широком экране небо повторяется дважды: во втором повторе луну закрывает кусок того же неба (sky2), чтобы луна была одна.
+     Числа: центр луны, радиус сияния, откуда по горизонтали взять чистое небо. */
+  const MOON = { yard: [408, 84, 60, 190], library: [149, 96, 30, 405], forest: [380, 96, 104, 124], greenhouse: [196, 152, 66, 452], roof: [122, 104, 64, 378] };
+  for (const k in MOON) { const [mx, my, r, sx] = MOON[k], sky = TH[k].layers[0], [c2, g2] = mk(512, 448), R2 = r + 16, [pc, pg] = mk(R2 * 2, R2 * 2); g2.drawImage(sky, 0, 0);
+    for (const o of [-512, 0, 512]) pg.drawImage(sky, R2 - sx + o, R2 - my); pg.globalCompositeOperation = 'destination-in'; const gr = pg.createRadialGradient(R2, R2, r, R2, R2, R2); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); pg.fillStyle = gr; pg.fillRect(0, 0, R2 * 2, R2 * 2);
+    g2.drawImage(pc, mx - R2, my - R2); TH[k].sky2 = c2; } };
 A.build = function () { A.buildItems(); A.buildStory(); A.buildWorld(); A.buildWorld2(); A.enrich(); A.buildFg(); A.buildChars(); A.buildMap(); };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

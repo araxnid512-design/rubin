@@ -1,37 +1,49 @@
 <title>Сбежавший портрет</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-/* 8-битная игра на весь экран: слева крестовина, в центре экран 256×224, справа кнопки A и B */
+/* Игра на весь экран; на сенсорном экране поверх игры лежат полупрозрачные кнопки: слева стрелки, справа «прыжок» и «сундук» */
 :root{color-scheme:dark}
 html,body{height:100%}
-body{margin:0;background:#0c0c14;color:#fcfcfc;font:14px/1.3 system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#app{display:flex;height:100%;align-items:center;justify-content:center;position:relative}
-#screen{height:100%;aspect-ratio:256/224;max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center;flex:none}
-#scr{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#101018}
-.pad{display:none;flex:1;min-width:0;height:100%;align-items:center;justify-content:center;position:relative}
-body.touch .pad{display:flex}
-#dpad{width:min(34vh,90%);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#2c2c3c 0 30%,#1c1c28 31% 100%);position:relative;border:2px solid #3c3c50;touch-action:none}
-#dpad::before,#dpad::after{content:"";position:absolute;background:#50506c;border-radius:6px}
-#dpad::before{left:38%;right:38%;top:10%;bottom:10%}
-#dpad::after{top:38%;bottom:38%;left:10%;right:10%}
-#dpad[data-dir*=l]{box-shadow:inset 10px 0 0 #f8b80055}#dpad[data-dir*=r]{box-shadow:inset -10px 0 0 #f8b80055}#dpad[data-dir^=u]{border-top-color:#f8b800}#dpad[data-dir^=d]{border-bottom-color:#f8b800}
-.ab{display:flex;gap:min(4vh,14px);align-items:flex-end}
-.ab button,#bStart{font:700 min(5vh,20px) system-ui,sans-serif;color:#fcfcfc;border:2px solid #101018;touch-action:none}
-.ab button{width:min(19vh,42%);min-width:52px;aspect-ratio:1;border-radius:50%;background:#d82800;box-shadow:0 4px 0 #881400}
-#bA{margin-bottom:min(8vh,30px)}
-.ab button.on{transform:translateY(3px);box-shadow:0 1px 0 #881400;background:#f85838}
-#bStart{position:absolute;top:max(8px,env(safe-area-inset-top,0px));right:max(8px,env(safe-area-inset-right,0px));font-size:11px;padding:6px 12px;border-radius:999px;background:#3c3c50}
-#bStart.on{background:#7c7c8c}
-#padR{flex-direction:column}
-body.overlay .pad{position:absolute;bottom:0;height:46%;width:42%;opacity:.55;z-index:2}
-body.overlay #padL{left:0}body.overlay #padR{right:0}
-body.overlay #bStart{position:fixed}
+body{margin:0;background:#06040e;color:#fcfcfc;font:14px/1.3 system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#app{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+body.tall #app{align-items:flex-start}
+#scr{image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#101018;flex:none}
+/* кнопки видны только на сенсорном экране и только во время игры */
+.tc{display:none;position:fixed;z-index:2;touch-action:none}
+body.touch.play .tc{display:flex}
+.tc{--u:min(21vh,12.5vw,104px);--g:calc(var(--u)*.12)}
+body.tall .tc{--u:min(20vw,14vh,104px)}
+#tcL{left:max(calc(var(--u)*.16),env(safe-area-inset-left,0px));bottom:max(calc(var(--u)*.16),env(safe-area-inset-bottom,0px));flex-direction:column;align-items:center;gap:var(--g)}
+#tcR{right:max(calc(var(--u)*.16),env(safe-area-inset-right,0px));bottom:max(calc(var(--u)*.16),env(safe-area-inset-bottom,0px));align-items:flex-end;gap:var(--g)}
+#move{display:flex;gap:var(--g);touch-action:none}
+.tb{box-sizing:border-box;width:var(--u);height:var(--u);border-radius:22%;border:2px solid rgba(248,196,64,.75);background:rgba(14,10,36,.42);color:#ffe9a8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2%;padding:0;font:700 calc(var(--u)*.13)/1 system-ui,sans-serif;letter-spacing:.02em;touch-action:none;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.tb svg{width:52%;height:52%;display:block;pointer-events:none}
+.tb span{pointer-events:none;opacity:.9}
+.tb.on{background:rgba(248,184,0,.5);border-color:#fff0a0;color:#fff;transform:scale(.94)}
+.tb.sm{width:calc(var(--u)*.78);height:calc(var(--u)*.78)}
+.tb.big{width:calc(var(--u)*1.16);height:calc(var(--u)*1.16);border-radius:50%}
+#bB{border-radius:50%}
+.col{display:flex;flex-direction:column;align-items:center;gap:var(--g)}
+#bStart{display:none;position:fixed;z-index:3;top:max(9vh,env(safe-area-inset-top,0px));right:max(8px,env(safe-area-inset-right,0px));box-sizing:border-box;height:min(9vh,40px);min-width:min(16vh,72px);padding:0 12px;border-radius:999px;border:2px solid rgba(248,196,64,.6);background:rgba(14,10,36,.5);color:#ffe9a8;font:700 min(3.6vh,14px)/1 system-ui,sans-serif;touch-action:none}
+body.touch.play #bStart{display:block}
+#bStart.on{background:rgba(248,184,0,.5)}
 </style>
-<div id="app">
- <div class="pad" id="padL"><div id="dpad" data-dir="" aria-label="Крестовина"></div></div>
- <div id="screen"><canvas id="scr" width="512" height="448" aria-label="Экран игры"></canvas></div>
- <div class="pad" id="padR"><button id="bStart" type="button">ПАУЗА</button><div class="ab"><button id="bB" type="button" aria-label="B: взять или бросить">B</button><button id="bA" type="button" aria-label="A: прыжок">A</button></div></div>
+<div id="app"><canvas id="scr" width="512" height="448" aria-label="Экран игры"></canvas></div>
+<div class="tc" id="tcL">
+ <button class="tb sm" id="bDown" type="button" aria-label="Вниз: присесть, спрятаться за сундуком"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9 11 9-11z" fill="currentColor"/></svg><span>ВНИЗ</span></button>
+ <div id="move" aria-label="Стрелки влево и вправо">
+  <div class="tb" id="bLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3 5 12l11 9z" fill="currentColor"/></svg></div>
+  <div class="tb" id="bRight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3l11 9-11 9z" fill="currentColor"/></svg></div>
+ </div>
 </div>
+<div class="tc" id="tcR">
+ <div class="col">
+  <button class="tb sm" id="bUp" type="button" aria-label="Бросить сундук вверх"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l6 7h-4v4h-4V9H6z" fill="currentColor"/><rect x="6" y="15" width="12" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>ВВЕРХ</span></button>
+  <button class="tb" id="bB" type="button" aria-label="Взять сундук или бросить"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M3 11h18M9 6v14M15 6v14" stroke="currentColor" stroke-width="1.6"/><rect x="10.5" y="9.5" width="3" height="4" fill="currentColor"/></svg><span>СУНДУК</span></button>
+ </div>
+ <button class="tb big" id="bA" type="button" aria-label="Прыжок"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 9h-5v6H9v-6H4z" fill="currentColor"/><rect x="7" y="19" width="10" height="3" rx="1" fill="currentColor"/></svg><span>ПРЫЖОК</span></button>
+</div>
+<button id="bStart" type="button" aria-label="Пауза">II&nbsp;ПАУЗА</button>
 <script>
 /*JS*/
 </script>
