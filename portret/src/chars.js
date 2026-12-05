@@ -142,6 +142,52 @@ function buildEnemies() {
 }
 
 /* ---------- Боссы ---------- */
+/* новые жители: шагающая луковица из оранжереи и ворона с крыш */
+function buildEnemies2() {
+  for (const f of [0, 1]) reg('sprout' + f, 16, 16, p => { const b = f, cr = C.cream, st = f ? 2 : -2;
+    p.cap(12, 26, 11 - st, 30, 2, 1.8, C.brown); p.cap(20, 26, 21 + st, 30, 2, 1.8, C.brown, { k: -0.2 });
+    p.poly([[15, 9 + b], [8, 0 + b], [13, -3 + b], [17, 8 + b]], C.leaf[2]); p.poly([[16, 9 + b], [18, -4 + b], [22, -1 + b], [19, 9 + b]], C.green[2]); p.poly([[18, 9 + b], [26, 2 + b], [27, 6 + b], [20, 11 + b]], C.leaf[1]); p.seg(15, 8 + b, 11, 1 + b, C.green[4], 0.7);
+    p.ball(16, 18 + b, 10.6, 9.4, cr); p.inside(q => { for (const u of [-0.5, 0.5]) for (let y = -9; y <= 9; y++) q.dot(16 + u * 10.6 * Math.sqrt(Math.max(0, 1 - y * y / 88)), 18 + b + y, cr[1]); q.ball(16, 27.5 + b, 8, 2.6, C.brown, { k: -0.1, a: 0.55 }); });
+    eye(p, 10.5, 16 + b, 2.6, -0.7, 0.3); eye(p, 17.5, 16 + b, 2.6, -0.7, 0.3); p.seg(7.5, 11.6 + b, 12.5, 13.4 + b, dark, 1.2); p.seg(15.4, 13.4 + b, 20.4, 11.6 + b, dark, 1.2); p.ball(14, 22.6 + b, 3, 1.8, null, { flat: '#5c1428' }); p.dot(12.6, 22 + b, '#ffffff'); p.dot(15.4, 22 + b, '#ffffff'); });
+  for (const f of [0, 1]) reg('crow' + f, 16, 16, p => { const K = A.ramp('#3a3c68', '#08060f', '#a8b4f0'), wy = f ? 8 : -9;
+    p.poly([[22, 15], [31, 12], [30, 17], [24, 19]], K[1]); p.poly([[14, 13], [24, 13], [20 + (f ? 2 : 6), 14 + wy], [15, 14 + wy * 0.6]], K[f ? 0 : 1]);
+    p.ball(17, 16, 8, 5.6, K); p.ball(9, 13, 5.2, 4.8, K, { k: 0.1 }); p.poly([[5, 12], [-1, 14.6], [5, 15.8]], C.gold[2]); p.seg(0, 14.6, 5, 14.2, C.gold[0], 0.6);
+    p.ball(8, 12, 1.6, 1.6, null, { flat: '#ffffff' }); p.dot(7.4, 12, '#e83828'); p.seg(6, 9.6, 10, 10.6, dark, 1);
+    p.poly([[12, 14], [23, 14], [18 + (f ? 1 : 5), 15 + wy * 1.15], [13, 15 + wy * 0.5]], K[3]); p.seg(13, 15, 18 + (f ? 1 : 5), 15 + wy * 1.1, K[4], 0.8); p.seg(15, 21, 14, 24, C.gold[1], 1); p.seg(19, 21, 19, 24, C.gold[1], 1); });
+}
+/* Железный Страж: огромные доспехи со щитом и булавой */
+function knight(p, o) { const st = o.s || 0, ln = o.lean || 0, dn = o.down || 0, ST = C.steel, IR = C.iron, hip = 50 + dn, sh = 27 + dn, hx = 26 + ln * 1.4, hy = 15 + dn + (o.stun ? 3 : 0);
+  const hand = o.stun ? [47, 54 + dn] : [46 + ln, 14 + dn - (o.raise || 0)]; p.cap(39 + ln, sh, hand[0], hand[1], 3.4, 3, IR, { k: -0.2 });
+  if (!o.stun) { p.seg(hand[0], hand[1], hand[0] + 4, hand[1] - 11, C.wood[1], 2); const mx = hand[0] + 4.6, my = hand[1] - 14; for (const [dx, dy] of [[-6, 0], [6, 0], [0, -6], [-4.4, -4.4], [4.4, -4.4], [4.4, 4.4], [-4.4, 4.4]]) p.poly([[mx + dx * 0.6 - dy * 0.3, my + dy * 0.6 + dx * 0.3], [mx + dx * 1.3, my + dy * 1.3], [mx + dx * 0.6 + dy * 0.3, my + dy * 0.6 - dx * 0.3]], ST[3]); p.ball(mx, my, 4.8, 4.8, IR); }
+  p.ball(hand[0], hand[1], 3.4, 3.4, ST, { k: -0.2 });
+  if (o.stun) { p.cap(32, hip, 44, 66, 4.4, 4, IR, { k: -0.2 }); p.ball(47, 67.4, 5.6, 3.6, ST, { k: -0.2 }); p.cap(24, hip, 12, 66, 4.4, 4, IR); p.ball(8, 67.4, 5.6, 3.6, ST); }
+  else { p.cap(33, hip, 34 + st * 4, 65, 4.4, 4, IR, { k: -0.2 }); p.ball(32.5 + st * 4, 68.4, 6.2, 3.6, ST, { k: -0.25 }); p.cap(23, hip, 22 - st * 4, 65, 4.4, 4, IR); p.ball(20 - st * 4, 68.4, 6.2, 3.6, ST); }
+  p.ball(28 + ln * 0.6, 39 + dn, 14.6, 14.4, ST); p.inside(q => { q.rect(10, 47 + dn, 38, 3, C.gold[2]); q.rect(10, 47 + dn, 38, 1, C.gold[4]); q.rect(10, 50 + dn, 38, 1, C.gold[0]); q.seg(27 + ln * 0.6, 27 + dn, 27 + ln * 0.6, 46 + dn, ST[1], 1); q.dot(21, 36 + dn, ST[1]); q.dot(35, 36 + dn, ST[1]); q.dot(21, 42 + dn, ST[1]); q.dot(35, 42 + dn, ST[1]); });
+  p.ball(40 + ln, sh, 6.6, 5.6, ST, { k: -0.2 });
+  p.ball(34 + ln * 1.4 + (o.stun ? 4 : 0), hy - 12 + (o.stun ? 3 : 0), 6.4, 3.8, C.red, { rot: o.stun ? 0.7 : 0.15 }); p.ball(40 + ln * 1.4 + (o.stun ? 3 : 0), hy - 8 + (o.stun ? 5 : 0), 4.6, 3.4, C.red, { k: -0.2 });
+  p.ball(hx, hy, 11.6, 11, ST); p.inside(q => { q.rect(hx - 12, hy - 2.6, 19, 5, '#161228'); q.rect(hx - 12, hy + 2.4, 19, 1, ST[1]); q.seg(hx + 1.5, hy - 11, hx + 1.5, hy - 3, ST[4], 1); for (const x of [-8, -4, 0, 4]) q.dot(hx + x, hy + 6, ST[1]); });
+  if (o.stun) for (const x of [-8, -2.4]) { p.seg(hx + x - 1.4, hy - 1.8, hx + x + 1.4, hy + 1.4, '#ffe058', 0.9); p.seg(hx + x - 1.4, hy + 1.4, hx + x + 1.4, hy - 1.8, '#ffe058', 0.9); }
+  else for (const x of [-9, -3]) { p.rect(hx + x, hy - 1.6, o.big ? 3 : 2, o.big ? 3 : 2, o.eye || '#ff5038'); p.dot(hx + x + 1, hy - 1.6, '#fff0a0'); }
+  const sx = o.stun ? 3 : 1 - ln * 1.2 + (o.push || 0), sy = o.stun ? 44 + dn : 24 + dn, SH = o.stun ? [[sx, sy + 16], [sx + 24, sy + 9], [sx + 30, sy + 15], [sx + 8, sy + 23]] : [[sx, sy], [sx + 17, sy - 2], [sx + 18, sy + 24], [sx + 9, sy + 35], [sx, sy + 24]];
+  p.poly(SH, o.stun ? (x, y) => C.blue[x - sx < 10 ? 3 : 2] : (x, y) => C.blue[x - sx < 5 ? 3 : x - sx > 13 ? 1 : 2]); for (let i = 0; i < SH.length; i++) { const a = SH[i], b = SH[(i + 1) % SH.length]; p.seg(a[0], a[1], b[0], b[1], C.gold[i < 1 || i === SH.length - 1 ? 3 : 1], 1.6); }
+  if (!o.stun) { p.poly([[sx + 9, sy + 7], [sx + 14, sy + 14], [sx + 9, sy + 22], [sx + 4, sy + 14]], C.gold[3]); p.dot(sx + 9, sy + 14, C.gold[4]); p.dot(sx + 3, sy + 3, C.gold[4]); p.dot(sx + 15, sy + 2, C.gold[4]); }
+  p.ball(15 + ln, sh + 0.5, 7.4, 6.4, ST);
+}
+function buildBosses2() {
+  /* Мухоловка: голова-пасть (закрыта, приоткрыта, раскрыта), стебель и корень */
+  [0, 5, 11].forEach((gp, f) => reg('b_flytrap' + f, 32, 28, p => { const G = C.green, cy = 34, top = cy - gp, bot = cy + gp;
+    if (gp) { p.ball(32, cy, 24, gp + 5, C.wine, { k: -0.1 }); p.ball(32, cy + gp * 0.45, 10, gp * 0.6 + 1, C.pink, { k: -0.15 }); }
+    p.ball(32, bot, 27, 15, G, { k: -0.14, cut: (x, y) => y < bot });
+    p.ball(32, top, 28, 24, G, { cut: (x, y) => y >= top });
+    p.inside(q => { for (const [x, y, r] of [[17, -11, 4.4], [35, -17, 3.4], [47, -9, 3.8], [27, -5, 2.4], [42, -3, 2]]) q.ball(x, top + y, r, r * 0.8, C.lime, { k: -0.15, cut: (xx, yy) => yy >= top - 2 }); q.rect(3, top - 2, 58, 2, C.lime[2]); q.rect(3, bot, 58, 2, C.leaf[1]); });
+    for (let i = 0; i < 8; i++) { const x = 9 + i * 6.4; p.poly([[x - 2.6, top], [x, top + 5.4], [x + 2.6, top]], '#fffff0'); if (gp) p.poly([[x + 0.6, bot], [x + 3.2, bot - 5], [x + 5.8, bot]], '#f0ecd0'); }
+    for (const [x, d] of [[20, -1], [43, 1]]) { p.ball(x, top - 20, 5.8, 5.8, G); eye(p, x - 0.6, top - 20.4, 4.2, -1.2, 0.8, '#a01010'); p.seg(x - 5.4, top - 26.4 + (d < 0 ? 0 : 2.6), x + 5.4, top - 26.4 + (d < 0 ? 2.6 : 0), dark, 1.7); }
+  }, { pad: 6 }));
+  reg('b_stalk', 6, 6, p => { p.ball(6, 6, 6, 6, C.leaf); p.dot(4, 3, C.leaf[4]); });
+  reg('b_bulb', 32, 14, p => { p.ball(11, 21, 13, 6, C.leaf, { rot: -0.35 }); p.ball(53, 21, 13, 6, C.green, { rot: 0.35, k: -0.1 }); p.ball(22, 23, 9, 5, C.green, { rot: -0.2 }); p.ball(43, 23, 9, 5, C.leaf, { rot: 0.2 });
+    p.ball(32, 19, 13, 11, C.green); p.inside(q => { for (const u of [-0.5, 0, 0.5]) for (let y = -11; y <= 11; y++) q.dot(32 + u * 13 * Math.sqrt(Math.max(0, 1 - y * y / 121)), 19 + y, C.green[1]); }); });
+  [{ s: 1 }, { s: -1 }, { lean: 3, raise: 5, eye: '#ffe058', big: 1 }, { lean: -3, s: 2, push: -1, eye: '#ffe058', big: 1 }, { stun: 1, down: 6 }].forEach((o, f) => reg('b_knight' + f, 28, 36, p => knight(p, o), { pad: 12 }));
+}
 function buildBosses() {
   [[39, 27, 24], [45.4, 30, 17.6], [35.6, 24, 27]].forEach(([cy, rx, ry], f) => reg('b_pumpkin' + f, 32, 32, p => pumpkin(p, 32, cy, rx, ry, 0, true)));
   [0, 6, -4].forEach((L, f) => reg('b_grimoire' + f, 32, 24, p => { const W = ramp('#8c2038', '#200818', '#f8a098');
@@ -170,5 +216,5 @@ function buildBosses() {
     for (const m of [-1, 1]) { const x = 24 + m * 3.6; p.ball(x, 26.4 + b, 2.2, 1.9, null, { flat: '#ffe058' }); p.dot(x, 26.6 + b, dark); p.seg(x - m * 3, 22.6 + b, x + m * 2, 24.6 + b, dark, 1.6); } p.ball(24, 29.6 + b, 1.7, 2.3, PALE, { k: -0.3 });
     p.poly([[13, 21 + b], [35, 21 + b], [30, 9 + b], [31.6, 1 + b], [27, 3 + b], [20, 9 + b]], (x, y) => H[x < 20 + (21 + b - y) * 0.2 ? 3 : x > 29 ? 1 : 2]); p.ball(24, 21.4 + b, 14, 3.3, H); p.inside(q => { q.rect(15, 17.4 + b, 19, 2.4, C.gold[2]); q.rect(15, 17.4 + b, 19, 1, C.gold[3]); }); p.rect(24, 10 + b, 3, 1, C.gold[3]); p.rect(25, 9 + b, 1, 3, C.gold[3]); }, { pad: 6 });
 }
-A.buildChars = function () { buildHeroes(); buildEnemies(); buildBosses(); };
+A.buildChars = function () { buildHeroes(); buildEnemies(); buildEnemies2(); buildBosses(); buildBosses2(); };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -16,6 +16,18 @@ const SONGS = {
            'o5 c8 e8 g8 e8 >c4 <g4 | a8 g8 e8 g8 a8 >c8 <a4 | f8 a8 >c8 <a8 >d4 f4 | e8 d8 <b8 g8 >d4 <b4 | >c4 <a8 >c8 e4 c4 | d8 c8 <a8 f8 a4 >c4 | <b8 >d8 g8 d8 <b8 >d8 f4 | e4 c4 c4 r4' },
     B: { arp: 'arp16', bass: 'oct', drums: 'rock2', duty: 0.25, chords: 'F G Em Am F G C G',
       mel: 'o5 a8 >c8 f8 c8 <a8 >c8 f4 | g8 d8 <b8 >d8 g4 d4 | e8 <b8 g8 b8 >e4 <b4 | >c8 <a8 e8 a8 >c4 e4 | f4 e8 d8 c8 <a8 f4 | g8 b8 >d8 <b8 g8 b8 >d4 | e8 c8 <g8 >c8 e8 g8 e4 | d4 <b4 g4 r4' } },
+  greenhouse: { bpm: 138, echo: 0.5, form: ['A', 'B', 'A+'],
+    A: { arp: 'arp8', bass: 'walk', drums: 'rock2', chords: 'G G C D G Em C D G G C D Em C D G',
+      mel: 'o5 g8 b8 >d8 <b8 g4 d4 | g8 a8 b8 >d8 <b4 g4 | >c8 <g8 e8 g8 >c4 e4 | d8 <a8 f+8 a8 >d2 | <b8 >d8 g8 d8 <b4 g4 | e8 g8 b8 g8 e4 b4 | >c8 <b8 a8 g8 e4 c4 | d4 f+4 a2 |' +
+           'o5 g8 b8 >d8 <b8 g4 >d4 | g8 f+8 d8 <b8 >d4 <b4 | >c8 e8 g8 e8 c4 <g4 | a8 f+8 d8 f+8 a4 >d4 | e8 <b8 g8 b8 >e4 <b4 | >c4 <g8 e8 g4 >c4 | <a8 >d8 f+8 d8 <a4 f+4 | g4 b4 g4 r4' },
+    B: { arp: 'stab', bass: 'oct', drums: 'half', duty: 0.25, chords: 'C D Bm Em C D G D',
+      mel: 'o5 e8 g8 >c8 <g8 e4 g4 | f+8 a8 >d8 <a8 f+4 a4 | b8 f+8 d8 f+8 b4 >d4 | e8 <b8 g8 b8 >e2 | <g8 >c8 e8 c8 <g4 e4 | f+8 a8 >d8 <a8 >d4 f+4 | g8 d8 <b8 >d8 g4 d4 | <a4 f+4 d4 r4' } },
+  roof: { bpm: 158, echo: 0.5, form: ['A', 'B', 'A+'],
+    A: { arp: 'arp16', bass: 'oct', drums: 'gallop', chords: 'Dm Dm Bb C Dm Dm Gm A Dm F Bb C Gm A Dm Dm',
+      mel: 'o5 d8 f8 a8 f8 >d4 <a4 | f8 e8 d8 f8 a2 | b-8 >d8 f8 d8 <b-4 >d4 | c8 e8 g8 e8 c4 <g4 | a8 >d8 f8 d8 <a4 f4 | d8 f8 a8 >d8 <a4 f4 | g8 b-8 >d8 <b-8 g4 b-4 | a4 >c+4 e2 |' +
+           'o5 d8 f8 a8 f8 >d4 f4 | <a8 >c8 f8 c8 <a4 f4 | b-8 >d8 f8 d8 <b-4 f4 | g8 >c8 e8 c8 <g4 e4 | d8 g8 b-8 g8 >d4 <b-4 | a8 >c+8 e8 c+8 <a4 e4 | f8 a8 >d8 <a8 f4 d4 | d2. r4' },
+    B: { arp: 'stab', bass: 'walk', drums: 'tom', duty: 0.25, chords: 'Bb Bb F F Gm Gm A A',
+      mel: 'o5 f8 b-8 >d8 <b-8 f4 >d4 | f8 d8 <b-8 >d8 f2 | c8 <a8 f8 a8 >c4 <a4 | f8 a8 >c8 <a8 f2 | g8 b-8 >d8 <b-8 g4 >d4 | g8 d8 <b-8 >d8 <g2 | a8 >c+8 e8 c+8 <a4 >e4 | c+4 <a4 e4 r4' } },
   library: { bpm: 118, echo: 0.75, swing: 0.14, form: ['A', 'B', 'A+'],
     A: { arp: 'arp8', bass: 'root', drums: 'half', duty: 0.25, chords: 'Dm Dm Gm A Dm Bb A A Dm Dm Gm A Bb A Dm Dm',
       mel: 'o5 d8 r8 f8 r8 a8 g8 f8 e8 | d8 r8 a8 r8 >d4 r4 | <b-8 r8 >d8 r8 g8 f8 d8 <b-8 | a8 r8 >c+8 r8 e4 r4 | f8 e8 d8 <a8 >d8 <a8 f8 a8 | b-4 >d8 f8 d4 <b-4 | a8 >c+8 e8 c+8 <a8 >c+8 e8 g8 | f8 e8 c+8 <a8 a4 r4 |' +
@@ -166,6 +178,9 @@ const SFX = {
   hurt: (B, t) => { seq(B, t, [440, 330, 247, 185], 0.05, 0.2, 0.5); hiss(B, t, 0.06, 0.1, B.fx, 'lowpass', 1200); },
   die: (B, t) => { seq(B, t, [659, 554, 466, 392, 330, 277, 233], 0.07, 0.2, 0.25); tone(B, 'sq', 196, 70, t + 0.5, 0.4, 0.2, B.fx, 0.5); },
   star: (B, t) => seq(B, t, [1319, 1760, 2093], 0.04, 0.13, 0.125),
+  potion: (B, t) => { seq(B, t, [392, 523, 659, 784, 1047, 1319], 0.05, 0.15, 0.25); tone(B, 'tri', 196, 392, t, 0.3, 0.2, B.fx); },
+  burst: (B, t) => { tone(B, 'sq', 1200, 300, t, 0.09, 0.18, B.fx, 0.25); hiss(B, t, 0.08, 0.16, B.fx, 'bandpass', 2400, 800); },
+  thunder: (B, t) => { hiss(B, t, 0.9, 0.2, B.fx, 'lowpass', 900, 70); hiss(B, t + 0.25, 1.1, 0.14, B.fx, 'lowpass', 400, 50); tone(B, 'tri', 70, 28, t, 0.7, 0.3, B.fx); },
   heart: (B, t) => seq(B, t, [523, 784, 1047, 1568], 0.06, 0.16, 0.25),
   life: (B, t) => seq(B, t, [659, 784, 988, 1319, 1175, 1568], 0.08, 0.17, 0.25),
   check: (B, t) => { seq(B, t, [784, 988, 1175, 1568], 0.07, 0.14, 0.125); seq(B, t + 0.14, [784, 988, 1175, 1568], 0.07, 0.05, 0.125); },

@@ -12,7 +12,7 @@ const ENEMY = {
   armor: { w: 12, h: 16, hp: 1, score: 100 }, pumpkin: { w: 14, h: 13, hp: 1, score: 100 }, toad: { w: 12, h: 10, hp: 1, score: 100 },
   bat: { w: 14, h: 10, hp: 1, score: 150 }, book: { w: 14, h: 10, hp: 1, score: 150 }, ghost: { w: 14, h: 14, hp: 1, score: 200 },
   gargoyle: { w: 14, h: 16, hp: 2, score: 300 }, plant: { w: 14, h: 16, hp: 2, score: 300 }, spider: { w: 12, h: 11, hp: 1, score: 150 },
-  mini: { w: 10, h: 8, hp: 1, score: 50 },
+  mini: { w: 10, h: 8, hp: 1, score: 50 }, sprout: { w: 12, h: 13, hp: 1, score: 100 }, crow: { w: 14, h: 10, hp: 1, score: 150 },
 };
 
 /* ---------- Карта ---------- */
@@ -33,7 +33,7 @@ function parseMap(rows, def) {
     for (let x = 0; x < w; x++) {
       const c = rows[y][x] || '.', px = x * T, py = y * T; let t = ' ';
       if (c === '#' || c === 'B' || c === '=' || c === '^') t = c;
-      else if (c === 'c' || c === 's' || c === 'h' || c === 'l') L.ents0.push(mkCrate(px, py, { s: 'star', h: 'heart', l: 'life' }[c] || null));
+      else if ('cshlqjf'.indexOf(c) >= 0) L.ents0.push(mkCrate(px, py, { s: 'star', h: 'heart', l: 'life', q: 'potS', j: 'potJ', f: 'potF' }[c] || null));
       else if (c === 'k') L.ents0.push({ kind: 'crate', heavy: true, x: px, y: py + 2, w: 16, h: 14, vx: 0, vy: 0, state: 'rest', bonus: null });
       else if (c === '*') L.ents0.push({ kind: 'item', type: 'star', x: px + 4, y: py + 4, w: 8, h: 8, vx: 0, vy: 0, float: true, t: (x * 7) % 40 });
       else if (c === 'P') L.spawn = { x: px + 3, y: py + T - 20 };
@@ -84,12 +84,12 @@ function moveY(L, e, drop) {
 function newGame(char) {
   return { char: char || 'harry', lives: 3, stars: 0, score: 0, level: 0, mode: 'play', modeT: 0, time: 0, in: {}, sfx: [], ents: [], L: null, P: null, boss: null, cam: 0, shake: 0, flash: 0, bump: 0, cp: null, inBoss: false, arenaT: 0, noHurt: false };
 }
-function mkPlayer(x, y) { return { x, y, w: 10, h: 20, vx: 0, vy: 0, dir: 1, onGround: false, onOneWay: false, carry: null, hide: false, duck: false, inv: 0, hurtT: 0, hp: 3, liftT: 0, throwT: 0, drop: 0, dead: 0, walk: 0 }; }
+function mkPlayer(x, y) { return { x, y, w: 10, h: 20, vx: 0, vy: 0, dir: 1, onGround: false, onOneWay: false, carry: null, hide: false, duck: false, inv: 0, hurtT: 0, hp: 3, liftT: 0, throwT: 0, drop: 0, dead: 0, walk: 0, shield: 0, boost: 0, power: 0 }; }
 function register(L, c) { const tx = Math.round(c.x / T), ty = Math.round(c.y / T); c.x = tx * T; c.y = ty * T; if (ty >= 0 && ty < L.h && tx >= 0 && tx < L.w) L.crateAt[ty * L.w + tx] = c; }
 function unregister(L, c) { const i = L.crateAt.indexOf(c); if (i >= 0) L.crateAt[i] = null; }
 function loadMap(G, L, keepHp) {
   G.L = L; G.ents = L.ents0.slice(); for (const e of G.ents) if (e.kind === 'crate' && !e.heavy) register(L, e);
-  const hp = G.P && keepHp ? G.P.hp : 3; G.P = mkPlayer(L.spawn.x, L.spawn.y); G.P.hp = hp; G.cam = 0; G.cp = { x: L.spawn.x, y: L.spawn.y };
+  const old = G.P && keepHp ? G.P : null; G.P = mkPlayer(L.spawn.x, L.spawn.y); if (old) { G.P.hp = old.hp; G.P.shield = old.shield; G.P.boost = old.boost; G.P.power = old.power; } G.cam = 0; G.cp = { x: L.spawn.x, y: L.spawn.y };
 }
 function startLevel(G, idx) {
   G.level = idx; const def = D.LEVELS[idx]; seed = 7 + idx * 131;
@@ -111,6 +111,8 @@ function addStar(G) { G.stars++; addScore(G, 50); if (G.stars >= 50) { G.stars -
 /* ---------- Герой ---------- */
 function hurtPlayer(G, fromX) {
   const P = G.P; if (P.inv > 0 || P.dead || G.noHurt) return;
+  /* зелье щита: пузырь лопается вместо сердца */
+  if (P.shield > 0) { P.shield = 0; P.inv = 70; sfx(G, 'burst'); for (let i = 0; i < 8; i++) fx(G, 'spark', P.x + 1, P.y + 6, Math.cos(i * 0.785) * 1.6, Math.sin(i * 0.785) * 1.6, 14); return; }
   if (P.carry) { burst(G, P.carry.x, P.carry.y); P.carry.dead = true; P.carry = null; }
   P.hp--; P.inv = 110; P.hurtT = 20; fx(G, 'pow', P.x + P.w / 2 - 8, P.y + 2, 0, 0, 8); P.vx = (fromX > P.x + P.w / 2 ? -1 : 1) * 1.5; P.vy = -2.8; P.onGround = false;
   if (P.hp <= 0) killPlayer(G); else sfx(G, 'hurt');
@@ -135,7 +137,7 @@ function tryLift(G) {
   best.state = 'carried'; best.vx = best.vy = 0; P.carry = best; P.liftT = 8; sfx(G, 'lift'); return true;
 }
 function throwObj(G) {
-  const P = G.P, I = G.in, c = P.carry; P.carry = null; P.throwT = 10; c.state = 'thrown'; c.t = 0;
+  const P = G.P, I = G.in, c = P.carry; P.carry = null; P.throwT = 10; c.state = 'thrown'; c.t = 0; c.power = P.power > 0 && !c.heavy;
   c.x = P.x + P.w / 2 - 8; c.y = P.y - 12;
   if (I.up) { c.vx = 0; c.vy = -7; c.grav = true; }
   else if (c.heavy) { c.vx = P.dir * 2.5; c.vy = -3.2; c.grav = true; }
@@ -144,17 +146,17 @@ function throwObj(G) {
 }
 function updatePlayer(G) {
   const P = G.P, I = G.in, L = G.L;
-  if (P.inv > 0) P.inv--; if (P.liftT > 0) P.liftT--; if (P.throwT > 0) P.throwT--; if (P.drop > 0) P.drop--;
+  if (P.inv > 0) P.inv--; if (P.liftT > 0) P.liftT--; if (P.throwT > 0) P.throwT--; if (P.drop > 0) P.drop--; if (P.shield > 0) P.shield--; if (P.boost > 0) P.boost--; if (P.power > 0) P.power--;
   const heavy = !!(P.carry && P.carry.heavy), stunned = P.hurtT > 0, wasGround = P.onGround, vy0 = P.vy;
   if (stunned) P.hurtT--;
   P.hide = !!(P.carry && !heavy && I.down && P.onGround && !stunned);
   P.duck = !P.carry && !!I.down && P.onGround && !stunned;
   if (!stunned) {
     if (P.hide || P.duck) P.vx = 0;
-    else { const d = (I.right ? 1 : 0) - (I.left ? 1 : 0); P.vx = d * (heavy ? 0.85 : 1.4); if (d) { P.dir = d; P.walk++; } else P.walk = 0; }
+    else { const d = (I.right ? 1 : 0) - (I.left ? 1 : 0); P.vx = d * (heavy ? 0.85 : P.boost > 0 ? 1.7 : 1.4); if (d) { P.dir = d; P.walk++; } else P.walk = 0; }
     if (I.aP && P.onGround) {
       if (I.down && P.onOneWay) { P.drop = 10; P.onGround = false; }
-      else if (!P.hide) { P.vy = heavy ? -3.9 : -5.1; P.onGround = false; sfx(G, 'jump'); dust(G, P.x + P.w / 2, P.y + P.h, 2); }
+      else if (!P.hide) { P.vy = heavy ? -3.9 : P.boost > 0 ? -6.1 : -5.1; P.onGround = false; sfx(G, 'jump'); dust(G, P.x + P.w / 2, P.y + P.h, 2); }
     }
     if (!I.a && P.vy < -1.6 && !P.onGround) P.vy = -1.6;
   }
@@ -187,7 +189,7 @@ function hitEnemy(G, e, dmg, vx) {
 }
 function hitBoss(G, dmg) {
   const B = G.boss; if (!B || !B.vuln || B.flash > 0 || B.hp <= 0) return false;
-  B.hp -= 1; B.flash = 34; B.white = 7; G.shake = 5; sfx(G, 'bosshit'); addScore(G, 200); popup(G, B.x + B.w / 2, B.y - 4, 200); fx(G, 'pow', B.x + B.w / 2 - 8, B.y + B.h / 2 - 8, 0, 0, 10);
+  B.hp -= dmg > 1 ? 2 : 1; B.flash = 34; B.white = 7; G.shake = 5; sfx(G, 'bosshit'); addScore(G, 200); popup(G, B.x + B.w / 2, B.y - 4, 200); fx(G, 'pow', B.x + B.w / 2 - 8, B.y + B.h / 2 - 8, 0, 0, 10);
   if (B.type === 'morok' && B.hp > 0) { B.st = 'vanish'; B.st_t = 0; B.vuln = false; }
   if (B.hp <= 0) { G.mode = 'bossdead'; G.modeT = 0; B.vuln = false; G.ents = G.ents.filter(e => e.kind !== 'shot' && e.kind !== 'enemy'); addScore(G, 5000); sfx(G, 'bossdie'); }
   return true;
@@ -216,13 +218,14 @@ function updateCrate(G, c) {
     const cx = c.x + 8, cy = c.y + 8;
     if (solid(L, Math.floor(cx / T), Math.floor(cy / T)) && cy > 0) { breakCrate(G, c); return; }
     if (cx < G.cam - 40 || cx > G.cam + VW + 40 || c.y > VH + 32 || c.y < -260) { c.dead = true; return; }
-    if (damageFrom(G, c, 1, true)) breakCrate(G, c);
+    if (c.power && c.t % 3 === 0) fx(G, 'spark', cx - 4 - c.vx, cy - 4 + (c.t % 2 ? 3 : -3), 0, 0, 9);
+    if (damageFrom(G, c, c.power ? 2 : 1, !c.power) && (!c.power || c.hitBoss)) breakCrate(G, c);
   }
 }
 function damageFrom(G, c, dmg, once) {
   let hit = false;
   for (const e of G.ents) if (e.kind === 'enemy' && !e.dead && overlap(c, e)) { if (hitEnemy(G, e, dmg, c.vx)) { hit = true; if (once) return true; } }
-  if (G.boss && G.boss.vis && overlap(c, G.boss)) { if (hitBoss(G, dmg)) hit = true; else if (G.boss.vuln || G.boss.flash > 0) hit = !c.heavy; }
+  if (G.boss && G.boss.vis && overlap(c, G.boss)) { const B = G.boss; if (hitBoss(G, c.power ? 2 : 1)) { hit = true; c.hitBoss = true; } else if (B.block && B.flash <= 0) { hit = !c.heavy; c.hitBoss = true; if (hit) { sfx(G, 'clang'); fx(G, 'spark', c.x + 4, c.y + 4, 0, 0, 10); } } else if (B.vuln || B.flash > 0) { hit = !c.heavy; c.hitBoss = true; } }
   return hit;
 }
 function updateItem(G, it) {
@@ -230,7 +233,9 @@ function updateItem(G, it) {
   if (!it.float) { it.vy = Math.min(it.vy + GRAV, 4); moveY(L, it, false); if (it.y > VH + 20) it.dead = true; }
   if (overlap(P, it) && !P.dead && (it.float || it.t > 12)) {
     it.dead = true;
-    if (it.type === 'star') { addStar(G); sfx(G, 'star'); } else if (it.type === 'heart') { P.hp = Math.min(3, P.hp + 1); sfx(G, 'heart'); addScore(G, 100); } else { G.lives++; sfx(G, 'life'); }
+    if (it.type === 'star') { addStar(G); sfx(G, 'star'); } else if (it.type === 'heart') { P.hp = Math.min(3, P.hp + 1); sfx(G, 'heart'); addScore(G, 100); }
+    else if (it.type === 'potS') { P.shield = 1500; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'ЩИТ'); } else if (it.type === 'potJ') { P.boost = 840; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'ПРЫЖОК'); }
+    else if (it.type === 'potF') { P.power = 840; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'СИЛА'); } else { G.lives++; sfx(G, 'life'); }
     for (const [vx, vy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) fx(G, 'spark', it.x, it.y, vx * 0.9, vy * 0.9, 12); G.bump = 12;
   }
 }
@@ -247,10 +252,10 @@ function updateEnemy(G, e) {
   const L = G.L, P = G.P; e.t++; if (e.flash > 0) e.flash--; if (e.white > 0) e.white--;
   const dx = (P.x + P.w / 2) - (e.x + e.w / 2), adx = Math.abs(dx);
   switch (e.type) {
-    case 'armor': case 'mini': {
-      e.vx = e.dir * (e.type === 'mini' ? 0.9 : 0.5); e.vy = Math.min(e.vy + GRAV, MAXFALL);
+    case 'armor': case 'mini': case 'sprout': {
+      e.vx = e.dir * (e.type === 'mini' ? 0.9 : e.type === 'sprout' ? 0.75 : 0.5); e.vy = Math.min(e.vy + GRAV, MAXFALL);
       if (moveX(L, e)) e.dir = -e.dir; moveY(L, e, false);
-      if (e.onGround && e.type === 'armor') { const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1, tx = Math.floor(ax / T), ty = Math.floor((e.y + e.h + 1) / T); if (!solid(L, tx, ty) && !oneWay(L, tx, ty)) e.dir = -e.dir; }
+      if (e.onGround && e.type !== 'mini') { const ax = e.dir > 0 ? e.x + e.w + 1 : e.x - 1, tx = Math.floor(ax / T), ty = Math.floor((e.y + e.h + 1) / T); if (!solid(L, tx, ty) && !oneWay(L, tx, ty)) e.dir = -e.dir; }
       if (e.type === 'mini' && e.t % 50 === 0) e.dir = sign(dx) || 1;
       break; }
     case 'pumpkin': {
@@ -265,6 +270,7 @@ function updateEnemy(G, e) {
       else { e.vy -= 0.06; e.x += e.dir * 1.45; e.y += e.vy; if (e.y <= e.y0) { e.y = e.y0; e.on = false; e.wait = 70; e.vy = 0; } }
       break; }
     case 'book': { e.x += e.dir * 0.8; e.y = e.y0 + Math.sin(e.t / 18) * 16; if (e.x < e.x0 - 72) e.dir = 1; if (e.x > e.x0 + 72) e.dir = -1; break; }
+    case 'crow': { e.x += e.dir * 1.1; e.y = e.y0 - 6 + Math.sin(e.t / 12) * 9; if (e.x < e.x0 - 88) e.dir = 1; if (e.x > e.x0 + 88) e.dir = -1; break; }
     case 'ghost': { if (adx < 150) { e.dir = sign(dx) || -1; e.x += sign(dx) * 0.45; e.y += clamp((P.y + 2) - e.y, -0.35, 0.35); } e.y += Math.sin(e.t / 14) * 0.3; break; }
     case 'gargoyle': case 'plant': {
       e.dir = sign(dx) || -1; e.vy = Math.min(e.vy + GRAV, MAXFALL); moveY(L, e, false);
@@ -288,6 +294,8 @@ function mkBoss(type) {
   if (type === 'cauldron') Object.assign(B, { w: 30, h: 26, x: 113, y: FLOOR - 26, hp: 8, vx: 0 });
   if (type === 'spiderq') Object.assign(B, { w: 30, h: 20, x: 190, y: 24, hp: 7 });
   if (type === 'morok') Object.assign(B, { w: 18, h: 28, x: 119, y: 58, hp: 10, vis: false, vuln: false, st: 'hidden', slot: -1 });
+  if (type === 'flytrap') Object.assign(B, { w: 28, h: 24, x: 114, y: 76, hp: 8, st: 'sway', vuln: false, open: 0 });
+  if (type === 'knight') Object.assign(B, { w: 26, h: 34, x: 206, y: FLOOR - 34, hp: 8, st: 'walk', vuln: false, block: true });
   B.maxhp = B.hp; return B;
 }
 const MOROK_SLOTS = [[38, 72], [119, 58], [200, 72], [22, FLOOR - 28], [216, FLOOR - 28]];
@@ -322,6 +330,29 @@ function updateBoss(G) {
         if (B.n % 2 === 0 && G.ents.filter(e => e.kind === 'enemy' && !e.dead).length < 3) for (const d of [-1, 1]) { const m = mkEnemy('mini', B.x + B.w / 2 - 5 + d * 18, FLOOR - 16); m.dir = d; G.ents.push(m); } } }
       else if (B.st === 'floor') { if (++B.st_t > 55) B.st = 'climb'; }
       else { B.y -= 1.6; if (B.y <= 24) { B.y = 24; B.st = 'wait'; B.st_t = 0; } }
+      break; }
+    case 'flytrap': { /* голова на стебле: качается, плюётся семенами, бросается на героя и застревает пастью в земле */
+      const p2 = B.hp <= 4; B.st_t++;
+      if (B.st === 'sway') { B.vuln = false; B.open = Math.max(0, B.open - 0.12); const tx = clamp(pcx - B.w / 2, 30, VW - B.w - 30), ty = 74 + Math.sin(B.t / 17) * 8; B.x += clamp(tx - B.x, -0.9, 0.9); B.y += clamp(ty - B.y, -1.5, 1.5);
+        if (B.st_t > (p2 ? 60 : 90)) { B.st = (B.n++ % 2 === 0) ? 'spit' : 'aim'; B.st_t = 0; if (B.st === 'aim') sfx(G, 'warp'); } }
+      else if (B.st === 'spit') { B.vuln = true; B.open = Math.min(1, B.open + 0.2);
+        if (B.st_t === 14) { const ox = B.x + B.w / 2 - 3, oy = B.y + B.h - 6; for (const k of (p2 ? [-1, 0, 1] : [-0.5, 0.5])) shot(G, ox, oy, clamp((pcx - ox) / 46, -2.6, 2.6) + k * 0.9, -2.6, { grav: true, sprite: 'seed' }); sfx(G, 'shoot'); }
+        if (B.st_t > 46) { B.st = 'sway'; B.st_t = 0; } }
+      else if (B.st === 'aim') { B.vuln = false; B.open = Math.min(1, B.open + 0.1); B.tx = clamp(pcx - B.w / 2, 6, VW - B.w - 6); B.ty = clamp(P.y + P.h - B.h, 80, FLOOR - B.h);
+        if (B.st_t > (p2 ? 22 : 30)) { B.st = 'lunge'; B.st_t = 0; B.sx = B.x; B.sy = B.y; sfx(G, 'bossjump'); } }
+      else if (B.st === 'lunge') { const k = Math.min(1, B.st_t / 12); B.x = B.sx + (B.tx - B.sx) * k; B.y = B.sy + (B.ty - B.sy) * k * k; if (k >= 1) { B.st = 'stuck'; B.st_t = 0; B.open = 0; G.shake = 5; sfx(G, 'thud'); dust(G, B.x + B.w / 2, B.y + B.h, 2); } }
+      else if (B.st === 'stuck') { B.vuln = true; B.open = B.st_t < 12 ? 0 : 0.6; if (B.st_t > (p2 ? 66 : 86)) { B.st = 'rise'; B.st_t = 0; B.vuln = false; } }
+      else { B.open = Math.max(0, B.open - 0.1); B.y -= 2.2; if (B.y <= 76) { B.st = 'sway'; B.st_t = 0; } }
+      break; }
+    case 'knight': { /* идёт со щитом (сундуки отскакивают), разбегается, врезается в стену и на время оглушён */
+      const p2 = B.hp <= 4; B.st_t++;
+      if (B.st === 'walk') { B.block = true; B.vuln = false; B.safe = false; B.dir = pcx < B.x + B.w / 2 ? -1 : 1; B.x = clamp(B.x + B.dir * 0.45, 4, VW - B.w - 4); if (B.st_t > (p2 ? 60 : 90)) { B.st = 'windup'; B.st_t = 0; sfx(G, 'warp'); } }
+      else if (B.st === 'windup') { if (B.st_t > (p2 ? 26 : 36)) { B.st = 'charge'; B.st_t = 0; B.vx = B.dir * (p2 ? 3.4 : 2.8); sfx(G, 'bossjump'); } }
+      else if (B.st === 'charge') { B.x += B.vx; if (B.st_t % 5 === 0) dust(G, B.x + B.w / 2, FLOOR, 2);
+        for (const c of G.ents) if (c.kind === 'crate' && !c.dead && c.state === 'rest' && overlap(B, c)) { unregister(G.L, c); breakCrate(G, c); }
+        if (B.x <= 4 || B.x >= VW - B.w - 4) { B.x = clamp(B.x, 4, VW - B.w - 4); B.st = 'stun'; B.st_t = 0; G.shake = 8; sfx(G, 'thud'); sfx(G, 'clang'); B.block = false; B.vuln = true; B.safe = true;
+          if (p2) for (let i = 0; i < 2; i++) shot(G, clamp(pcx - 6 + i * 40 + rnd() * 10, 8, VW - 16), -10 - i * 34, 0, 1.5, { grav: true, sprite: 'rock', w: 8, h: 8 }); } }
+      else if (B.st === 'stun') { if (B.st_t > (p2 ? 80 : 100)) { B.st = 'walk'; B.st_t = 0; B.vuln = false; B.block = true; B.safe = false; } }
       break; }
     case 'morok': {
       const p2 = B.hp <= 5; B.st_t++;
@@ -370,12 +401,12 @@ function stepWorld(G) {
       }
     }
     const B = G.boss;
-    if (B && B.vis && B.hp > 0 && G.mode === 'boss' && (B.type !== 'morok' || B.st === 'cast' || B.st === 'idle') && overlap(hb, B, -2)) hurtPlayer(G, B.x + B.w / 2);
+    if (B && B.vis && B.hp > 0 && G.mode === 'boss' && (B.type !== 'morok' || B.st === 'cast' || B.st === 'idle') && !B.safe && overlap(hb, B, -2)) hurtPlayer(G, B.x + B.w / 2);
   }
   /* сундуки на арене босса */
   if (G.mode === 'boss') {
     G.arenaT++; const n = G.ents.filter(e => e.kind === 'crate' && !e.dead).length;
-    if (n < 2 && G.arenaT > 80) { G.arenaT = 0; for (let k = 0; k < 12; k++) { const col = 1 + Math.floor(rnd() * 14), x = col * T; if (Math.abs(x + 8 - (P.x + 5)) < 30 || solid(L, col, 11) || (G.boss && Math.abs(x + 8 - (G.boss.x + G.boss.w / 2)) < 26 && G.boss.y > 120)) continue; const c = mkCrate(x, -16, rnd() < 0.12 ? 'heart' : null); c.state = 'fall'; G.ents.push(c); break; } }
+    if (n < 2 && G.arenaT > 80) { G.arenaT = 0; for (let k = 0; k < 12; k++) { const col = 1 + Math.floor(rnd() * 14), x = col * T; if (Math.abs(x + 8 - (P.x + 5)) < 30 || solid(L, col, 11) || (G.boss && Math.abs(x + 8 - (G.boss.x + G.boss.w / 2)) < 26 && G.boss.y > 120)) continue; const r = rnd(), c = mkCrate(x, -16, r < 0.12 ? 'heart' : r < 0.21 ? ['potS', 'potJ', 'potF'][Math.floor(rnd() * 3)] : null); c.state = 'fall'; G.ents.push(c); break; } }
   }
   if (G.ents.length > 40 || G.time % 30 === 0) G.ents = G.ents.filter(e => !e.dead);
   /* камера */

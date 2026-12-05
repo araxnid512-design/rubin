@@ -1,6 +1,7 @@
 /* Уровни «Сбежавшего портрета». Уровень собирается из кусков по 16 клеток; '!' после имени — зеркальный кусок.
    Обозначения: # земля, B блок, = тонкая площадка (можно запрыгнуть снизу), ^ шипы,
    c сундук, s сундук со звездой, h сундук с сердцем, l сундук с жизнью, k тяжёлый котёл,
+   q, j, f сундуки с зельями: щит, прыгучесть, сила,
    * звезда, 1–5 враги уровня (1 ходит, 2 прыгает/катится, 3 летает, 4 стреляет с места, 5 висит под потолком),
    P старт, D дверь к боссу, @ фонарь-сохранение. */
 (function (root) {
@@ -35,7 +36,7 @@ const CHUNKS = {
     '..........BBB...',
     '.......BBB......',
     '....BB..........',
-    '..c.........1...',
+    '..j.........1...',
     '################',
     '################'],
   platforms: [
@@ -75,7 +76,7 @@ const CHUNKS = {
   crates: [
     '................', '................', '................', '................', '................', '................', '................',
     '................', '................',
-    '........c.......',
+    '........f.......',
     '........cs......',
     '....3...cc...k..',
     '################',
@@ -100,7 +101,7 @@ const CHUNKS = {
   checkpoint: [
     '................', '................', '................', '................', '................', '................', '................',
     '................', '................', '................', '................',
-    '....@.....h.....',
+    '....@.....h..q..',
     '################',
     '################'],
   end: [
@@ -191,6 +192,42 @@ const CHUNKS = {
 };
 
 /* Арены боссов: один экран. */
+Object.assign(CHUNKS, {
+  potions: [
+    '................', '................', '................', '................', '................', '................', '................', '................',
+    '.......*........',
+    '......===.......',
+    '................',
+    '..q....1.....j..',
+    '################',
+    '################'],
+  garden: [
+    '................', '................', '................', '................', '................', '................', '................',
+    '..........*.....',
+    '.....*...===....',
+    '....===.........',
+    '..........BB....',
+    '.1..c.....BB..4.',
+    '################',
+    '################'],
+  rooftops: [
+    '................', '................', '................', '................', '................', '................', '................', '................',
+    '........*.......',
+    '.......===......',
+    '...BB.......BB..',
+    '.c.BB..3....BB.1',
+    '#####..##..#####',
+    '#####..##..#####'],
+  chimneys: [
+    '................', '................', '................', '................', '................', '................', '................',
+    '.....*......*...',
+    '.....B......B...',
+    '.....B..==..B...',
+    '..==.B......B...',
+    '.....B.2....B.c.',
+    '################',
+    '################'],
+});
 const ARENAS = {
   flat: [
     '................', '................', '................', '................', '................', '................', '................',
@@ -209,7 +246,7 @@ const ARENAS = {
 };
 
 const LEVELS = [
-  { id: 'yard', name: 'ДВОР ЗАМКА', theme: 'yard', music: 'yard', boss: 'pumpkin', bossName: 'ТЫКВА-ВЕЛИКАН', arena: 'flat',
+  { id: 'yard', name: 'ДВОР ЗАМКА', theme: 'yard', music: 'yard', boss: 'pumpkin', bossName: 'ТЫКВА-ВЕЛИКАН', fem: true, arena: 'flat',
     enemies: { 1: 'armor', 2: 'pumpkin', 3: 'bat', 4: 'gargoyle', 5: 'bat' },
     chunks: ['start', 'flat', 'gap', 'steps', 'highroad', 'crates', 'checkpoint', 'platforms', 'tower', 'pitrun', 'shooters', 'end'] },
   { id: 'library', name: 'БИБЛИОТЕКА', theme: 'library', music: 'library', boss: 'grimoire', bossName: 'ГРИМУАР', arena: 'ledges',
@@ -218,9 +255,15 @@ const LEVELS = [
   { id: 'dungeon', name: 'ПОДЗЕМЕЛЬЯ', theme: 'dungeon', music: 'dungeon', boss: 'cauldron', bossName: 'КОТЁЛ-ОБЖОРА', arena: 'flat',
     enemies: { 1: 'toad', 2: 'armor', 3: 'ghost', 4: 'gargoyle', 5: 'spider' },
     chunks: ['start', 'cavern', 'pillars', 'spikes!', 'heavy', 'gap', 'islands!', 'checkpoint', 'moat', 'stairs', 'cavern', 'bridge', 'pitrun!', 'end'] },
-  { id: 'forest', name: 'ЗАПРЕТНЫЙ ЛЕС', theme: 'forest', music: 'forest', boss: 'spiderq', bossName: 'ПАУЧИХА', arena: 'ledges',
+  { id: 'greenhouse', name: 'ОРАНЖЕРЕЯ', theme: 'greenhouse', music: 'greenhouse', boss: 'flytrap', bossName: 'МУХОЛОВКА', fem: true, arena: 'ledges',
+    enemies: { 1: 'sprout', 2: 'toad', 3: 'bat', 4: 'plant', 5: 'spider' },
+    chunks: ['start', 'flat', 'garden', 'potions', 'islands', 'shooters!', 'checkpoint', 'garden!', 'moat', 'pillars', 'crates', 'bridge!', 'tower', 'end'] },
+  { id: 'forest', name: 'ЗАПРЕТНЫЙ ЛЕС', theme: 'forest', music: 'forest', boss: 'spiderq', bossName: 'ПАУЧИХА', fem: true, arena: 'ledges',
     enemies: { 1: 'toad', 2: 'pumpkin', 3: 'bat', 4: 'plant', 5: 'spider' },
     chunks: ['start', 'pitrun', 'ledges', 'islands', 'highroad', 'pillars!', 'checkpoint', 'platforms', 'moat', 'crates', 'bridge', 'tower!', 'gap!', 'islands!', 'end'] },
+  { id: 'roof', name: 'КРЫШИ ЗАМКА', theme: 'roof', music: 'roof', boss: 'knight', bossName: 'ЖЕЛЕЗНЫЙ СТРАЖ', arena: 'ledges',
+    enemies: { 1: 'armor', 2: 'pumpkin', 3: 'crow', 4: 'gargoyle', 5: 'bat' },
+    chunks: ['start', 'gap', 'rooftops', 'islands', 'potions!', 'highroad', 'checkpoint', 'chimneys', 'pitrun', 'platforms', 'rooftops!', 'stairs', 'shooters', 'gap!', 'islands!', 'end'] },
   { id: 'gallery', name: 'КАРТИННАЯ ГАЛЕРЕЯ', theme: 'gallery', music: 'gallery', boss: 'morok', bossName: 'МАГИСТР МОРОК', arena: 'ledges',
     enemies: { 1: 'armor', 2: 'ghost', 3: 'book', 4: 'gargoyle', 5: 'bat' },
     chunks: ['start', 'shooters', 'spikes', 'islands', 'tunnel', 'bridge', 'ledges!', 'checkpoint', 'stairs', 'moat', 'pillars', 'platforms!', 'heavy', 'pitrun', 'highroad', 'shooters!', 'end'] },

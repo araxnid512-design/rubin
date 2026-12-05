@@ -33,6 +33,16 @@ A.buildItems = function () {
   reg('fxspark', 8, 8, p => { p.poly(burst(8, 8, 4, 7.6, 1.5, 0), '#ffffff'); p.ball(8, 8, 2, 2, null, { flat: '#ffe890' }); }, { raw: true }); reg('fxspark1', 8, 8, p => { p.poly(burst(8, 8, 4, 4.4, 1.2, 0), '#ffffff'); }, { raw: true });
   for (const [k, o] of [['o', C.orange], ['g', ramp('#40c838', '#0c4838', '#e8ff80')]]) for (const i of [0, 1]) reg('fl_' + k + i, 6, 8, p => { const cx = 6 + (i ? 0.6 : -0.4), h = 14 - i * 2; p.poly([[cx - 4, 11], [6 + (i ? 2 : -2), 16 - h], [cx + 4, 11]], o[2]); p.ball(cx, 11.4, 4.2, 4.4, o); p.ball(cx, 12, 2.4, 3, k === 'o' ? C.gold : C.lime, { k: 0.3 }); p.dot(cx, 13, '#fffbe0'); }, { raw: true });
   { const [c, x] = mk(64, 64); for (let r = 31, i = 0; r > 2; r -= 3, i++) { x.globalAlpha = 0.045 + i * 0.004; A.ell(x, '#ffd870', 32, 32, r, r); } add('glow', c, 0); }
+  /* зелья: щит, прыгучесть, сила */
+  [['potS', C.blue, C.cyan], ['potJ', C.green, C.lime], ['potF', C.red, C.orange]].forEach(([n, a, b]) => reg(n, 8, 8, p => {
+    p.rect(6, -3, 4, 2, C.wood[2]); p.rect(6, -3, 4, 1, C.wood[4]); p.rect(5, -1, 6, 5, C.white[2]); p.rect(6, -1, 1, 5, C.white[4]); p.rect(4, -1, 8, 1, C.white[3]);
+    p.ball(8, 10, 7.4, 7, C.white, { k: 0.1 }); p.inside(q => { q.ball(8, 10, 6.4, 6, a, { cut: (x, y) => y < 7 }); q.rect(1, 7, 14, 1, b[3]); q.dot(6, 11, b[4]); q.dot(10, 13, b[3]); q.dot(9, 9, b[4]); });
+    p.dot(3, 7, '#ffffff'); p.dot(3, 6, '#ffffff'); p.dot(4, 5, '#ffffff'); }));
+  /* пузырь-щит вокруг героя */
+  for (const f of [0, 1]) reg('shieldB' + f, 20, 26, p => { for (let y = 0; y < 52; y++) for (let x = 0; x < 40; x++) { const u = (x + 0.5 - 20) / 19.5, v = (y + 0.5 - 26) / 25.5, d = u * u + v * v; if (d > 1) continue; if (d > 0.84) p.put(x, y, C.cyan[d > 0.93 ? 2 : 3], 0.85); else p.put(x, y, C.cyan[3], d > 0.62 ? 0.2 : 0.11); }
+    for (let a = 3.5 + f * 0.3; a < 4.5 + f * 0.3; a += 0.03) p.put(Math.round(20 + Math.cos(a) * 15), Math.round(26 + Math.sin(a) * 20), [255, 255, 255], 0.9); p.put(27 + f * 2, 41, [255, 255, 255], 0.8); p.put(28 + f * 2, 40, [255, 255, 255], 0.8); }, { raw: true });
+  reg('rock', 8, 8, p => { p.ball(8, 8, 7.4, 6.6, C.stone); p.inside(q => { q.seg(4, 6, 8, 10, C.stone[1], 1); q.dot(11, 6, C.stone[4]); q.dot(10, 11, C.stone[0]); }); });
+  reg('d_vane', 12, 20, p => { p.cap(12, 14, 12, 40, 1.1, 1.6, C.iron); p.ball(12, 11, 2.6, 2.6, C.gold); p.seg(2, 20, 22, 20, C.iron[3], 1.6); p.poly([[20, 15.5], [25.5, 20], [20, 24.5]], C.gold[2]); p.poly([[2, 16], [6, 20], [2, 24], [-1, 20]], C.gold[1]); p.seg(12, 26, 12, 30, C.iron[4], 1); p.seg(8, 30, 16, 30, C.iron[3], 1.2); });
   /* мягкая тень под персонажами */
   { const [c, x] = mk(48, 12); x.globalAlpha = 0.34; A.ell(x, '#04020c', 24, 6, 23, 5); x.globalAlpha = 0.5; A.ell(x, '#04020c', 24, 6, 18, 3); add('shadow', c, 0); }
   /* медальоны карты уровней: впереди, текущий, пройденный */
