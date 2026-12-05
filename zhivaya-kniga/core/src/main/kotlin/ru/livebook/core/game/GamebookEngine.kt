@@ -19,7 +19,8 @@ import kotlin.random.Random
 object GamebookEngine {
     /** Что произошло после выбора: новое состояние и то, что нужно рассказать в параграфе. */
     /** [rules] — текст страницы по правилам, без модели (промежуточный раунд боя); пусто — страницу пишет модель. */
-    data class Outcome(val state: GameState, val action: String, val note: String, val beat: String, val important: List<String> = emptyList(), val rules: String = "")
+    /** [rules] — вся страница по правилам (промежуточный раунд боя); [lead] — первая фраза страницы по правилам (исход боя), дальше пишет модель. */
+    data class Outcome(val state: GameState, val action: String, val note: String, val beat: String, val important: List<String> = emptyList(), val rules: String = "", val lead: String = "")
 
     /** Противники, которых ищем в тексте книги: основа слова → (название, Ловкость, Сила). */
     private val THREATS = linkedMapOf(
@@ -146,7 +147,7 @@ object GamebookEngine {
         val choice = if (choiceId == "start") Choice("start", "", "start") else choices(state).firstOrNull { it.id == choiceId } ?: throw IllegalArgumentException("такого выбора сейчас нет")
         var s = state.copy(timeTick = state.timeTick + 1)
         var gb = gb0.copy(para = gb0.para + 1, dice = "")
-        var action = ""; var note = ""; var beat = ""; var rules = ""
+        var action = ""; var note = ""; var beat = ""; var rules = ""; var lead = ""
         val important = ArrayList<String>()
         fun hurt(n: Int) { s = s.copy(hero = s.hero.copy(hp = (s.hero.hp - n).coerceAtLeast(0))) }
         fun journal(t: String) { s = s.copy(journal = (s.journal + "§${gb.para}: $t").takeLast(200), storyFacts = (s.storyFacts + t).takeLast(40)) }
@@ -235,6 +236,7 @@ object GamebookEngine {
                         val g = d6(rng) / 2 + 1
                         s = s.copy(hero = s.hero.copy(gold = s.hero.gold + g)); gb = gb.copy(combat = null, kills = gb.kills + 1)
                         note += " Победа! Добыча: монет $g."; important += "Вы побеждаете: ${c.enemy} повержен."; journal("побеждён ${c.enemy}")
+                        lead = Fight.victoryLead(s, c.enemy, c.round + c.stamina)
                     }
                     else -> {
                         gb = gb.copy(combat = c.copy(stamina = foeLeft, round = c.round + 1))
@@ -300,6 +302,7 @@ object GamebookEngine {
         }
 
         if (s.hero.hp <= 0) {
+            lead = gb.combat?.let { Fight.deathLead(it.enemy) }.orEmpty()
             gb = gb.copy(dead = true, combat = null); note += " Сила упала до нуля."; rules = ""
             important.clear(); important += "Вы погибаете. Это конец пути — опиши гибель коротко и без натурализма."
             journal("герой погиб")
@@ -315,7 +318,7 @@ object GamebookEngine {
         s = s.copy(knownLocations = (s.knownLocations + open).distinctBy { Text.stemKey(it) }.take(40))
         s = s.copy(gamebook = gb)
         s = s.copy(gamebook = gb.copy(choices = choices(s)))
-        return Outcome(s, action, note.trim(), beat, important, rules)
+        return Outcome(s, action, note.trim(), beat, important, rules, lead)
     }
 
     /** Сколько разных зацепок главы нужно найти, чтобы сюжет пошёл дальше (и к финалу — в последней главе). */

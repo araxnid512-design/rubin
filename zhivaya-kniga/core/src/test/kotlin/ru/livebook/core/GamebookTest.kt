@@ -117,6 +117,9 @@ class GamebookTest {
         val r2 = w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1, 4))
         // Конец боя пишет модель.
         assertEquals("llm", r2.kind); assertTrue(w.llm.prompts.last().contains("Вы побеждаете") && w.llm.grammars.last()!!.contains("\"Волк \""))
+        // Исход назван первой фразой по правилам, дальше — текст модели.
+        assertTrue(r2.narrative.startsWith("Ваш последний удар достигает цели") || r2.narrative.startsWith("Ещё один удар кулаком"), r2.narrative)
+        assertTrue(r2.narrative.length > 80, r2.narrative)
         assertNull(r2.state.gamebook!!.combat); assertEquals(1, r2.state.gamebook!!.kills); assertEquals(gold + 3, r2.state.hero.gold)
         assertTrue(r2.notes.single().contains("Победа")); assertTrue(r2.state.journal.last().contains("побеждён волк"))
         assertTrue(r2.state.gamebook!!.choices.any { it.kind == "talk" }, "после боя снова обычный выбор")
@@ -140,7 +143,7 @@ class GamebookTest {
         w.put(g) { it.copy(hero = it.hero.copy(hp = 2)) }; fight(10)
         val dead = w.game.gamebookTurn(g, "strike", rng = Dice(1, 1, 6, 6))
         assertTrue(dead.state.gamebook!!.dead); assertTrue(dead.state.gamebook!!.choices.isEmpty()); assertEquals(0, dead.state.hero.hp)
-        assertTrue(w.llm.prompts.last().contains("Вы погибаете"))
+        assertTrue(w.llm.prompts.last().contains("Вы погибаете")); assertTrue(dead.narrative.contains("Голем наносит последний удар"), dead.narrative)
         assertEquals("error", w.game.gamebookTurn(g, "strike").kind)
         assertNotNull(w.saves.undoLastTurn(g), "последний ход можно переиграть")
         assertFalse(w.gb(g).dead)

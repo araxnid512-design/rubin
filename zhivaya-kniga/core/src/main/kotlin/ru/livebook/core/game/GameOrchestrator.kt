@@ -520,7 +520,10 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val note = GameEvent("note", out.note)
         // Сначала — описание места и персонажей, если читатель видит их впервые (пишутся один раз на книгу).
         val (intro, marks) = intros(state0, p, listener) { false }
-        val prefix = if (intro.isEmpty()) "" else intro.joinToString("\n\n") + "\n\n"
+        val introText = if (intro.isEmpty()) "" else intro.joinToString("\n\n") + "\n\n"
+        // Исход боя назван первой фразой по правилам; модель продолжает после неё (её текст хранится отдельно, как страница).
+        if (out.lead.isNotEmpty()) { listener.onText(introText + out.lead); Text.splitSentences(out.lead).forEach { listener.onSentence(it) } }
+        val prefix = introText + if (out.lead.isEmpty()) "" else out.lead + " "
         val w = writePage(state0, p, listener, prefix = prefix)
         if (w.cached) { listener.onText(prefix + w.body); Text.splitSentences(w.body).forEach { listener.onSentence(it) } }
         if (w.error == "nomodel") return TurnResult("error", "", state0, notice = "Эта страница квеста ещё не написана, а модель не установлена. Установи модель в настройках или подготовь квест заранее.")
