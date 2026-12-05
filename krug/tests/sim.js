@@ -2,11 +2,11 @@
 require('../src/rules.js'); const R = globalThis.RULES, N = +(process.env.N || 60); let bad = 0;
 const ok = (c, s) => { if (!c) { bad++; console.log('НЕ ПРОШЛО: ' + s); } else if (process.env.V) console.log('OK   ' + s); };
 /* каким игрок приходит на дуэль d, если учит свою стихию по порядку, а потом берёт запас маны, здоровье и чужие чары */
-function kit(el, d) { const I = R.ELEMENTS[el].items, sp = I.slice(0, [2, 3, 4, 5, 5, 5, 5, 5][d]); if (d >= 6) sp.push(...(el === 'dark' ? ['imp', 'bolt'] : ['skel', 'drain']));
-  return { el, spells: sp, mana: 12 + 2 * [0, 0, 0, 0, 1, 2, 2, 3][d], hp: 18 + 4 * [0, 0, 0, 0, 0, 0, 1, 2][d], regen: 3 }; }
-function play(d, you, seed) { const B = R.newBattle(d, you, seed); let t = 0; while (!B.over && t++ < 120) { R.aiTurn(B, 0); R.endTurn(B); if (B.over) break; R.aiTurn(B, 1); R.endTurn(B);
+function kit(el, d) { const I = R.ELEMENTS[el].items, sp = I.slice(0, [2, 3, 4, 5, 6, 6, 7, 7, 7, 7, 7, 7][d]); if (d >= 8) sp.push(...(el === 'dark' ? ['imp', 'bolt'] : ['skel', 'drain']));
+  return { el, spells: sp, mana: 12 + 2 * [0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3][d], hp: 18 + 4 * [0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3][d], regen: 3 }; }
+function play(d, you, seed) { const B = R.newBattle(d, you, seed, +(process.env.DIFF || 1)); let t = 0; while (!B.over && t++ < 120) { R.aiTurn(B, 0); R.endTurn(B); if (B.over) break; R.aiTurn(B, 1); R.endTurn(B);
     for (const u of B.units) { if (!R.ground(B, R.TYPES[u.type], u.x, u.y)) throw new Error('существо на запретной клетке: ' + u.type + ' ' + B.tiles[u.y][u.x]); if (B.units.some(o => o !== u && o.x === u.x && o.y === u.y)) throw new Error('двое на одной клетке'); } } return { over: B.over, t }; }
-const want = [[0.9, 1], [0.75, 1], [0.55, 0.95], [0.5, 0.92], [0.4, 0.9], [0.4, 0.88], [0.27, 0.8], [0.18, 0.7]]; const t0 = Date.now();
+const want = [[0.9, 1], [0.75, 1], [0.6, 0.97], [0.55, 0.95], [0.5, 0.93], [0.45, 0.92], [0.45, 0.9], [0.4, 0.9], [0.35, 0.88], [0.3, 0.85], [0.27, 0.8], [0.18, 0.7]]; const t0 = Date.now();
 console.log('дуэль      ' + R.ELS.map(e => R.ELEMENTS[e].n.padEnd(7)).join('') + 'средн  ходов');
 R.DUELS.forEach((def, d) => { let line = '', sum = 0, turns = 0, draws = 0; for (const el of R.ELS) { let w = 0; for (let s = 1; s <= N; s++) { const r = play(d, kit(el, d), s * 7919 + d); if (r.over === 'win') w++; if (!r.over) draws++; turns += r.t; } sum += w / N; line += (Math.round(w / N * 100) + '%').padEnd(7); ok(w / N >= want[d][0] * 0.45, 'дуэль ' + (d + 1) + ', ' + R.ELEMENTS[el].n + ': слишком трудно — ' + Math.round(w / N * 100) + '%'); }
   const avg = sum / 5; console.log(String(d + 1).padEnd(2) + (def.size + 'x' + def.size).padEnd(9) + line + (Math.round(avg * 100) + '%').padEnd(7) + (turns / N / 5).toFixed(1)); ok(avg >= want[d][0] && avg <= want[d][1], 'дуэль ' + (d + 1) + ': средняя доля побед ' + Math.round(avg * 100) + '% вне ' + want[d].map(v => v * 100) + '%'); ok(draws <= N * 5 * 0.04, 'дуэль ' + (d + 1) + ': затянувшихся боёв ' + draws); });
@@ -19,5 +19,5 @@ console.log('время, с:', ((Date.now() - t0) / 1000).toFixed(1));
 { const B = R.newBattle(2, kit('fire', 3), 5), w = B.units[0], f = B.units[1]; w.mana = 30; f.x = w.x + 2; f.y = w.y; B.tiles[w.y][w.x + 1] = '.'; B.units.push({ id: 99, type: 'wolf', side: 1, owner: f.id, x: f.x + 1, y: f.y, hp: 6, maxHp: 6, mvLeft: 0, poison: 0, shield: 0, frozen: 0 }); R.cast(B, w, 'blast', f.x, f.y); ok(f.hp < f.maxHp && (!R.byId(B, 99) || R.byId(B, 99).hp < 6), 'взрыв задевает соседа цели'); }
 { const B = R.newBattle(1, kit('dark', 0), 6), w = B.units[0], f = B.units[1]; w.hp = 5; w.mana = 9; f.x = w.x + 2; f.y = w.y; B.tiles[w.y][w.x + 1] = '.'; R.cast(B, w, 'drain', f.x, f.y); ok(w.hp === 8, 'кража жизни лечит мага'); }
 for (const d of R.DUELS) { const m = R.genMap(d); ok(m.tiles.length === d.size && m.tiles.flat().filter(c => c === '*').length === d.cr, 'карта ' + d.size + ': размер и кристаллы'); }
-ok(R.DUELS[7].size === 32, 'последняя дуэль идёт на поле 32 на 32');
+ok(R.DUELS[R.DUELS.length - 1].size === 32, 'последняя дуэль идёт на поле 32 на 32');
 console.log(bad ? 'ЕСТЬ ПРОБЛЕМЫ: ' + bad : 'ВСЁ В ПОРЯДКЕ'); process.exit(bad ? 1 : 0);

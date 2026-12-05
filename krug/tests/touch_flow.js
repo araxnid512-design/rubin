@@ -26,7 +26,7 @@ const VW = +(process.env.VW || 844), VH_ = +(process.env.VH || 390), DUEL = +(pr
   await tapL(W / 2, 100); ok(await D(() => __dbg.scr) === 'battle', 'начало дуэли'); await idle(); await p.waitForTimeout(300);
   ok(await D(() => { const w = __dbg.B.units.find(u => u.wiz && !u.side); return __dbg.sel === w.id && Object.keys(__dbg.hl.reach).length > 0; }), 'маг выбран, есть синие клетки');
   // меню
-  await tapL(20, 32); await p.waitForTimeout(100); await p.screenshot({ path: SH + 'f_menu.png' }); await tapL(W / 2, 110); ok(await D(() => __dbg.SAVE.sound === false), 'звук выключается из меню'); await tapL(W / 2, 110); await tapL(W / 2, 88);
+  await tapL(20, 32); await p.waitForTimeout(100); await p.screenshot({ path: SH + 'f_menu.png' }); await tapL(W / 2, 100); ok(await D(() => __dbg.SAVE.music === false), 'музыка выключается из меню'); await tapL(W / 2, 100); await tapL(W / 2, 80);
   // сдвиг поля пальцем не считается касанием
   const before = await D(() => JSON.stringify([__dbg.iso(0, 0), __dbg.B.units.map(u => [u.x, u.y])]));
   { const r = await D(() => { const r = document.getElementById('scr').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }); const cdp = await ctx.newCDPSession(p); const x0 = r[0] + r[2] * 0.4, y0 = r[1] + r[3] * 0.6;
