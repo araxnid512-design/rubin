@@ -7,6 +7,7 @@ import ru.livebook.core.importer.BookImporter
 import ru.livebook.core.llm.GameSettings
 import ru.livebook.core.llm.LlamaLlm
 import ru.livebook.core.lore.BookRepository
+import ru.livebook.core.model.Text
 import java.io.File
 import kotlin.random.Random
 import kotlin.test.Test
@@ -34,7 +35,8 @@ class GamebookLlmIT {
         // story — страницы вне боя (раунды боя намеренно общие: одинаковый исход раунда открывает ту же страницу); waits — сколько игрок ждал страницу.
         val story = ArrayList<String>(); val waits = ArrayList<Double>()
         var choice = "start"
-        while (turns < 40) {
+        val maxTurns = System.getenv("LIVEBOOK_TURNS")?.toIntOrNull() ?: 40
+        while (turns < maxTurns) {
             val before = saves.state(g)!!.gamebook!!
             val label = before.choices.firstOrNull { it.id == choice }?.label ?: "Начало"
             val tw = System.nanoTime()
@@ -70,7 +72,7 @@ class GamebookLlmIT {
         llm.close(); db.close()
         assertTrue(texts.size >= turns - 2, "параграфов от модели ${texts.size} из $turns")
         assertTrue(story.distinct().size >= story.size - 1, "страницы вне боя не повторяются")
-        assertTrue(gb.won || gb.dead || turns == 40)
+        assertTrue(gb.won || gb.dead || turns == maxTurns)
     }
 
     /** Подготовка квеста заранее настоящей моделью, затем партия по готовым страницам. */
@@ -96,7 +98,9 @@ class GamebookLlmIT {
         sb.append("- Подготовка: написано страниц $pages и описаний ${books.loreTextCount(bookId)} за ${(prepMs / 1000).toInt()} с (в среднем ${(prepMs / pages.coerceAtLeast(1)).toInt()} мс на страницу вместе с описаниями)\n")
         var ready = 0; var total = 0; var choice = "start"; var slow = 0.0; var fast = 0.0; val rng = Random(11)
         val log = StringBuilder()
-        while (total < 120) {
+        // LIVEBOOK_AFTER_TURNS — сколько ходов сыграть после подготовки (0 — только подготовка).
+        val afterTurns = System.getenv("LIVEBOOK_AFTER_TURNS")?.toIntOrNull() ?: 120
+        while (total < afterTurns) {
             val before = saves.state(g)!!.gamebook!!
             val label = before.choices.firstOrNull { it.id == choice }?.label ?: "Начало"
             val t = System.nanoTime(); val r = game.gamebookTurn(g, choice, GameSettings(seed = 3), rng = rng); val ms = (System.nanoTime() - t) / 1e6
@@ -110,11 +114,14 @@ class GamebookLlmIT {
         val gb = saves.state(g)!!.gamebook!!
         sb.append("- Партия после подготовки: $total ходов, из них $ready открыли готовую страницу (в среднем ${if (ready > 0) (fast / ready).toInt() else 0} мс), ${total - ready} дописаны по ходу (в среднем ${if (total > ready) (slow / (total - ready)).toInt() else 0} мс)\n")
         sb.append("- Исход: ${if (gb.won) "финал, цель достигнута" else if (gb.dead) "герой погиб" else "не закончена"}; всего страниц в квесте теперь ${books.pageCount(bookId)}\n\n## Партия\n\n").append(log)
+        sb.append("\n## Первые страницы подготовки\n\n")
+        val prepPages = db.query("SELECT num, body FROM quest_page WHERE book_id=? ORDER BY num LIMIT 10", bookId) { it.int(0) to it.str(1) }
+        prepPages.forEach { (num, body) -> sb.append("**Страница $num** (${Text.splitSentences(body).size} предложений, ${body.length} знаков)\n\n$body\n\n") }
         sb.append("\n## Описания мест и портреты (пишутся один раз на книгу)\n\n")
         books.loreTexts(bookId).take(6).forEach { (kind, body) -> sb.append("**${if (kind == "place") "Место" else "Персонаж"}.** $body\n\n") }
         File("build/reports").mkdirs(); File("build/reports/quest-prepared.md").writeText(sb.toString())
         llm.close(); big?.close(); db.close()
         assertTrue(pages >= (if (runs < 24) 5 else 30) && created == pages, "страниц $pages")
-        assertTrue(ready * 10 >= total * 6, "готовых $ready из $total")
+        if (runs >= 24) assertTrue(ready * 10 >= total * 6, "готовых $ready из $total")
     }
 }

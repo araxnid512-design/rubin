@@ -15,7 +15,7 @@ int main(int argc, char **argv) {
     std::string err;
     int threads = argc > 5 ? atoi(argv[5]) : 4;
     int n_ctx = argc > 6 ? atoi(argv[6]) : 2048;
-    LbEngine *e = lb_load(argv[1], n_ctx, threads, err);
+    LbEngine *e = lb_load(argv[1], n_ctx, threads, err, getenv("LB_F16KV") == nullptr);  // LB_F16KV=1 — кеш в 16 битах, как в 1.2
     if (!e) { fprintf(stderr, "load failed: %s\n", err.c_str()); return 1; }
     if (getenv("LB_POOL")) printf("big cores: %d\n", lb_configure_threads(e, threads, getenv("LB_BIG") != nullptr));
     LbGenParams p;

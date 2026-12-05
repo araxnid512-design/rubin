@@ -63,12 +63,12 @@ class AheadTest {
         val wrote = w.game.writeAhead(g, GameSettings(), w.game.epoch.get())
         println("НАПЕРЁД: выборов ${choices.size}, написано страниц $wrote")
         assertEquals(choices.size, wrote)
+        // Второй раз на той же странице писать нечего.
+        assertEquals(0, w.game.writeAhead(g, GameSettings(), w.game.epoch.get()))
         // Выбор открывает готовую страницу: кубики этого выбора фон знал заранее.
         val calls = w.llm.prompts.size
         val r = w.game.gamebookTurn(g, choices.first { it.kind == "search" }.id)
         assertTrue(r.cached, "страница уже написана фоном"); assertEquals(calls, w.llm.prompts.size)
-        // Второй раз писать нечего.
-        assertEquals(0, w.game.writeAhead(g, GameSettings(), w.game.epoch.get()))
     }
 
     @Test fun backgroundStopsWhenThePlayerChooses() = World().use { w ->
