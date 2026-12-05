@@ -192,6 +192,14 @@ fun HeroSheet(vm: MainViewModel, ui: UiState, g: GameUi, voice: VoiceState) {
                     Label("Задания")
                     if (s.quests.isEmpty()) Dim("Пока нет.")
                     s.quests.forEach { q -> Text((if (q.status == "done") "✓ " else "• ") + q.title) }
+                    if (b != null && !b.won && !b.dead) {
+                        // Условия финала не тайна: что ещё осталось сделать (зависит от длины приключения).
+                        val needs = remember(s) { vm.finaleNeeds(s) }
+                        if (needs.isNotEmpty()) {
+                            Label("До финала (${listOf("короткое", "обычное", "длинное")[b.length.coerceIn(0, 2)]} приключение)")
+                            needs.forEach { Dim("• $it") }
+                        }
+                    }
                     Label("Сохранения")
                     Dim("Игра сохраняется сама после каждого хода. Слоты — для ручных точек возврата.")
                     (1..3).forEach { n ->

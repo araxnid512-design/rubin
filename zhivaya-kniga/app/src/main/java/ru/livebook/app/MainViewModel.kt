@@ -117,6 +117,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (threadsChanged) { stopBackground(); viewModelScope.launch(llmThread) { c.llm.unload(); c.prepLlm.unload() } }
     }
 
+    /** Чего ещё не хватает до финала книги-игры (для списка целей). */
+    fun finaleNeeds(s: ru.livebook.core.model.GameState): List<String> = runCatching { ru.livebook.core.game.GamebookEngine.finaleNeeds(s, c.books) }.getOrDefault(emptyList())
+
     private fun settings(): GameSettings = _ui.value.prefs.let { GameSettings(detail = it.detail, economy = it.economy, suggestions = it.suggestions, ahead = it.ahead, length = it.length) }
     /** Остановить фоновую работу модели (страницы наперёд, прогрев), чтобы следующая задача не ждала. */
     private fun stopBackground() { c.game.interruptBackground(null); c.llm.cancel() }

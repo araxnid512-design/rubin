@@ -88,7 +88,8 @@ object GamebookEngine {
         }
     }
 
-    fun errandTitle(e: Errand): String = if (e.kind == "deliver") "Поручение: передать весточку от ${e.giver} — ${e.target}" else "Поручение: ${e.giver} просит побывать в месте «${e.target}» и рассказать, что там"
+    // Имена здесь не склоняются, поэтому фразы построены так, чтобы имя стояло в именительном падеже.
+    fun errandTitle(e: Errand): String = if (e.kind == "deliver") "Поручение: отнести весточку (просит ${e.giver}, адресат — ${e.target})" else "Поручение: побывать в месте «${e.target}» и вернуться с рассказом (просит ${e.giver})"
 
     /** Награда за поручение: у каждого персонажа своя. */
     private val REWARDS = listOf("gold", "food", "luck")
@@ -198,7 +199,7 @@ object GamebookEngine {
                     // Поручение «побывать в месте» выполнено, как только герой туда пришёл.
                     gb.errands.firstOrNull { it.kind == "visit" && it.status == "active" && Text.stemKey(it.target) == Text.stemKey(target) }?.let { e ->
                         gb = gb.copy(errands = gb.errands.map { if (it === e) it.copy(status = "done") else it })
-                        important += "Это место, где просил побывать ${e.giver}: теперь вам есть что рассказать."
+                        important += "Вы побывали там, куда вас посылал персонаж по имени ${e.giver}: теперь можно вернуться с рассказом."
                     }
                     val enemy = if (first) enemyFor(s.copy(gamebook = gb), books, target) else null
                     val road = if (!first && locked == null) roadEvent(s.copy(gamebook = gb), books, from, target, rng) else null
@@ -258,17 +259,17 @@ object GamebookEngine {
                 action = "предложить помощь: ${npc.name}"
                 gb = gb.copy(errands = gb.errands + e)
                 s = s.copy(quests = s.quests + Quest("errand:${npc.id}", errandTitle(e)))
-                important += if (e.kind == "deliver") "${npc.name} просит вас передать весточку: ${e.target} (сейчас в месте «${s.findNpc(e.target)?.lastSeen ?: ""}»). Вы обещаете помочь."
+                important += if (e.kind == "deliver") "${npc.name} просит вас отнести весточку туда, где сейчас ${e.target}: в место «${s.findNpc(e.target)?.lastSeen ?: ""}». Вы обещаете помочь."
                     else "${npc.name} просит вас побывать в месте «${e.target}» и вернуться с рассказом. Вы обещаете помочь."
                 note = "Новое поручение."; journal(errandTitle(e).removePrefix("Поручение: "))
             }
             "deliver" -> {
                 val npc = s.findNpc(choice.target)!!
                 val e = gb.errands.first { it.kind == "deliver" && it.target == npc.name && it.status == "active" }
-                action = "передать весточку от ${e.giver}: ${npc.name}"
+                action = "передать весточку: ${npc.name}"
                 gb = gb.copy(errands = gb.errands.map { if (it === e) it.copy(status = "done") else it })
                 s = s.copy(characters = s.characters.map { if (it.id == npc.id) it.copy(relation = (it.relation + 1).coerceAtMost(10)) else it })
-                important += "Вы передаёте ${npc.name} весточку от ${e.giver}. Теперь можно вернуться к ${e.giver} с ответом."
+                important += "Вы передаёте весточку, с которой вас послал персонаж по имени ${e.giver}. ${npc.name} благодарит вас. Теперь можно вернуться с ответом."
                 // Благодарный адресат делится тем, что знает: история движется.
                 val b = director(s.copy(gamebook = gb), "deliver:${npc.name}"); s = b.state.copy(gamebook = s.gamebook); beat = b.text
                 note = "Весточка передана."; journal("весточка передана: ${npc.name}")
@@ -280,11 +281,11 @@ object GamebookEngine {
                 gb = gb.copy(errands = gb.errands.map { if (it === e) it.copy(status = "rewarded") else it })
                 s = s.copy(quests = s.quests.map { if (it.id == "errand:${npc.id}") it.copy(status = "done") else it },
                     characters = s.characters.map { if (it.id == npc.id) it.copy(relation = (it.relation + 2).coerceAtMost(10)) else it })
-                val what = if (e.kind == "deliver") "передали весточку: ${e.target}" else "побывали в месте «${e.target}»"
+                val what = if (e.kind == "deliver") "весточка передана, адресат — ${e.target}" else "вы побывали в месте «${e.target}»"
                 when (REWARDS[Text.stemKey(npc.name).sumOf { it.code } % REWARDS.size]) {
-                    "gold" -> { val g = d6(rng) + 2; s = s.copy(hero = s.hero.copy(gold = s.hero.gold + g)); note = "Награда: монет $g."; important += "Вы рассказываете ${npc.name}, что $what. В благодарность ${npc.name} даёт вам несколько монет." }
-                    "food" -> { gb = gb.copy(provisions = gb.provisions + 2); note = "Награда: +2 припаса."; important += "Вы рассказываете ${npc.name}, что $what. В благодарность ${npc.name} собирает вам еды в дорогу." }
-                    else -> { val mx = gb.luckMax + 1; gb = gb.copy(luckMax = mx, luck = (gb.luck + 2).coerceAtMost(mx)); note = "Награда: оберег, +2 к Удаче (наибольшая Удача +1)."; important += "Вы рассказываете ${npc.name}, что $what. ${npc.name} даёт вам на счастье оберег, и вы чувствуете, что удача снова с вами." }
+                    "gold" -> { val g = d6(rng) + 2; s = s.copy(hero = s.hero.copy(gold = s.hero.gold + g)); note = "Награда: монет $g."; important += "Вы возвращаетесь с рассказом: $what. В благодарность ${npc.name} даёт вам несколько монет." }
+                    "food" -> { gb = gb.copy(provisions = gb.provisions + 2); note = "Награда: +2 припаса."; important += "Вы возвращаетесь с рассказом: $what. В благодарность ${npc.name} собирает вам еды в дорогу." }
+                    else -> { val mx = gb.luckMax + 1; gb = gb.copy(luckMax = mx, luck = (gb.luck + 2).coerceAtMost(mx)); note = "Награда: оберег, +2 к Удаче (наибольшая Удача +1)."; important += "Вы возвращаетесь с рассказом: $what. ${npc.name} даёт вам на счастье оберег, и вы чувствуете, что удача снова с вами." }
                 }
                 journal("поручение выполнено: ${npc.name}")
             }
@@ -292,7 +293,7 @@ object GamebookEngine {
                 val npc = s.findNpc(choice.target)!!
                 action = "купить припасы: ${npc.name}"
                 s = s.copy(hero = s.hero.copy(gold = s.hero.gold - PRICE)); gb = gb.copy(provisions = gb.provisions + 1)
-                important += "Вы покупаете у ${npc.name} еды в дорогу за $PRICE монеты."
+                important += "${npc.name} продаёт вам еды в дорогу за $PRICE монеты."
                 note = "Куплено: 1 припас за $PRICE монеты."
             }
             "eat" -> { gb = gb.copy(provisions = gb.provisions - 1); s = s.copy(hero = s.hero.copy(hp = (s.hero.hp + 4).coerceAtMost(s.hero.maxHp))); action = "сделать привал и поесть"; note = "Привал: +4 к Силе. Припасов осталось: ${gb.provisions}." }

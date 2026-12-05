@@ -333,8 +333,8 @@ fun GameToggles(vm: MainViewModel, ui: UiState) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0 to "Короткое", 1 to "Обычное", 2 to "Длинное").forEach { (n, l) -> FilterChip(selected = ui.prefs.length == n, onClick = { vm.setPrefs { it.copy(length = n) } }, label = { Text(l, fontSize = 12.sp) }) } }
     Dim(when (ui.prefs.length) {
         0 -> "Только главный сюжет: одна зацепка на главу, без поручений и событий в пути."
-        1 -> "Персонажи дают поручения, в дороге случаются встречи и засады, у торговцев можно купить еды."
-        else -> "Вдвое больше пути: до трёх зацепок на главу, к финалу надо побывать в шести местах и довести взятые поручения до конца."
+        1 -> "Персонажи дают поручения (к финалу нужно выполнить хотя бы одно), в дороге случаются встречи и засады, у тех, кто рядом, можно купить еды."
+        else -> "Примерно втрое дольше короткого: до трёх зацепок на главу, к финалу — восемь мест и все взятые поручения. Врагов на новых местах меньше, припасов с собой больше."
     })
     Text("Размер текста")
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0.9f to "Мелкий", 1f to "Обычный", 1.15f to "Крупный", 1.3f to "Очень крупный").forEach { (f, l) -> FilterChip(selected = ui.prefs.fontScale == f, onClick = { vm.setPrefs { it.copy(fontScale = f) } }, label = { Text(l, fontSize = 12.sp) }) } }
