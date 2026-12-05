@@ -185,8 +185,13 @@ fun HeroSheet(vm: MainViewModel, ui: UiState, g: GameUi, voice: VoiceState) {
                     if (b != null) {
                         Text("Ловкость ${b.skill} · Сила ${s.hero.hp} из ${s.hero.maxHp} · Удача ${b.luck} из ${b.luckMax}")
                         Text("Припасы: ${b.provisions} · монеты: ${s.hero.gold} · параграф ${b.para} · побед в боях: ${b.kills}")
-                        Dim("Бой: оба бросают два кубика и прибавляют Ловкость; у кого меньше — теряет 2 Силы. Проверка удачи: два кубика не больше Удачи; каждая проверка уменьшает Удачу на 1. Припасы возвращают 4 Силы.")
-                        b.combat?.let { Text("Идёт бой: ${it.enemy} — Ловкость ${it.skill}, Сила ${it.stamina}", color = MaterialTheme.colorScheme.error) }
+                        Dim("Бой: оба бросают два кубика и прибавляют Ловкость; у кого меньше — ранен. Урон зависит от оружия из ваших вещей (кулаки 2, нож 2 и +1 к удару, меч 3, лук +2 к первому выстрелу), броня и щит снимают по 1, " +
+                            "в темноте без света −2 к удару, при ранах −1, дубль на кубиках — точный удар +1. У противников свои свойства: тяжёлые удары, яд, броня, скорость, нежить (её берёт серебро), колдовство. " +
+                            "Проверка удачи: два кубика не больше Удачи; каждая проверка уменьшает Удачу на 1. Припасы возвращают 4 Силы.")
+                        b.combat?.let {
+                            Text("Идёт бой: ${it.enemy} — Ловкость ${it.skill}, Сила ${it.stamina}", color = MaterialTheme.colorScheme.error)
+                            Dim(remember(s) { ru.livebook.core.game.Fight.describe(s, it) })
+                        }
                     } else Text("Здоровье ${s.hero.hp} из ${s.hero.maxHp} · монеты ${s.hero.gold}")
                     Dim("Место: ${s.location} · ход ${s.timeTick} · режим: ${if (s.storyMode == "canon") "ближе к канону" else "свободная история"}")
                     Label("Задания")

@@ -37,7 +37,7 @@ class GamebookLlmIT {
         sb.append("Герой: ${s0.hero.name}. Ловкость ${s0.gamebook!!.skill}, Сила ${s0.hero.hp}, Удача ${s0.gamebook!!.luck}. Цель: ${s0.quests.firstOrNull()?.title}. Заперто: ${s0.lockedLocations}.\n\n")
         val settings = GameSettings(seed = 99, ahead = ahead, length = length)
         val filtered = ArrayList<String>()
-        val texts = ArrayList<String>(); val times = ArrayList<Double>(); var fallbacks = 0; var turns = 0
+        val texts = ArrayList<String>(); val times = ArrayList<Double>(); var fallbacks = 0; var turns = 0; var rounds = 0
         // story — страницы вне боя (раунды боя намеренно общие: одинаковый исход раунда открывает ту же страницу); waits — сколько игрок ждал страницу.
         val story = ArrayList<String>(); val waits = ArrayList<Double>()
         var choice = "start"
@@ -53,7 +53,7 @@ class GamebookLlmIT {
             val gb = r.state.gamebook!!
             if (r.cached) cachedTurns++
             filtered += r.filtered
-            if (r.kind == "fallback") fallbacks++ else { texts += r.narrative; r.stats?.let { times += it.totalMs }; if (before.combat == null) story += r.narrative }
+            if (r.kind == "fallback") fallbacks++ else if (r.kind == "rules") rounds++ else { texts += r.narrative; r.stats?.let { times += it.totalMs }; if (before.combat == null) story += r.narrative }
             sb.append("**§${gb.para}. $label**\n\n${r.narrative}\n\n")
             if (r.notes.firstOrNull().orEmpty().isNotEmpty()) sb.append("_${r.notes.first()}_\n\n")
             if (r.beat.isNotEmpty()) sb.append("_(зацепка от режиссёра: ${r.beat.take(100)})_\n\n")
@@ -76,7 +76,7 @@ class GamebookLlmIT {
         }
         val s = saves.state(g)!!; val gb = s.gamebook!!
         sb.append("## Итог\n\n- Параграфов: ${gb.para}; исход: ${if (gb.won) "финал, цель достигнута" else if (gb.dead) "герой погиб" else "партия не закончена за $turns ходов"}\n")
-        sb.append("- Параграфов от модели: ${texts.size}, из них разных: ${texts.distinct().size}; заменено сухой записью из-за сбоя модели: $fallbacks\n")
+        sb.append("- Параграфов от модели: ${texts.size}, из них разных: ${texts.distinct().size}; раундов боя, описанных правилами без модели: $rounds; заменено сухой записью из-за сбоя модели: $fallbacks\n")
         sb.append("- Среднее время параграфа: ${if (times.isEmpty()) 0 else times.average().toInt()} мс, максимум ${times.maxOrNull()?.toInt() ?: 0} мс (только страницы, которые писались при ходе)\n")
         sb.append("- Сколько игрок ждал страницу после выбора: в среднем ${(waits.average() / 1000).toInt()} с, дольше всего ${(waits.max() / 1000).toInt()} с\n")
         sb.append("- Страниц, открытых готовыми: $cachedTurns из $turns; работа фона между ходами: ${(bgMs / 1000).toInt()} с всего, ${(bgMs / turns / 1000).toInt()} с в среднем на ход (страницы наперёд=${if (ahead) "да" else "нет"})\n")
@@ -87,7 +87,7 @@ class GamebookLlmIT {
         sb.append("- Вырезано предложений проверками: ${filtered.size}${if (filtered.isEmpty()) "" else " (" + filtered.groupingBy { it.substringBefore(":") }.eachCount().entries.joinToString { "${it.key} — ${it.value}" } + ")"}\n")
         File("build/reports").mkdirs(); File("build/reports/gamebook-llm.md").writeText(sb.toString())
         llm.close(); db.close()
-        assertTrue(texts.size >= turns - 2, "параграфов от модели ${texts.size} из $turns")
+        assertTrue(texts.size + rounds >= turns - 2, "параграфов от модели ${texts.size}, раундов по правилам $rounds из $turns")
         assertTrue(story.distinct().size >= story.size - 1, "страницы вне боя не повторяются")
         assertTrue(gb.won || gb.dead || turns == maxTurns)
     }

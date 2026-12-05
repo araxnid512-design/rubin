@@ -79,17 +79,18 @@ class AheadTest {
         val s = w.saves.state(g)!!
         val f = s.copy(gamebook = s.gamebook!!.copy(combat = Combat("волк", 6, 4, 0, s.location))).let { x -> x.copy(gamebook = x.gamebook!!.copy(choices = GamebookEngine.choices(x))) }
         w.db.exec("UPDATE game SET state=? WHERE id=?", f.toJson(), g)
-        val r = w.game.gamebookTurn(g, "strike", rng = Dice(6, 6, 1, 1))
+        val r = w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1))
         val foe = w.llm.prompts.filter { it.contains("впервые видит противника") }
         assertEquals(1, foe.size, "портрет противника в начале боя"); assertTrue(foe.single().contains("Персонаж: волк"))
         val portrait = w.books.loreText(s.bookId, "person", ru.livebook.core.model.Text.stemKey("волк"))
         assertNotNull(portrait); assertTrue(r.narrative.startsWith(portrait))
         assertTrue(w.llm.grammars.any { it != null && it.contains("\"Волк \"") }, "портрет начинается с имени с большой буквы")
-        // Страница раунда знает, как выглядит противник, и описывает сам удар.
+        // Сам раунд описан правилами — после портрета.
+        assertEquals("rules", r.kind); assertTrue(r.narrative.length > portrait!!.length + 20)
+        // Следующий раунд — победа: страницу пишет модель, она знает, как выглядит противник; портрета второй раз нет.
+        w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1, 4))
         val roundPrompt = pagePrompts(w.llm).last()
-        assertTrue(roundPrompt.contains("Как выглядит противник") && roundPrompt.contains("опиши сам раунд"))
-        // Следующий раунд — без портрета.
-        w.game.gamebookTurn(g, "strike", rng = Dice(6, 6, 1, 1, 4))
+        assertTrue(roundPrompt.contains("Как выглядит противник") && roundPrompt.contains("Вы побеждаете"))
         assertEquals(1, w.llm.prompts.count { it.contains("впервые видит противника") })
     }
 

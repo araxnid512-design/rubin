@@ -41,7 +41,7 @@ data class Choice(val id: String, val label: String, val kind: String, val targe
 
 /** Идущий бой: у противника, как у героя, есть Ловкость и Сила. */
 @Serializable
-data class Combat(val enemy: String, val skill: Int, val stamina: Int, val round: Int = 0, @SerialName("from") val cameFrom: String = "")
+data class Combat(val enemy: String, val skill: Int, val stamina: Int, val round: Int = 0, @SerialName("from") val cameFrom: String = "", val ambush: Boolean = false)
 
 /**
  * Поручение персонажа книги-игры. kind: visit — сходить в место [target] и вернуться с рассказом; deliver — передать весточку персонажу [target].

@@ -401,7 +401,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } finally { c.llm.busy = false }
             val add = ArrayList<FeedItem>()
             when (r.kind) {
-                "llm" -> add += if (book != null) FeedItem("narrator", r.narrative, r.notes.joinToString(" ")) else FeedItem("narrator", r.narrative, (r.applied.map { it.describe() } + r.notes).joinToString(" · "))
+                // "rules" — раунд боя, описанный правилами без модели: показывается так же, как страница модели.
+                "llm", "rules" -> add += if (book != null) FeedItem("narrator", r.narrative, r.notes.joinToString(" ")) else FeedItem("narrator", r.narrative, (r.applied.map { it.describe() } + r.notes).joinToString(" · "))
                 "system" -> add += FeedItem("system", r.narrative)
                 "fallback" -> { add += if (book != null) FeedItem("narrator", r.narrative, r.notes.joinToString(" ")) else FeedItem("notice", r.narrative); add += FeedItem("notice", r.notice) }
                 else -> add += FeedItem("notice", r.notice.ifEmpty { c.llm.lastError.ifEmpty { "Ход не выполнен." } })
@@ -416,7 +417,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 s.copy(game = g.copy(busy = false, streaming = "", status = "", state = r.state, feed = (base + header + add).takeLast(160), suggestions = r.state.suggestions.ifEmpty { g.suggestions },
                     slots = slots.filter { it.slot > 0 }, canUndo = slots.any { it.slot == 0 }, lastStats = stats.ifEmpty { g.lastStats }))
             } ?: s }
-            if (r.kind == "llm" || r.kind == "fallback") between(gameId)
+            if (r.kind == "llm" || r.kind == "fallback" || r.kind == "rules") between(gameId)
         }
     }
 

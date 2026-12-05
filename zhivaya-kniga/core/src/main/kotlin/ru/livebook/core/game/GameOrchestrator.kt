@@ -338,10 +338,12 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
     }
 
     private data class Written(val body: String, val num: Int, val cached: Boolean, val failed: Boolean, val problem: String = "",
-                               val stats: GenStats? = null, val stopped: Boolean = false, val error: String = "", val filtered: List<String> = emptyList())
+                               val stats: GenStats? = null, val stopped: Boolean = false, val error: String = "", val filtered: List<String> = emptyList(), val rules: Boolean = false)
 
     /** Текст страницы: готовый из базы или написанный моделью и сохранённый. [prefix] — уже показанные описания над страницей. */
     private fun writePage(state0: GameState, p: PagePlan, listener: TurnListener, stop: () -> Boolean = { false }, prefix: String = ""): Written {
+        // Промежуточный раунд боя описан правилами — модель не нужна (и страница не сохраняется: её текст зависит от кубиков).
+        if (p.out.rules.isNotEmpty()) return Written(p.out.rules, 0, cached = true, failed = false, rules = true)
         books.page(p.state.bookId, p.key)?.let { (num, body) -> return Written(body, num, cached = true, failed = false) }
         val model = model() ?: return Written("", 0, false, true, error = "nomodel")
         val state = p.state; val settings = p.settings; val out = p.out
@@ -528,8 +530,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val next = p.state.copy(history = (p.state.history + TurnBrief(out.action, body)).takeLast(6), gamebook = gb.copy(seen = (gb.seen + marks).distinct().takeLast(200)))
         val narrative = prefix + body
         val statsText = w.stats?.let { "ttft=${it.ttftMs.toInt()}мс; ${"%.1f".format(it.tokensPerSecond)} ток/с; всего ${it.totalMs.toInt()}мс" }.orEmpty()
-        val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, if (w.num > 0) "Страница ${w.num}. $label" else label, narrative, listOf(note), if (w.failed) "fallback" else if (w.cached) "page" else "llm", statsText))
-        return TurnResult(if (w.failed) "fallback" else "llm", narrative, next, listOf(note), notes = listOf(out.note), stats = w.stats, turn = n, beat = out.beat, page = w.num, cached = w.cached, filtered = w.filtered,
+        val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, if (w.num > 0) "Страница ${w.num}. $label" else label, narrative, listOf(note), if (w.failed) "fallback" else if (w.rules) "rules" else if (w.cached) "page" else "llm", statsText))
+        return TurnResult(if (w.failed) "fallback" else if (w.rules) "rules" else "llm", narrative, next, listOf(note), notes = listOf(out.note), stats = w.stats, turn = n, beat = out.beat, page = w.num, cached = w.cached && !w.rules, filtered = w.filtered,
             notice = if (w.failed) "Модель дважды дала негодный текст (${w.problem}), поэтому параграф заменён краткой записью исхода. Сам ход засчитан." else "")
     }
 

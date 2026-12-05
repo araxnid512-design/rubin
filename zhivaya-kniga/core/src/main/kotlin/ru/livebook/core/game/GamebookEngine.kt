@@ -18,7 +18,8 @@ import kotlin.random.Random
  */
 object GamebookEngine {
     /** Что произошло после выбора: новое состояние и то, что нужно рассказать в параграфе. */
-    data class Outcome(val state: GameState, val action: String, val note: String, val beat: String, val important: List<String> = emptyList())
+    /** [rules] — текст страницы по правилам, без модели (промежуточный раунд боя); пусто — страницу пишет модель. */
+    data class Outcome(val state: GameState, val action: String, val note: String, val beat: String, val important: List<String> = emptyList(), val rules: String = "")
 
     /** Противники, которых ищем в тексте книги: основа слова → (название, Ловкость, Сила). */
     private val THREATS = linkedMapOf(
@@ -100,7 +101,7 @@ object GamebookEngine {
         if (gb.dead || gb.won) return emptyList()
         gb.combat?.let { c ->
             return listOfNotNull(Choice("strike", "Нанести удар", "strike"), if (gb.luck > 0) Choice("luck", "Ударить, испытав удачу", "luckstrike") else null,
-                if (c.round >= 1) Choice("flee", "Бежать (−2 к Силе)", "flee") else null)
+                if (c.round >= 1) Choice("flee", "Бежать (проверка Ловкости: −1 или −3 к Силе)", "flee") else null)
         }
         val out = ArrayList<Choice>()
         val near = s.nearbyNpcs()
@@ -145,7 +146,7 @@ object GamebookEngine {
         val choice = if (choiceId == "start") Choice("start", "", "start") else choices(state).firstOrNull { it.id == choiceId } ?: throw IllegalArgumentException("такого выбора сейчас нет")
         var s = state.copy(timeTick = state.timeTick + 1)
         var gb = gb0.copy(para = gb0.para + 1, dice = "")
-        var action = ""; var note = ""; var beat = ""
+        var action = ""; var note = ""; var beat = ""; var rules = ""
         val important = ArrayList<String>()
         fun hurt(n: Int) { s = s.copy(hero = s.hero.copy(hp = (s.hero.hp - n).coerceAtLeast(0))) }
         fun journal(t: String) { s = s.copy(journal = (s.journal + "§${gb.para}: $t").takeLast(200), storyFacts = (s.storyFacts + t).takeLast(40)) }
@@ -208,8 +209,9 @@ object GamebookEngine {
                         if (road.director) { val b = director(s.copy(gamebook = gb), "road:${Text.stemKey(from)}>${Text.stemKey(target)}"); s = b.state.copy(gamebook = s.gamebook); beat = b.text }
                         if (road.hurt > 0) hurt(road.hurt)
                     } else if (enemy != null) {
-                        gb = gb.copy(combat = Combat(enemy.first, enemy.second, enemy.third, 0, from))
-                        note += "Враг: ${enemy.first} (Ловкость ${enemy.second}, Сила ${enemy.third}). Бой!"
+                        val c = Combat(enemy.first, enemy.second, enemy.third, 0, from)
+                        gb = gb.copy(combat = c)
+                        note += "Враг: ${enemy.first} (Ловкость ${enemy.second}, Сила ${enemy.third}). Бой! " + Fight.describe(s, c)
                         important += "Здесь на вас нападает ${enemy.first}. Начинается бой, он ещё не окончен."
                     } else {
                         journal("новое место: $target")
@@ -220,19 +222,13 @@ object GamebookEngine {
             }
             "strike", "luckstrike" -> {
                 val c = gb.combat!!
-                val h1 = d6(rng); val h2 = d6(rng); val e1 = d6(rng); val e2 = d6(rng)
-                val hero = h1 + h2 + gb.skill; val foe = e1 + e2 + c.skill
-                note = "Раунд ${c.round + 1}. Вы: $h1 + $h2 + Ловкость ${gb.skill} = $hero. ${c.enemy.replaceFirstChar { it.uppercase() }}: $e1 + $e2 + ${c.skill} = $foe. "
-                var dmgFoe = 0; var dmgHero = 0
-                if (hero > foe) dmgFoe = 2 else if (foe > hero) dmgHero = 2
-                if (choice.kind == "luckstrike" && (dmgFoe > 0 || dmgHero > 0)) {
-                    val (ok, text, g2) = testLuck(gb, rng); gb = g2
-                    if (dmgFoe > 0) dmgFoe = if (ok) 4 else 1 else dmgHero = if (ok) 1 else 3
-                    note += "$text "
-                }
-                val foeLeft = c.stamina - dmgFoe
-                hurt(dmgHero)
-                note += when { dmgFoe > 0 -> "Ваш удар: −$dmgFoe к Силе врага (осталось ${foeLeft.coerceAtLeast(0)})."; dmgHero > 0 -> "Вы ранены: −$dmgHero к Силе."; else -> "Удары отбиты, никто не ранен." }
+                // Исход раунда — кубики и обстоятельства (оружие, броня, свет, раны, свойства противника); см. Fight.
+                val luck: (() -> Pair<Boolean, String>)? = if (choice.kind == "luckstrike") ({ val (ok, text, g2) = testLuck(gb, rng); gb = g2; ok to text }) else null
+                val r = Fight.round(s.copy(gamebook = gb), gb.skill, c, rng, luck)
+                note = r.note
+                hurt(r.dmgHero)
+                if (r.luckLoss > 0) gb = gb.copy(luck = (gb.luck - r.luckLoss).coerceAtLeast(0))
+                val foeLeft = c.stamina - r.dmgFoe
                 action = "сражаться, противник — ${c.enemy}"
                 when {
                     foeLeft <= 0 -> {
@@ -242,13 +238,16 @@ object GamebookEngine {
                     }
                     else -> {
                         gb = gb.copy(combat = c.copy(stamina = foeLeft, round = c.round + 1))
-                        important += if (dmgFoe > 0) "В этом раунде вы раните противника (${c.enemy}), бой продолжается." else if (dmgHero > 0) "В этом раунде ${c.enemy} ранит вас, бой продолжается." else "Противники обмениваются ударами без результата, бой продолжается."
+                        important += if (r.dmgFoe > 0) "В этом раунде вы раните противника (${c.enemy}), бой продолжается." else if (r.dmgHero > 0) "В этом раунде ${c.enemy} ранит вас, бой продолжается." else "Противники обмениваются ударами без результата, бой продолжается."
+                        // Промежуточный раунд описывается по правилам, без модели: это быстро, а исход всё равно решили кубики.
+                        rules = r.text
                     }
                 }
             }
             "flee" -> {
                 val c = gb.combat!!
-                hurt(2); note = "Вы бежите с поля боя: −2 к Силе."
+                val (d, text) = Fight.flee(gb.skill, c, rng)
+                hurt(d); note = "Вы бежите с поля боя. $text"
                 action = "вырваться из боя и бежать"
                 s = s.copy(location = c.cameFrom.ifEmpty { s.location }); gb = gb.copy(combat = null)
                 important += "Вы спасаетесь бегством, ${c.enemy} остаётся позади."
@@ -301,7 +300,7 @@ object GamebookEngine {
         }
 
         if (s.hero.hp <= 0) {
-            gb = gb.copy(dead = true, combat = null); note += " Сила упала до нуля."
+            gb = gb.copy(dead = true, combat = null); note += " Сила упала до нуля."; rules = ""
             important.clear(); important += "Вы погибаете. Это конец пути — опиши гибель коротко и без натурализма."
             journal("герой погиб")
         } else if (gb.combat == null && isFinale(s.copy(gamebook = gb), books)) {
@@ -316,7 +315,7 @@ object GamebookEngine {
         s = s.copy(knownLocations = (s.knownLocations + open).distinctBy { Text.stemKey(it) }.take(40))
         s = s.copy(gamebook = gb)
         s = s.copy(gamebook = gb.copy(choices = choices(s)))
-        return Outcome(s, action, note.trim(), beat, important)
+        return Outcome(s, action, note.trim(), beat, important, rules)
     }
 
     /** Сколько разных зацепок главы нужно найти, чтобы сюжет пошёл дальше (и к финалу — в последней главе). */
@@ -363,7 +362,8 @@ object GamebookEngine {
                 val pool = threats(books, s.bookId, s.stage).ifEmpty { FALLBACK }
                 val e = pool[(Text.stemKey(to).sumOf { it.code } + gb.para) % pool.size]
                 val foe = Triple(e.first, (e.second - 1).coerceAtLeast(4), (e.third - 2).coerceAtLeast(4) + s.stage / 2)
-                Road(s, gb.copy(combat = Combat(foe.first, foe.second, foe.third, 0, from)), "В пути: засада! Враг: ${foe.first} (Ловкость ${foe.second}, Сила ${foe.third}). Бой!",
+                val c = Combat(foe.first, foe.second, foe.third, 0, from, ambush = true)
+                Road(s, gb.copy(combat = c), "В пути: засада! Враг: ${foe.first} (Ловкость ${foe.second}, Сила ${foe.third}). Бой! " + Fight.describe(s.copy(location = to), c),
                     listOf("По дороге из места «$from» на вас из засады нападает ${foe.first}. Начинается бой, он ещё не окончен."))
             }
             2 -> Road(s, gb, "В пути: встреча.", listOf("По дороге вы встречаете путника, и он делится новостью."), director = true)

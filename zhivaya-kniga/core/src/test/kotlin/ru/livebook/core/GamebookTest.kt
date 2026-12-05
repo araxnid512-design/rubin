@@ -103,12 +103,19 @@ class GamebookTest {
         w.put(g) { it.copy(gamebook = it.gamebook!!.copy(combat = Combat("волк", 6, 4, 0, it.location))).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
         assertEquals(listOf("strike", "luck"), w.gb(g).choices.map { it.id }, "бежать можно только после первого раунда")
         val hp = w.saves.state(g)!!.hero.hp; val gold = w.saves.state(g)!!.hero.gold
-        val r1 = w.game.gamebookTurn(g, "strike", rng = Dice(6, 6, 1, 1))
-        println("БОЙ: " + r1.notes.single())
+        val calls = w.llm.prompts.size
+        // Без оружия: урон 2, без поправки. Волк быстрый: +1 к его броску в первом раунде.
+        val r1 = w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1))
+        println("БОЙ: " + r1.notes.single() + "\nТЕКСТ РАУНДА: " + r1.narrative)
         assertEquals(2, r1.state.gamebook!!.combat!!.stamina); assertEquals(hp, r1.state.hero.hp)
+        assertTrue(r1.notes.single().contains("Ваш удар (голые руки): −2") && r1.notes.single().contains("+ 1 (быстрый)"), r1.notes.single())
         assertTrue(r1.state.gamebook!!.choices.any { it.id == "flee" })
-        assertTrue(w.llm.prompts.last().contains("вы раните противника") && w.llm.grammars.last()!!.contains("\"Волк \""))
-        val r2 = w.game.gamebookTurn(g, "strike", rng = Dice(6, 6, 1, 1, 4))
+        // Промежуточный раунд описан правилами: модель писала только портрет волка (один раз за бой), страницу — нет.
+        assertEquals("rules", r1.kind); assertTrue(r1.narrative.contains("Вы") || r1.narrative.contains("вы"))
+        assertEquals(listOf(true), w.llm.prompts.drop(calls).map { it.contains("впервые видит противника") }, w.llm.prompts.drop(calls).joinToString("\n---\n") { it.take(200) })
+        val r2 = w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1, 4))
+        // Конец боя пишет модель.
+        assertEquals("llm", r2.kind); assertTrue(w.llm.prompts.last().contains("Вы побеждаете") && w.llm.grammars.last()!!.contains("\"Волк \""))
         assertNull(r2.state.gamebook!!.combat); assertEquals(1, r2.state.gamebook!!.kills); assertEquals(gold + 3, r2.state.hero.gold)
         assertTrue(r2.notes.single().contains("Победа")); assertTrue(r2.state.journal.last().contains("побеждён волк"))
         assertTrue(r2.state.gamebook!!.choices.any { it.kind == "talk" }, "после боя снова обычный выбор")
@@ -119,12 +126,12 @@ class GamebookTest {
         fun fight(st: Int) = w.put(g) { it.copy(gamebook = it.gamebook!!.copy(combat = Combat("голем", 9, st, 1, "Северные ворота"))).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
         fight(10)
         val luck = w.gb(g).luck
-        val lucky = w.game.gamebookTurn(g, "luck", rng = Dice(6, 6, 1, 1, 1, 1))     // герой попал и удачлив: урон 4
+        val lucky = w.game.gamebookTurn(g, "luck", rng = Dice(6, 5, 1, 1, 1, 1))     // герой попал и удачлив: урон 2 + 2
         assertEquals(6, lucky.state.gamebook!!.combat!!.stamina); assertEquals(luck - 1, lucky.state.gamebook!!.luck)
         val hp = lucky.state.hero.hp
-        val unlucky = w.game.gamebookTurn(g, "luck", rng = Dice(1, 1, 6, 6, 6, 6))   // герой пропустил удар и неудачлив: урон 3
-        assertEquals(hp - 3, unlucky.state.hero.hp)
-        val fled = w.game.gamebookTurn(g, "flee")
+        val unlucky = w.game.gamebookTurn(g, "luck", rng = Dice(1, 2, 6, 5, 6, 6))   // голем бьёт тяжело (3), герой неудачлив: +1
+        assertEquals(hp - 4, unlucky.state.hero.hp, unlucky.notes.single())
+        val fled = w.game.gamebookTurn(g, "flee", rng = Dice(1, 1))                   // проверка Ловкости удалась: −1
         assertEquals(hp - 5, fled.state.hero.hp); assertNull(fled.state.gamebook!!.combat); assertEquals("Северные ворота", fled.state.location)
         val ate = w.game.gamebookTurn(g, "eat")
         assertEquals(hp - 1, ate.state.hero.hp); assertEquals(1, ate.state.gamebook!!.provisions)
@@ -245,7 +252,8 @@ class QuestPagesTest {
         val g = w.game.newGame(book, "Арсений", "странник", "canon", true, gamebook = true, rng = Dice(4, 3, 4, 3))
         var ready = 0; var total = 0; var choice = "start"
         while (total < 25) {
-            val r = w.game.gamebookTurn(g, choice, rng = Random(total)); total++; if (r.cached) ready++
+            // Готовой считается и страница раунда боя по правилам: модель для неё не нужна.
+            val r = w.game.gamebookTurn(g, choice, rng = Random(total)); total++; if (r.cached || r.kind == "rules") ready++
             val gb = r.state.gamebook!!; if (gb.dead || gb.won) break
             val cs = gb.choices
             choice = (cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") } ?: cs.firstOrNull { it.kind == "search" }
