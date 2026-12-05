@@ -1,0 +1,37 @@
+<title>Сбежавший портрет</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 8-битная игра на весь экран: слева крестовина, в центре экран 256×224, справа кнопки A и B */
+:root{color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:#0c0c14;color:#fcfcfc;font:14px/1.3 system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#app{display:flex;height:100%;align-items:center;justify-content:center;position:relative}
+#screen{height:100%;aspect-ratio:256/224;max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center;flex:none}
+#scr{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#101018}
+.pad{display:none;flex:1;min-width:0;height:100%;align-items:center;justify-content:center;position:relative}
+body.touch .pad{display:flex}
+#dpad{width:min(34vh,90%);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#2c2c3c 0 30%,#1c1c28 31% 100%);position:relative;border:2px solid #3c3c50;touch-action:none}
+#dpad::before,#dpad::after{content:"";position:absolute;background:#50506c;border-radius:6px}
+#dpad::before{left:38%;right:38%;top:10%;bottom:10%}
+#dpad::after{top:38%;bottom:38%;left:10%;right:10%}
+#dpad[data-dir*=l]{box-shadow:inset 10px 0 0 #f8b80055}#dpad[data-dir*=r]{box-shadow:inset -10px 0 0 #f8b80055}#dpad[data-dir^=u]{border-top-color:#f8b800}#dpad[data-dir^=d]{border-bottom-color:#f8b800}
+.ab{display:flex;gap:min(4vh,14px);align-items:flex-end}
+.ab button,#bStart{font:700 min(5vh,20px) system-ui,sans-serif;color:#fcfcfc;border:2px solid #101018;touch-action:none}
+.ab button{width:min(19vh,42%);min-width:52px;aspect-ratio:1;border-radius:50%;background:#d82800;box-shadow:0 4px 0 #881400}
+#bA{margin-bottom:min(8vh,30px)}
+.ab button.on{transform:translateY(3px);box-shadow:0 1px 0 #881400;background:#f85838}
+#bStart{position:absolute;top:max(8px,env(safe-area-inset-top,0px));right:max(8px,env(safe-area-inset-right,0px));font-size:11px;padding:6px 12px;border-radius:999px;background:#3c3c50}
+#bStart.on{background:#7c7c8c}
+#padR{flex-direction:column}
+body.overlay .pad{position:absolute;bottom:0;height:46%;width:42%;opacity:.55;z-index:2}
+body.overlay #padL{left:0}body.overlay #padR{right:0}
+body.overlay #bStart{position:fixed}
+</style>
+<div id="app">
+ <div class="pad" id="padL"><div id="dpad" data-dir="" aria-label="Крестовина"></div></div>
+ <div id="screen"><canvas id="scr" width="256" height="224" aria-label="Экран игры"></canvas></div>
+ <div class="pad" id="padR"><button id="bStart" type="button">ПАУЗА</button><div class="ab"><button id="bB" type="button" aria-label="B: взять или бросить">B</button><button id="bA" type="button" aria-label="A: прыжок">A</button></div></div>
+</div>
+<script>
+/*JS*/
+</script>

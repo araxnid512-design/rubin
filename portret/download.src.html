@@ -1,0 +1,97 @@
+<title>Сбежавший портрет</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Alegreya+Sans:wght@400;700;800&display=swap">
+<style>
+/* VOICE occasion: download page of an 8-bit fan game, playful
+   IDEA the back of a cartridge box from the 8-bit era: night-blue card, gold pixel frame, pixel lettering
+   PICTURE the game's own title screen, pixel-crisp, hung in a gold frame like the portrait from the plot
+   COLOUR night blue ground, gold frame and titles, cream text, the red of the game's A and B buttons for the download
+   TYPE Press Start 2P for titles (the game's own font) + Alegreya Sans for reading
+   LAYOUT title and download on top; framed screen left, how to install and controls right; then five level frames */
+:root{color-scheme:dark;--night:#141432;--night2:#0c0c20;--gold:#f8b800;--gold2:#ac7c00;--cream:#f4ecd8;--muted:#b4b0c8;--red:#d82800;--red2:#881400;--card:#1c1c44}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--night);color:var(--cream);font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Press Start 2P",ui-monospace,monospace;font-weight:400;margin:0;line-height:1.35}
+.band{padding-block:clamp(20px,3.5vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1080px;margin:0 auto}
+.top{background:var(--night2);border-bottom:4px solid var(--gold2);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + clamp(20px,3.5vw,40px))}
+.head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:18px;align-items:center}
+.head img{width:clamp(64px,9vw,96px);height:auto;image-rendering:pixelated;border-radius:14px}
+h1{font-size:clamp(18px,3vw,30px);color:var(--gold);text-shadow:3px 3px 0 var(--red2)}
+.lead{margin:10px 0 0;color:var(--muted);max-width:38em}
+.dl{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;font-family:"Press Start 2P",ui-monospace,monospace;font-size:14px;background:var(--red);color:#fff;border:3px solid #101018;border-radius:10px;padding:14px 18px;text-decoration:none;box-shadow:0 5px 0 var(--red2);white-space:nowrap}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 var(--red2)}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.btn.alt{background:var(--card);box-shadow:0 5px 0 #0c0c20;font-size:11px;padding:10px 14px}
+.meta{font-size:14px;color:var(--muted);white-space:nowrap}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px;align-items:start}
+.frame{border:6px solid var(--gold);outline:3px solid var(--gold2);box-shadow:inset 0 0 0 3px #101018,0 8px 0 rgba(0,0,0,.4);background:#101018}
+.frame img,.shots img{display:block;width:100%;height:auto;image-rendering:pixelated}
+.card{background:var(--card);border:3px solid #101018;border-radius:8px;padding:16px 18px}
+.card h2{font-size:13px;color:var(--gold);margin-bottom:10px}
+.card+.card{margin-top:14px}
+ol,ul{margin:0;padding-left:22px}
+li{margin:5px 0}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0}
+.keys dt{font-family:"Press Start 2P",ui-monospace,monospace;font-size:10px;color:#101018;background:var(--cream);border-radius:4px;padding:5px 7px;align-self:start;white-space:nowrap}
+.keys dd{margin:0}
+.note{border-left:4px solid var(--gold2);padding:4px 0 4px 12px;margin:12px 0 0;font-size:15px;color:var(--muted)}
+.shots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.shots figure{margin:0}
+.shots img{border:3px solid var(--gold2)}
+.shots figcaption{font-size:14px;color:var(--muted);margin-top:6px}
+.shots b{color:var(--cream);display:block}
+.sum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere;color:var(--muted)}
+footer{font-size:14px;color:var(--muted)}
+footer a{color:inherit}
+@media (max-width:860px){.shots{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:720px){.head{grid-template-columns:auto minmax(0,1fr)}.dl{grid-column:1/-1;align-items:stretch}.grid{grid-template-columns:1fr}.shots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+
+<header class="band top"><div class="wrap">
+ <div class="head">
+  <img src="{{ICON}}" alt="">
+  <div><h1>Сбежавший портрет</h1><p class="lead">8-битный платформер про Гарри Поттера: бегай по Хогвартсу, поднимай сундуки и швыряй их в ожившие доспехи, книги и тыквы. Неофициальная фан-игра со своим сюжетом, графикой и музыкой.</p></div>
+  <div class="dl"><a class="btn" href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/portret.apk">СКАЧАТЬ APK</a><span class="meta">версия 1.0 · {{SIZE}} · Android 7 и новее</span></div>
+ </div>
+</div></header>
+
+<section class="band"><div class="wrap grid">
+ <div class="frame"><img src="{{TITLE}}" alt="Заставка игры: замок на закате, герой держит сундук над головой, меню «Новая игра»" width="768" height="672"></div>
+ <div>
+  <article class="card">
+   <h2>Как установить</h2>
+   <ol>
+    <li>Нажмите «Скачать APK» на телефоне и откройте скачанный файл.</li>
+    <li>Если телефон спросит, разрешите установку из этого источника.</li>
+    <li>Запустите «Сбежавший портрет». Игра сама откроется горизонтально.</li>
+   </ol>
+   <p class="note">Игра весит меньше 200 КБ, работает без интернета и не просит никаких разрешений. Рекламы и покупок нет.</p>
+  </article>
+  <article class="card">
+   <h2>Управление</h2>
+   <dl class="keys">
+    <dt>✚</dt><dd>ходить; вниз — присесть</dd>
+    <dt>A</dt><dd>прыжок (на клавиатуре Z)</dd>
+    <dt>B</dt><dd>взять сундук и бросить (X)</dd>
+    <dt>↑ + B</dt><dd>бросок вверх — по летающим боссам</dd>
+    <dt>↓ с сундуком</dt><dd>спрятаться: враг разобьётся о сундук</dd>
+   </dl>
+   <p class="note">{{VERIFIED}}</p>
+  </article>
+ </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap shots">
+ <figure><img src="{{YARD}}" alt="Двор замка: герой несёт сундук навстречу доспехам" width="768" height="672"><figcaption><b>Двор замка</b>босс — Тыква-великан</figcaption></figure>
+ <figure><img src="{{LIBRARY}}" alt="Библиотека: сундук попал в доспехи, летят звёзды" width="768" height="672"><figcaption><b>Библиотека</b>босс — Гримуар</figcaption></figure>
+ <figure><img src="{{FOREST}}" alt="Запретный лес: пауки на паутине над площадками" width="768" height="672"><figcaption><b>Запретный лес</b>босс — Паучиха</figcaption></figure>
+ <figure><img src="{{BOSS1}}" alt="Бой с Тыквой-великаном: тыква в прыжке, герой с сундуком" width="768" height="672"><figcaption><b>Пять боссов</b>у каждого свои повадки</figcaption></figure>
+ <figure><img src="{{BOSS5}}" alt="Картинная галерея: Магистр Морок колдует из рамы" width="768" height="672"><figcaption><b>Магистр Морок</b>прыгает из рамы в раму</figcaption></figure>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap">
+ <p class="sum">SHA-256 файла: {{SHA}}</p>
+ <p>Неофициальная фан-игра по мотивам книг о Гарри Поттере: имена героев принадлежат их правообладателям, игра с ними не связана. Сюжет, пиксельная графика, уровни и музыка сделаны заново; чужие игры не копировались. Для личного пользования. Шрифт Press Start 2P — SIL Open Font License 1.1. Исходники: <a href="https://github.com/araxnid512-design/rubin/tree/ccr-abdf4b07-key8n6/portret">папка portret</a>.</p>
+</div></footer>
