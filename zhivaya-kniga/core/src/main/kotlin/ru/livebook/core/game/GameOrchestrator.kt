@@ -325,7 +325,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
 
     private fun plan(state0: GameState, out: GamebookEngine.Outcome, settings0: GameSettings): PagePlan {
         // Обычная страница — развёрнутая; раунды боя короткие. Страница пишется один раз, поэтому на длине не экономим.
-        val settings = settings0.copy(small = model()?.isSmall ?: false, gamebook = true, rich = !settings0.economy && !out.action.startsWith("сражаться"))
+        val fight = out.action.startsWith("сражаться")
+        val settings = settings0.copy(small = model()?.isSmall ?: false, gamebook = true, rich = !settings0.economy && !fight, fight = fight && !settings0.economy)
         val state = populate(out.state)
         val near = state.nearbyNpcs().map { it.name }
         val enemy = state.gamebook?.combat?.enemy ?: state0.gamebook?.combat?.enemy.orEmpty()
@@ -349,7 +350,9 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val placeNote = Text.splitSentences(placeFull).take(2).joinToString(" ")
         val grammar = GrammarBuilder.build(p.near, settings, p.enemy)
         var history = settings.historyTurns; var loreChars = settings.loreChars
-        fun mk() = PromptBuilder.build(state, title, sceneLore, emptyList(), out.important, out.beat, out.action, settings, history, loreChars, placeNote)
+        // В бою — облик противника из его портрета, чтобы удары описывались про того же самого зверя или человека.
+        val foeNote = if (settings.fight && p.enemy.isNotEmpty()) books.loreText(state.bookId, "person", Text.stemKey(p.enemy))?.let { d -> Text.splitSentences(d).take(2).joinToString(" ") }.orEmpty() else ""
+        fun mk() = PromptBuilder.build(state, title, sceneLore, emptyList(), out.important, out.beat, out.action, settings, history, loreChars, placeNote, foeNote)
         var prompt = mk()
         val budget = model.contextSize - settings.maxTokens - 16
         while (model.countTokens(prompt) > budget && (history > 0 || loreChars > 0)) {

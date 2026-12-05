@@ -23,11 +23,13 @@ data class GameSettings(
     val prep: Boolean = false,
     /** Писать страницы за кнопками, пока игрок читает. */
     val ahead: Boolean = true,
+    /** Страница раунда боя: 2–3 предложения о самом ударе. */
+    val fight: Boolean = false,
 ) {
-    val maxTokens: Int get() = when { economy -> 50; rich && prep -> if (detail) 640 else 560; rich -> if (detail) 340 else 260; detail -> 170; else -> 84 }
+    val maxTokens: Int get() = when { economy -> 50; rich && prep -> if (detail) 640 else 560; rich -> if (detail) 340 else 260; detail -> 170; fight -> 130; else -> 84 }
     val loreChars: Int get() = when { economy -> 220; rich && prep -> 1600; rich -> 760; detail -> 520; else -> 420 }
     /** Сколько предложений в странице: от и до. */
-    val sentences: Pair<Int, Int> get() = when { economy -> 1 to 2; rich && prep -> if (detail) 8 to 12 else 7 to 10; rich -> if (detail) 5 to 8 else 4 to 6; detail -> 3 to 5; else -> 2 to 2 }
+    val sentences: Pair<Int, Int> get() = when { economy -> 1 to 2; rich && prep -> if (detail) 8 to 12 else 7 to 10; rich -> if (detail) 5 to 8 else 4 to 6; detail -> 3 to 5; fight -> 2 to 3; else -> 2 to 2 }
     val historyTurns: Int get() = if (economy) 2 else 3
 }
 
@@ -73,6 +75,7 @@ object PromptBuilder {
             settings.economy -> "1-2 коротких предложения"
             settings.rich -> "${settings.sentences.first}-${settings.sentences.second} предложений. Само место читатель уже видел: напомни его одной-двумя подробностями (свет, звук, запах), а потом подробно расскажи, что произошло: что вы делаете, что замечаете, что говорят персонажи и чем всё кончилось"
             settings.detail -> "4-5 предложений"
+            settings.fight -> "2-3 предложения: опиши сам раунд — как движется и бьёт противник, что делаете вы и чем кончилось (кто ранен или удары отбиты)"
             else -> "2 коротких предложения"
         }
         val mode = if (storyMode == "canon") "Держись фактов книги и характеров её персонажей." else "История может пойти иначе, чем в книге, но мир и характеры остаются прежними."
@@ -156,7 +159,7 @@ object PromptBuilder {
         system(settings, state.storyMode) + "<|im_start|>user\n" + stablePart(state, bookTitle, sceneLore, settings.loreChars, settings.small)
 
     fun build(state: GameState, bookTitle: String, sceneLore: List<String>, actionLore: List<String>, constraints: List<String>, beat: String, action: String,
-              settings: GameSettings, historyTurns: Int = settings.historyTurns, loreChars: Int = settings.loreChars, placeNote: String = ""): String {
+              settings: GameSettings, historyTurns: Int = settings.historyTurns, loreChars: Int = settings.loreChars, placeNote: String = "", foeNote: String = ""): String {
         val sb = StringBuilder(system(settings, state.storyMode))
         sb.append("<|im_start|>user\n").append(stablePart(state, bookTitle, sceneLore, loreChars, settings.small))
         val recent = state.history.takeLast(historyTurns)
@@ -167,6 +170,7 @@ object PromptBuilder {
             sb.setLength(sb.length - 1); sb.append('\n')
         }
         if (placeNote.isNotEmpty()) sb.append("Как выглядит это место (читатель это уже прочёл — не повторяй эти фразы, только упомяни одну подробность): ").append(placeNote).append('\n')
+        if (foeNote.isNotEmpty()) sb.append("Как выглядит противник: ").append(foeNote).append('\n')
         val extra = clipLore(actionLore.filter { it !in sceneLore }, loreChars * 4 / 10)
         if (extra.isNotEmpty()) sb.append("Ещё из книги: ").append(extra).append('\n')
         if (constraints.isNotEmpty()) sb.append("Важно: ").append(constraints.joinToString(" ")).append('\n')

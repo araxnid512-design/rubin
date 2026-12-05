@@ -85,6 +85,9 @@ class AheadTest {
         val portrait = w.books.loreText(s.bookId, "person", ru.livebook.core.model.Text.stemKey("волк"))
         assertNotNull(portrait); assertTrue(r.narrative.startsWith(portrait))
         assertTrue(w.llm.grammars.any { it != null && it.contains("\"Волк \"") }, "портрет начинается с имени с большой буквы")
+        // Страница раунда знает, как выглядит противник, и описывает сам удар.
+        val roundPrompt = pagePrompts(w.llm).last()
+        assertTrue(roundPrompt.contains("Как выглядит противник: ") && roundPrompt.contains("опиши сам раунд"))
         // Следующий раунд — без портрета.
         w.game.gamebookTurn(g, "strike", rng = Dice(6, 6, 1, 1, 4))
         assertEquals(1, w.llm.prompts.count { it.contains("впервые видит противника") })
