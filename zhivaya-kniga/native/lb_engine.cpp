@@ -58,7 +58,7 @@ LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err, 
     cp.n_threads_batch = n_threads;
     cp.no_perf = true;
     if (kv_q8) {
-        // Кеш ключей и значений в 8 битах: на контексте 4096 это ~250 МБ вместо ~470 МБ у модели 1.7B.
+        // Кеш ключей и значений в 8 битах: на контексте 4096 это ~250 МБ вместо ~470 МБ у модели 1.7B (сейчас не используется).
         // Квантованный кеш значений в llama.cpp работает только вместе с flash attention.
         cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cp.type_k = GGML_TYPE_Q8_0;

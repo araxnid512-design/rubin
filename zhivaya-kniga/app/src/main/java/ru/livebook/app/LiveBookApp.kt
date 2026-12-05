@@ -78,7 +78,7 @@ class LlmHolder(private val context: Context, private val threads: () -> Int, pr
         if (!installed()) return null
         return try {
             // Пул потоков создаётся в потоке модели; при bigOnly вычисления идут только на быстрых ядрах.
-            // Контекст 4096 токенов: в запрос помещается больше текста книги. KV-кеш в 8 битах, поэтому памяти уходит как раньше на 2048.
+            // Контекст 4096 токенов: в запрос помещается больше текста книги. Кеш модели при этом занимает ~470 МБ у 1.7B (было ~235 МБ на 2048).
             LlamaLlm(file.path, 4096, threads()).also { it.configureThreads(threads(), bigOnly()); llm = it; lastError = "" }
         } catch (t: Throwable) {
             lastError = t.message ?: t.javaClass.simpleName

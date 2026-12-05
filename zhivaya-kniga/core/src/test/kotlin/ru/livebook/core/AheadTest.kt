@@ -1,6 +1,7 @@
 package ru.livebook.core
 
 import ru.livebook.core.game.GamebookEngine
+import ru.livebook.core.model.Combat
 import ru.livebook.core.game.StoryDirector
 import ru.livebook.core.llm.GameSettings
 import ru.livebook.core.llm.GrammarBuilder
@@ -55,6 +56,22 @@ class AheadTest {
         assertTrue(r2.narrative.startsWith(place))
         // Стирание страниц стирает и описания.
         w.books.clearPages(r.state.bookId); assertEquals(0, w.books.loreTextCount(r.state.bookId))
+    }
+
+    @Test fun enemyGetsAPortraitOnce() = World().use { w ->
+        val g = w.start(); w.game.gamebookTurn(g, "start")
+        val s = w.saves.state(g)!!
+        val f = s.copy(gamebook = s.gamebook!!.copy(combat = Combat("волк", 6, 4, 0, s.location))).let { x -> x.copy(gamebook = x.gamebook!!.copy(choices = GamebookEngine.choices(x))) }
+        w.db.exec("UPDATE game SET state=? WHERE id=?", f.toJson(), g)
+        val r = w.game.gamebookTurn(g, "strike", rng = Dice(6, 6, 1, 1))
+        val foe = w.llm.prompts.filter { it.contains("впервые видит противника") }
+        assertEquals(1, foe.size, "портрет противника в начале боя"); assertTrue(foe.single().contains("Персонаж: волк"))
+        val portrait = w.books.loreText(s.bookId, "person", ru.livebook.core.model.Text.stemKey("волк"))
+        assertNotNull(portrait); assertTrue(r.narrative.startsWith(portrait))
+        assertTrue(w.llm.grammars.any { it != null && it.contains("\"Волк \"") }, "портрет начинается с имени с большой буквы")
+        // Следующий раунд — без портрета.
+        w.game.gamebookTurn(g, "strike", rng = Dice(6, 6, 1, 1, 4))
+        assertEquals(1, w.llm.prompts.count { it.contains("впервые видит противника") })
     }
 
     @Test fun pagesBehindChoicesAreWrittenWhileReading() = World().use { w ->

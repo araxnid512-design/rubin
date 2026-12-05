@@ -28,8 +28,9 @@ struct LbStats {
     int grammar_full = 0;    // сколько раз грамматику пришлось проверять по всему словарю (дорого)
 };
 
-// kv_q8: KV-кеш в 8 битах с flash attention — вдвое меньше памяти на длинном контексте.
-LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err, bool kv_q8 = true);
+// kv_q8: KV-кеш в 8 битах с flash attention — вдвое меньше памяти на длинном контексте, но на замере
+// чтение запроса шло на 12–15 % медленнее, поэтому по умолчанию кеш 16-битный.
+LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err, bool kv_q8 = false);
 void lb_free(LbEngine *e);
 void lb_set_threads(LbEngine *e, int n_threads);
 // Пул потоков с привязкой к быстрым ядрам (big.LITTLE). Возвращает число найденных быстрых ядер (0 = определить не удалось).
