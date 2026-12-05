@@ -62,11 +62,12 @@ class GamebookLlmIT {
             val tb = System.nanoTime(); game.betweenTurns(g, settings); bgMs += (System.nanoTime() - tb) / 1e6
             if (gb.dead || gb.won) break
             val cs = gb.choices; val st = r.state
-            // Та же стратегия, что у бота в тесте логики: поручения берёт и выполняет.
+            // Та же стратегия, что у бота в тесте логики (LongerStoryTest): осторожный игрок, поручения берёт и выполняет.
             val errandPlace = gb.errands.firstOrNull { it.kind == "visit" && it.status == "active" }?.target
             val errandWho = gb.errands.firstOrNull { it.kind == "deliver" && it.status == "active" }?.let { e -> st.findNpc(e.target)?.lastSeen }
             val giverAt = gb.errands.firstOrNull { it.status == "done" }?.let { e -> st.findNpc(e.giver)?.lastSeen }
-            choice = (cs.firstOrNull { it.kind == "flee" && st.hero.hp <= 4 } ?: cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" }
+            choice = (cs.firstOrNull { it.kind == "flee" && st.hero.hp <= 6 } ?: cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" }
+                ?: cs.firstOrNull { it.kind == "buy" && gb.provisions < 2 }
                 ?: cs.firstOrNull { it.kind == "report" } ?: cs.firstOrNull { it.kind == "deliver" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") }
                 ?: cs.firstOrNull { it.kind == "errand" } ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") }
                 ?: listOfNotNull(giverAt, errandWho, errandPlace).firstNotNullOfOrNull { t -> cs.firstOrNull { it.kind == "go" && it.target == t } }
