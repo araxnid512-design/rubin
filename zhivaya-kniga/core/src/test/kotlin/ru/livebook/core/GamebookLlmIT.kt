@@ -26,11 +26,14 @@ class GamebookLlmIT {
         val ahead = System.getenv("LIVEBOOK_AHEAD") == "1"
         var cachedTurns = 0; var bgMs = 0.0
         val rng = Random(20261127)
-        val g = game.newGame(bookId, "Арсений", "странник", "canon", true, gamebook = true, rng = rng)
+        // LIVEBOOK_LENGTH — длина приключения: 0 короткое, 1 обычное (по умолчанию), 2 длинное.
+        val length = System.getenv("LIVEBOOK_LENGTH")?.toIntOrNull() ?: 1
+        val g = game.newGame(bookId, "Арсений", "странник", "canon", true, gamebook = true, rng = rng, length = length)
         val sb = StringBuilder("# Книга-игра с настоящей моделью (${llm.meta("general.name")}, настольная машина)\n\n")
         val s0 = saves.state(g)!!
         sb.append("Герой: ${s0.hero.name}. Ловкость ${s0.gamebook!!.skill}, Сила ${s0.hero.hp}, Удача ${s0.gamebook!!.luck}. Цель: ${s0.quests.firstOrNull()?.title}. Заперто: ${s0.lockedLocations}.\n\n")
-        val settings = GameSettings(seed = 99, ahead = ahead)
+        val settings = GameSettings(seed = 99, ahead = ahead, length = length)
+        val filtered = ArrayList<String>()
         val texts = ArrayList<String>(); val times = ArrayList<Double>(); var fallbacks = 0; var turns = 0
         // story — страницы вне боя (раунды боя намеренно общие: одинаковый исход раунда открывает ту же страницу); waits — сколько игрок ждал страницу.
         val story = ArrayList<String>(); val waits = ArrayList<Double>()
@@ -46,6 +49,7 @@ class GamebookLlmIT {
             turns++
             val gb = r.state.gamebook!!
             if (r.cached) cachedTurns++
+            filtered += r.filtered
             if (r.kind == "fallback") fallbacks++ else { texts += r.narrative; r.stats?.let { times += it.totalMs }; if (before.combat == null) story += r.narrative }
             sb.append("**§${gb.para}. $label**\n\n${r.narrative}\n\n")
             if (r.notes.firstOrNull().orEmpty().isNotEmpty()) sb.append("_${r.notes.first()}_\n\n")
@@ -54,11 +58,17 @@ class GamebookLlmIT {
             assertTrue(r.state.hero.hp >= 0 && r.state.hero.gold >= 0)
             val tb = System.nanoTime(); game.betweenTurns(g, settings); bgMs += (System.nanoTime() - tb) / 1e6
             if (gb.dead || gb.won) break
-            val cs = gb.choices
-            // Та же простая стратегия, что и в тесте логики.
-            choice = (cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") }
-                ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") } ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in gb.visited }
-                ?: cs.firstOrNull { it.kind == "wait" } ?: cs.first { it.kind == "go" && !it.label.contains("заперто") }).id
+            val cs = gb.choices; val st = r.state
+            // Та же стратегия, что у бота в тесте логики: поручения берёт и выполняет.
+            val errandPlace = gb.errands.firstOrNull { it.kind == "visit" && it.status == "active" }?.target
+            val errandWho = gb.errands.firstOrNull { it.kind == "deliver" && it.status == "active" }?.let { e -> st.findNpc(e.target)?.lastSeen }
+            val giverAt = gb.errands.firstOrNull { it.status == "done" }?.let { e -> st.findNpc(e.giver)?.lastSeen }
+            choice = (cs.firstOrNull { it.kind == "flee" && st.hero.hp <= 4 } ?: cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" }
+                ?: cs.firstOrNull { it.kind == "report" } ?: cs.firstOrNull { it.kind == "deliver" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") }
+                ?: cs.firstOrNull { it.kind == "errand" } ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") }
+                ?: listOfNotNull(giverAt, errandWho, errandPlace).firstNotNullOfOrNull { t -> cs.firstOrNull { it.kind == "go" && it.target == t } }
+                ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in gb.visited }
+                ?: cs.firstOrNull { it.kind == "wait" } ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") } ?: cs.first()).id
         }
         val s = saves.state(g)!!; val gb = s.gamebook!!
         sb.append("## Итог\n\n- Параграфов: ${gb.para}; исход: ${if (gb.won) "финал, цель достигнута" else if (gb.dead) "герой погиб" else "партия не закончена за $turns ходов"}\n")
@@ -69,6 +79,8 @@ class GamebookLlmIT {
         sb.append("- Описаний мест и портретов: ${books.loreTextCount(bookId)}; средняя длина страницы с описаниями: ${texts.map { it.length }.average().toInt()} знаков\n")
         sb.append("- Лист героя: Ловкость ${gb.skill}, Сила ${s.hero.hp}/${s.hero.maxHp}, Удача ${gb.luck}/${gb.luckMax}, припасы ${gb.provisions}, монеты ${s.hero.gold}, побед ${gb.kills}\n")
         sb.append("- Вещи: ${s.inventory.joinToString { it.name }}; посещено мест: ${gb.visited.joinToString()}\n- Журнал: ${s.journal.joinToString(" | ")}\n")
+        sb.append("- Длина приключения: $length; поручений взято ${gb.errands.size}, выполнено ${gb.errands.count { it.status == "rewarded" }}\n")
+        sb.append("- Вырезано предложений проверками: ${filtered.size}${if (filtered.isEmpty()) "" else " (" + filtered.groupingBy { it.substringBefore(":") }.eachCount().entries.joinToString { "${it.key} — ${it.value}" } + ")"}\n")
         File("build/reports").mkdirs(); File("build/reports/gamebook-llm.md").writeText(sb.toString())
         llm.close(); db.close()
         assertTrue(texts.size >= turns - 2, "параграфов от модели ${texts.size} из $turns")

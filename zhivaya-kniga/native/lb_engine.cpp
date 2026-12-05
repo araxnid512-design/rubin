@@ -10,12 +10,17 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <algorithm>
 #include <mutex>
 #include <vector>
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
+
+// Снимок состояния гибридной модели (Qwen3.5: слои с линейным вниманием + обычные) после первых pos токенов промпта.
+// Такую память нельзя «отмотать» на середину, поэтому общий с прошлым промптом префикс берётся из ближайшего снимка.
+struct LbCheckpoint { int pos; std::vector<uint8_t> data; };
 
 struct LbEngine {
     llama_model *model = nullptr;
@@ -28,7 +33,12 @@ struct LbEngine {
     int n_batch = 256;
     ggml_threadpool *pool = nullptr;
     bool big_only = false;
+    bool recurrent = false;              // у модели есть рекуррентное состояние (гибрид или чистый RNN)
+    std::vector<LbCheckpoint> cps;       // снимки по возрастанию pos
+    size_t cp_budget = 192u << 20;       // память под снимки
 };
+
+static const int CP_STEP = 128;
 
 static double now_ms() {
     using namespace std::chrono;
@@ -71,6 +81,7 @@ LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err, 
     e->ctx = ctx;
     e->vocab = llama_model_get_vocab(model);
     e->n_ctx = (int) llama_n_ctx(ctx);
+    e->recurrent = llama_model_is_recurrent(model) || llama_model_is_hybrid(model);
     return e;
 }
 
@@ -148,6 +159,26 @@ void lb_clear_cache(LbEngine *e) {
     std::lock_guard<std::mutex> lk(e->mu);
     llama_memory_clear(llama_get_memory(e->ctx), true);
     e->cache.clear();
+    e->cps.clear();
+}
+
+size_t lb_checkpoint_bytes(LbEngine *e) {
+    size_t n = 0;
+    if (e) for (auto &c : e->cps) n += c.data.size();
+    return n;
+}
+
+static void save_checkpoint(LbEngine *e, int pos) {
+    const size_t n = llama_state_seq_get_size_ext(e->ctx, 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+    if (n == 0) return;
+    // Сколько снимков помещается в бюджет; самые ранние (начало системного запроса) ценнее всего — они общие для всех страниц,
+    // последний (весь промпт без одного токена) нужен для повторной попытки с тем же запросом.
+    const size_t cap = std::max<size_t>(3, e->cp_budget / n);
+    e->cps.erase(std::remove_if(e->cps.begin(), e->cps.end(), [&](const LbCheckpoint &c) { return c.pos >= pos; }), e->cps.end());
+    while (e->cps.size() + 1 > cap) e->cps.erase(e->cps.end() - (e->cps.size() >= 2 ? 2 : 1));
+    LbCheckpoint cp; cp.pos = pos; cp.data.resize(n);
+    if (llama_state_seq_get_data_ext(e->ctx, cp.data.data(), n, 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) != n) return;
+    e->cps.push_back(std::move(cp));
 }
 
 static std::vector<llama_token> tokenize(LbEngine *e, const std::string &text) {
@@ -225,15 +256,39 @@ bool lb_generate(LbEngine *e, const std::string &prompt, const LbGenParams &p,
     while (lcp < toks.size() && lcp < e->cache.size() && toks[lcp] == e->cache[lcp]) lcp++;
     if (lcp == toks.size()) lcp--;   // последний токен нужен заново ради логитов
     llama_memory_t mem = llama_get_memory(e->ctx);
-    if (lcp < e->cache.size()) {
+    if (e->recurrent) {
+        // Снимки дальше общего префикса больше не годятся.
+        e->cps.erase(std::remove_if(e->cps.begin(), e->cps.end(), [&](const LbCheckpoint &c) { return (size_t) c.pos > lcp; }), e->cps.end());
+        if (lcp < e->cache.size()) {
+            // Рекуррентное состояние стоит на конце прошлого запроса и ответа: возвращаемся к ближайшему снимку не дальше префикса.
+            bool ok_rs = false;
+            if (!e->cps.empty() && e->cps.back().pos > 0) {
+                const LbCheckpoint &cp = e->cps.back();
+                if (llama_state_seq_set_data_ext(e->ctx, cp.data.data(), cp.data.size(), 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) == cp.data.size()
+                    && llama_memory_seq_rm(mem, 0, (llama_pos) cp.pos, -1)) { lcp = (size_t) cp.pos; ok_rs = true; }
+            }
+            if (!ok_rs) { llama_memory_clear(mem, true); e->cps.clear(); lcp = 0; }
+        }
+    } else if (lcp < e->cache.size()) {
         if (!llama_memory_seq_rm(mem, 0, (llama_pos) lcp, -1)) { llama_memory_clear(mem, true); lcp = 0; }
     }
     e->cache.resize(lcp);
     st.reused_tokens = (int) lcp;
-    if (!decode_tokens(e, toks.data() + lcp, (int) (toks.size() - lcp), (int) lcp, err)) {
-        llama_memory_clear(mem, true); e->cache.clear();
-        if (err == "cancel") { st.stop_reason = 2; err.clear(); return true; }
-        return false;
+    // У гибридной модели промпт считается кусками до границ, кратных CP_STEP, и до предпоследнего токена: после каждого — снимок.
+    size_t at = lcp;
+    while (at < toks.size()) {
+        size_t end = toks.size();
+        if (e->recurrent) {
+            size_t next = (at / CP_STEP + 1) * CP_STEP;
+            if (next < toks.size() - 1) end = next; else if (at < toks.size() - 1) end = toks.size() - 1;
+        }
+        if (!decode_tokens(e, toks.data() + at, (int) (end - at), (int) at, err)) {
+            llama_memory_clear(mem, true); e->cache.clear(); e->cps.clear();
+            if (err == "cancel") { st.stop_reason = 2; err.clear(); return true; }
+            return false;
+        }
+        at = end;
+        if (e->recurrent && at < toks.size()) save_checkpoint(e, (int) at);
     }
     e->cache = toks;
     st.prompt_ms = now_ms() - t0;

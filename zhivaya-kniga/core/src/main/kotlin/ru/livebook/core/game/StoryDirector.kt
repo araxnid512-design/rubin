@@ -51,14 +51,20 @@ object StoryDirector {
         val stage = state.stage.coerceIn(0, chapters - 1)
         val pool = books.chapterChunks(state.bookId, stage)
         if (pool.isEmpty()) return Beat("", state)
-        val (id, body) = pool[(source.sumOf { it.code } and 0x7fffffff) % pool.size]
+        // У персонажа и места своя постоянная зацепка: второй раз они расскажут то же самое.
+        // А тот, кто приносит новости со стороны (наблюдение, путник, адресат весточки), сообщает ещё неизвестное —
+        // так история не застревает, даже если все «свои» зацепки уже выпали.
+        val own = (source.sumOf { it.code } and 0x7fffffff) % pool.size
+        val news = source.startsWith("wait:") || source.startsWith("road:") || source.startsWith("deliver:")
+        val pick = if (!news) own else (0 until pool.size).map { (own + it) % pool.size }.firstOrNull { pool[it].first !in state.usedClues } ?: own
+        val (id, body) = pool[pick]
         val heroStems = Text.stems(state.hero.name).toSet()
         val sentences = Text.splitSentences(body).filter { it.length in 30..190 }
         val sentence = sentences.firstOrNull { s -> Text.stems(s).none { it in heroStems } } ?: sentences.firstOrNull() ?: body.take(160)
         val used = if (id in state.usedClues) state.usedClues else (state.usedClues + id).takeLast(200)
         val inChapter = pool.count { it.first in used }
-        // В короткой главе хватает одной зацепки, в обычной нужны две разные.
-        val next = if (inChapter >= (if (pool.size <= 2) 1 else 2) && stage < chapters - 1) stage + 1 else stage
+        // Сколько разных зацепок нужно, чтобы перейти к следующей главе, зависит от длины приключения и размера главы.
+        val next = if (inChapter >= GamebookEngine.cluesPerChapter(state.gamebook?.length ?: 1, pool.size) && stage < chapters - 1) stage + 1 else stage
         return Beat("в сцене всплывает зацепка — ${sentence.trim()}", state.copy(usedClues = used, stage = next))
     }
 

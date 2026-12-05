@@ -43,6 +43,13 @@ data class Choice(val id: String, val label: String, val kind: String, val targe
 @Serializable
 data class Combat(val enemy: String, val skill: Int, val stamina: Int, val round: Int = 0, @SerialName("from") val cameFrom: String = "")
 
+/**
+ * Поручение персонажа книги-игры. kind: visit — сходить в место [target] и вернуться с рассказом; deliver — передать весточку персонажу [target].
+ * status: active — взято; done — дело сделано, осталось вернуться к [giver]; rewarded — награда получена.
+ */
+@Serializable
+data class Errand(val giver: String, val kind: String, val target: String, val status: String = "active")
+
 /** Лист персонажа книги-игры. Сила героя хранится в hero.hp. */
 @Serializable
 data class Gamebook(
@@ -61,6 +68,9 @@ data class Gamebook(
     val dead: Boolean = false,
     val won: Boolean = false,
     val kills: Int = 0,
+    /** Длина приключения: 0 — короткое, 1 — обычное (поручения и события в пути), 2 — длинное (ещё и больше зацепок и мест до финала). */
+    val length: Int = 1,
+    val errands: List<Errand> = emptyList(),
 )
 
 @Serializable

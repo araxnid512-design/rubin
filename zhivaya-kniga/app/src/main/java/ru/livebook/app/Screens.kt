@@ -314,7 +314,7 @@ fun SettingsScreen(vm: MainViewModel, ui: UiState, voice: VoiceState) {
 
             Label("О приложении")
             Card {
-                Dim("Живая книга 1.2. Работает без интернета: у приложения нет разрешения на доступ к сети. Книги, сохранения и модель хранятся только на этом телефоне.")
+                Dim("Живая книга 1.4. Работает без интернета: у приложения нет разрешения на доступ к сети. Книги, сохранения и модель хранятся только на этом телефоне.")
                 Dim("Модель пишет только сцены. За предметами, монетами, здоровьем, перемещениями и ходом сюжета следят правила игры. Qwen3-0.6B пишет небрежно; Qwen3-1.7B — заметно связнее, но медленнее.")
                 Dim("Используются: llama.cpp (MIT), Qwen3 (Apache 2.0), sherpa-onnx и ONNX Runtime (Apache 2.0 и MIT; содержит espeak-ng, GPL 3.0), PdfBox-Android (Apache 2.0), jsoup (MIT), SQLite (общественное достояние), Jetpack Compose и kotlinx (Apache 2.0).")
             }
@@ -329,6 +329,13 @@ fun GameToggles(vm: MainViewModel, ui: UiState) {
     ToggleRow("Экономичный режим", "Короче сцены и меньше контекста — быстрее на слабом телефоне.", ui.prefs.economy) { v -> vm.setPrefs { it.copy(economy = v, detail = if (v) false else it.detail) } }
     ToggleRow("Писать страницы наперёд", "Пока вы читаете, модель пишет страницы за кнопками выбора — следующая страница чаще открывается сразу. Расходует батарею.", ui.prefs.ahead) { v -> vm.setPrefs { it.copy(ahead = v) } }
     ToggleRow("Подсказки действий", "Три варианта от модели под лентой. Без них ход чуть быстрее.", ui.prefs.suggestions) { v -> vm.setPrefs { it.copy(suggestions = v) } }
+    Text("Длина новых приключений (книга-игра)")
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0 to "Короткое", 1 to "Обычное", 2 to "Длинное").forEach { (n, l) -> FilterChip(selected = ui.prefs.length == n, onClick = { vm.setPrefs { it.copy(length = n) } }, label = { Text(l, fontSize = 12.sp) }) } }
+    Dim(when (ui.prefs.length) {
+        0 -> "Только главный сюжет: одна зацепка на главу, без поручений и событий в пути."
+        1 -> "Персонажи дают поручения, в дороге случаются встречи и засады, у торговцев можно купить еды."
+        else -> "Вдвое больше пути: до трёх зацепок на главу, к финалу надо побывать в шести местах и довести взятые поручения до конца."
+    })
     Text("Размер текста")
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0.9f to "Мелкий", 1f to "Обычный", 1.15f to "Крупный", 1.3f to "Очень крупный").forEach { (f, l) -> FilterChip(selected = ui.prefs.fontScale == f, onClick = { vm.setPrefs { it.copy(fontScale = f) } }, label = { Text(l, fontSize = 12.sp) }) } }
 }

@@ -65,6 +65,8 @@ data class TurnResult(
     /** Книга-игра: номер страницы квеста и взята ли она готовой (без вызова модели). */
     val page: Int = 0,
     val cached: Boolean = false,
+    /** Почему из страницы вырезались предложения (вещь не из мира книги, имя героя, повтор описания) — для журнала проверок. */
+    val filtered: List<String> = emptyList(),
 )
 
 interface TurnListener {
@@ -79,7 +81,7 @@ interface TurnListener {
 class GameOrchestrator(private val books: BookRepository, private val saves: SaveRepository, private val llm: () -> LocalLlm?) {
 
     /** Создание приключения: стартовое место, персонажи и вещи берутся из уже проиндексированной части книги. */
-    fun newGame(bookId: String, heroName: String, heroRole: String, storyMode: String, bookHero: Boolean, gamebook: Boolean = false, rng: kotlin.random.Random = kotlin.random.Random.Default): String {
+    fun newGame(bookId: String, heroName: String, heroRole: String, storyMode: String, bookHero: Boolean, gamebook: Boolean = false, rng: kotlin.random.Random = kotlin.random.Random.Default, length: Int = 1): String {
         val book = books.book(bookId) ?: throw IllegalArgumentException("книга не найдена")
         val persons = books.entities(bookId, "person")
         val places = books.entities(bookId, "place")
@@ -114,7 +116,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         if (gamebook) {
             // Карта открывается по главам: в начале известны только места первой главы.
             val first = books.entities(bookId).filter { it.kind in GamebookEngine.PLACE_KINDS && it.firstChapter <= (startEntity?.firstChapter ?: 0) }.map { it.name }
-            state = GamebookEngine.rollHero(state.copy(knownLocations = (listOf(start) + first).distinctBy { Text.stemKey(it) }.take(40)), rng)
+            state = GamebookEngine.rollHero(state.copy(knownLocations = (listOf(start) + first).distinctBy { Text.stemKey(it) }.take(40)), rng, length)
         }
         return saves.createGame(bookId, "$name — ${book.title}", state)
     }
@@ -336,7 +338,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
     }
 
     private data class Written(val body: String, val num: Int, val cached: Boolean, val failed: Boolean, val problem: String = "",
-                               val stats: GenStats? = null, val stopped: Boolean = false, val error: String = "")
+                               val stats: GenStats? = null, val stopped: Boolean = false, val error: String = "", val filtered: List<String> = emptyList())
 
     /** Текст страницы: готовый из базы или написанный моделью и сохранённый. [prefix] — уже показанные описания над страницей. */
     private fun writePage(state0: GameState, p: PagePlan, listener: TurnListener, stop: () -> Boolean = { false }, prefix: String = ""): Written {
@@ -365,15 +367,19 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         // Модель любит переписывать описание места и начало прошлых страниц слово в слово. Такие предложения на развёрнутой странице
         // не показываются, не озвучиваются и не сохраняются.
         val seenSents = if (settings.rich || settings.fight) (Text.splitSentences(placeFull) + Text.splitSentences(foeFull) + recent.flatMap { Text.splitSentences(it) }).filter { it.length > 20 } else emptyList()
-        val minKept = if (settings.fight) 1 else 2
-        fun dup(st: String) = seenSents.any { ResponseParser.overlap(st, it) > 0.6 }
+        val minKept = if (settings.rich) 2 else 1
+        // Кроме повторов не показываются предложения с вещами не из мира книги и с именем героя (страница говорит читателю «вы»).
+        val others = state.characters.map { it.name } + listOfNotNull(p.enemy.ifEmpty { null })
+        fun alien(st: String) = WorldCheck.alien(books, state.bookId, st).isNotEmpty()
+        fun named(st: String) = WorldCheck.namesHero(st, state.hero.name, others)
+        fun dup(st: String) = seenSents.any { ResponseParser.overlap(st, it) > 0.6 } || alien(st) || named(st)
         fun shownText(vis: String): String {
-            if (seenSents.isEmpty()) return vis
             val ss = Text.splitSentences(vis); val complete = vis.isNotEmpty() && vis.last() in ".!?…»"
             return ((if (complete) ss else ss.dropLast(1)).filterNot { dup(it) } + (if (complete) emptyList() else listOfNotNull(ss.lastOrNull()))).joinToString(" ")
         }
         var parsed = ResponseParser.parse("", out.action)
         var stats: GenStats? = null
+        val rejected = ArrayList<String>()
         for (attempt in 0..1) {
             val sb = StringBuilder(); var shown = ""; var spoken = 0
             if (attempt == 1) listener.onText(prefix)
@@ -393,10 +399,11 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             stats = res.stats
             if (res.stats.stopReason == 2 || (res.stats.stopReason == 3 && stop())) return Written("", 0, false, true, stats = stats, stopped = true)
             parsed = ResponseParser.parse(res.text, "")
-            if (parsed.valid && seenSents.isNotEmpty()) {
+            if (parsed.valid) {
                 val all = Text.splitSentences(parsed.narrative); val kept = all.filterNot { dup(it) }
                 // Если вырезано почти всё, страницу пишем заново.
-                if (kept.size < all.size) parsed = if (kept.size >= minKept) parsed.copy(narrative = kept.joinToString(" ")) else parsed.copy(valid = false, problem = "повтор описания места")
+                val why = when { all.any { alien(it) } -> "вещь не из мира книги: " + WorldCheck.alien(books, state.bookId, parsed.narrative).first(); all.any { named(it) } -> "героя назвали по имени"; else -> "повтор описания места" }
+                if (kept.size < all.size) { rejected += why; parsed = if (kept.size >= minKept) parsed.copy(narrative = kept.joinToString(" ")) else parsed.copy(valid = false, problem = why) }
             }
             if (parsed.valid && attempt == 0) {
                 val first = Text.splitSentences(parsed.narrative).firstOrNull().orEmpty()
@@ -417,8 +424,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
                 break
             }
         }
-        if (!parsed.valid) return Written("", 0, false, true, parsed.problem, stats)
-        return Written(parsed.narrative, books.putPage(state.bookId, p.key, parsed.narrative), false, false, stats = stats)
+        if (!parsed.valid) return Written("", 0, false, true, parsed.problem, stats, filtered = rejected)
+        return Written(parsed.narrative, books.putPage(state.bookId, p.key, parsed.narrative), false, false, stats = stats, filtered = rejected)
     }
 
     /**
@@ -455,10 +462,14 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             if (!parsed.valid || SERVICE.any { parsed.narrative.contains(it) }) continue
             // Почти дословный пересказ книги или образца — это не описание.
             if (ResponseParser.overlap(parsed.narrative, clipped) > 0.85 || ResponseParser.overlap(parsed.narrative, PromptBuilder.PLACE_EXAMPLE) > 0.6) continue
-            listener.onText(prefix + parsed.narrative)
-            Text.splitSentences(parsed.narrative).forEach { listener.onSentence(it) }
-            books.putLoreText(state.bookId, kind, key, parsed.narrative)
-            return parsed.narrative
+            // Вещи не из мира книги и имя героя: первая попытка пишется заново, во второй такие предложения вырезаются.
+            var body = parsed.narrative
+            val clean = WorldCheck.clean(books, state.bookId, body, state.hero.name, state.characters.map { it.name } + name)
+            if (clean.length < body.length) { if (attempt == 0) continue; body = clean; if (Text.splitSentences(body).size < 2) return null }
+            listener.onText(prefix + body)
+            Text.splitSentences(body).forEach { listener.onSentence(it) }
+            books.putLoreText(state.bookId, kind, key, body)
+            return body
         }
         return null
     }
@@ -509,7 +520,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val narrative = prefix + body
         val statsText = w.stats?.let { "ttft=${it.ttftMs.toInt()}мс; ${"%.1f".format(it.tokensPerSecond)} ток/с; всего ${it.totalMs.toInt()}мс" }.orEmpty()
         val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, if (w.num > 0) "Страница ${w.num}. $label" else label, narrative, listOf(note), if (w.failed) "fallback" else if (w.cached) "page" else "llm", statsText))
-        return TurnResult(if (w.failed) "fallback" else "llm", narrative, next, listOf(note), notes = listOf(out.note), stats = w.stats, turn = n, beat = out.beat, page = w.num, cached = w.cached,
+        return TurnResult(if (w.failed) "fallback" else "llm", narrative, next, listOf(note), notes = listOf(out.note), stats = w.stats, turn = n, beat = out.beat, page = w.num, cached = w.cached, filtered = w.filtered,
             notice = if (w.failed) "Модель дважды дала негодный текст (${w.problem}), поэтому параграф заменён краткой записью исхода. Сам ход засчитан." else "")
     }
 
@@ -575,7 +586,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             for (run in 0 until runs) {
                 if (isCancelled()) break
                 val rng = kotlin.random.Random(1000 + run * 77)
-                val g = newGame(bookId, heroName, heroRole, storyMode, bookHero, gamebook = true, rng = rng)
+                val g = newGame(bookId, heroName, heroRole, storyMode, bookHero, gamebook = true, rng = rng, length = settings.length)
                 var choice = "start"; var steps = 0; var fresh = 0
                 try {
                     while (steps < 90 && !isCancelled()) {

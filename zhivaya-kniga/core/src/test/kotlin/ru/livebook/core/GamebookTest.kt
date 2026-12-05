@@ -172,8 +172,12 @@ class GamebookTest {
         // Простая стратегия игрока: бой — бить; иначе новое: расспросить, обыскать, открыть ключом, идти в новое место, ждать.
         while (!w.gb(g).won && !w.gb(g).dead && turns < 60) {
             val cs = w.gb(g).choices
-            val c = cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") }
-                ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") } ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in w.gb(g).visited }
+            // С версии 1.4 к финалу обычного приключения нужно выполнить поручение: игрок берёт его и возвращается с рассказом.
+            val giverAt = w.gb(g).errands.firstOrNull { it.status == "done" }?.let { e -> w.saves.state(g)!!.findNpc(e.giver)?.lastSeen }
+            val c = cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" } ?: cs.firstOrNull { it.kind == "report" } ?: cs.firstOrNull { it.kind == "deliver" }
+                ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") } ?: cs.firstOrNull { it.kind == "errand" }
+                ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") } ?: cs.firstOrNull { it.kind == "go" && it.target == giverAt }
+                ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in w.gb(g).visited }
                 ?: cs.firstOrNull { it.kind == "wait" } ?: cs.first { it.kind == "go" && !it.label.contains("заперто") }
             path += c.label.take(28)
             w.game.gamebookTurn(g, c.id, rng = if (c.kind == "strike") Dice(6, 5, 1, 2, 3) else Dice(1, 2)); turns++
@@ -276,9 +280,16 @@ class CastleBookTest {
                 val gb = r.state.gamebook!!; if (gb.dead || gb.won) break
                 val cs = gb.choices; val hp = r.state.hero.hp
                 // Осторожный игрок: при малой Силе ест, бежит из боя и не лезет в ловушки.
-                choice = (cs.firstOrNull { it.kind == "flee" && hp <= 6 } ?: cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") }
-                    ?: cs.firstOrNull { it.kind == "search" && hp > 8 } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") } ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in gb.visited }
-                    ?: cs.firstOrNull { it.kind == "search" } ?: cs.first()).id
+                val st = r.state
+                val errandPlace = gb.errands.firstOrNull { it.kind == "visit" && it.status == "active" }?.target
+                val errandWho = gb.errands.firstOrNull { it.kind == "deliver" && it.status == "active" }?.let { e -> st.findNpc(e.target)?.lastSeen }
+                val giverAt = gb.errands.firstOrNull { it.status == "done" }?.let { e -> st.findNpc(e.giver)?.lastSeen }
+                choice = (cs.firstOrNull { it.kind == "flee" && hp <= 6 } ?: cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" }
+                    ?: cs.firstOrNull { it.kind == "report" } ?: cs.firstOrNull { it.kind == "deliver" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") }
+                    ?: cs.firstOrNull { it.kind == "errand" } ?: cs.firstOrNull { it.kind == "search" && hp > 8 } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") }
+                    ?: listOfNotNull(giverAt, errandWho, errandPlace).firstNotNullOfOrNull { t -> cs.firstOrNull { it.kind == "go" && it.target == t } }
+                    ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in gb.visited }
+                    ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.kind == "wait" } ?: cs.first()).id
             }
             val gb = w.saves.state(g)!!.gamebook!!
             println("ЗАМОК партия $seed: ходов $total, готовых страниц $ready, победа ${gb.won}, гибель ${gb.dead}")

@@ -131,6 +131,11 @@ object GgufInspector {
         "33bcc57074ec7b6eada5a90651ee546ec0c2b271002c22baf9f1b2dd1e8f75cb" to "Qwen3-0.6B Q4_0 (unsloth/Qwen3-0.6B-GGUF, проверено при сборке)",
         "c876f159707a4e4f70e045106c69db15bfc935a4981706fd4f65c6e7ea1e81c5" to "Qwen3-1.7B Q4_0 (unsloth/Qwen3-1.7B-GGUF, проверено при сборке)",
         "92f4a83cdfe691b216a949f915e47f35f0ed85b833aa03490c719160ac5cdf7a" to "Qwen3-4B Q4_0 (unsloth/Qwen3-4B-GGUF, проверено при сборке) — для подготовки квеста",
+        // Версия 1.4: модели поумнее. Qwen3.5 — гибридная архитектура (линейное внимание + обычное), русский текст в ней короче на ~17 % токенов.
+        "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223" to "Qwen3.5-2B Q4_K_M (unsloth/Qwen3.5-2B-GGUF, проверено при сборке)",
+        "cd70221bebaee0503e0f6717e174250cd7825aa88438b3aabec9ad55731d9bb1" to "Qwen3.5-2B Q4_0 (unsloth/Qwen3.5-2B-GGUF, проверено при сборке)",
+        "298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb" to "Qwen3.5-4B Q4_0 (unsloth/Qwen3.5-4B-GGUF, проверено при сборке) — для подготовки квеста",
+        "e0ba675d86ab277c61701c6793659b2ae801d95e3be791464c321e6fbf613be2" to "Qwen3-4B-Instruct-2507 Q4_0 (unsloth/Qwen3-4B-Instruct-2507-GGUF, проверено при сборке) — для подготовки квеста",
     )
 
     fun inspect(file: File): GgufInfo = FileInputStream(file).use { inspect(it, file.length()) }
@@ -168,7 +173,7 @@ object GgufInspector {
         }
         if (problems.isEmpty()) {
             if (arch.isEmpty()) problems += "В файле не указана архитектура модели."
-            else if (!arch.startsWith("qwen")) problems += "Архитектура «$arch» не поддерживается: игра рассчитана на Qwen3 (ожидается qwen3)."
+            else if (!arch.startsWith("qwen")) problems += "Архитектура «$arch» не поддерживается: игра рассчитана на Qwen3 и Qwen3.5 (ожидается qwen3 или qwen35)."
             if (sizeBytes < MIN_BYTES) problems += "Файл слишком мал для языковой модели."
             if (sizeBytes > MAX_BYTES) problems += "Файл слишком велик для телефона с 8 ГБ памяти (больше 2,5 ГБ)."
         }

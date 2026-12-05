@@ -44,7 +44,7 @@ data class GameUi(
     val id: String, val title: String, val state: GameState, val feed: List<FeedItem> = emptyList(), val streaming: String = "", val status: String = "",
     val busy: Boolean = false, val suggestions: List<String> = emptyList(), val slots: List<SlotInfo> = emptyList(), val canUndo: Boolean = false, val lastStats: String = "",
 )
-data class Prefs(val detail: Boolean = false, val economy: Boolean = false, val suggestions: Boolean = true, val threads: Int = 4, val fontScale: Float = 1f, val bigOnly: Boolean = false, val ahead: Boolean = true)
+data class Prefs(val detail: Boolean = false, val economy: Boolean = false, val suggestions: Boolean = true, val threads: Int = 4, val fontScale: Float = 1f, val bigOnly: Boolean = false, val ahead: Boolean = true, val length: Int = 1)
 
 data class UiState(
     val screen: Screen = Screen.LIBRARY,
@@ -106,18 +106,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadPrefs() {
         val p = c.prefs
-        _ui.update { it.copy(prefs = Prefs(p.getBoolean("detail", false), p.getBoolean("economy", false), p.getBoolean("suggestions", true), p.getInt("threads", 4), p.getFloat("font", 1f), p.getBoolean("big_only", false), p.getBoolean("ahead", true))) }
+        _ui.update { it.copy(prefs = Prefs(p.getBoolean("detail", false), p.getBoolean("economy", false), p.getBoolean("suggestions", true), p.getInt("threads", 4), p.getFloat("font", 1f), p.getBoolean("big_only", false), p.getBoolean("ahead", true), p.getInt("length", 1))) }
     }
 
     fun setPrefs(f: (Prefs) -> Prefs) {
         val n = f(_ui.value.prefs)
         val threadsChanged = n.threads != _ui.value.prefs.threads || n.bigOnly != _ui.value.prefs.bigOnly
-        c.prefs.edit().putBoolean("detail", n.detail).putBoolean("economy", n.economy).putBoolean("suggestions", n.suggestions).putInt("threads", n.threads).putFloat("font", n.fontScale).putBoolean("big_only", n.bigOnly).putBoolean("ahead", n.ahead).apply()
+        c.prefs.edit().putBoolean("detail", n.detail).putBoolean("economy", n.economy).putBoolean("suggestions", n.suggestions).putInt("threads", n.threads).putFloat("font", n.fontScale).putBoolean("big_only", n.bigOnly).putBoolean("ahead", n.ahead).putInt("length", n.length).apply()
         _ui.update { it.copy(prefs = n) }
         if (threadsChanged) { stopBackground(); viewModelScope.launch(llmThread) { c.llm.unload(); c.prepLlm.unload() } }
     }
 
-    private fun settings(): GameSettings = _ui.value.prefs.let { GameSettings(detail = it.detail, economy = it.economy, suggestions = it.suggestions, ahead = it.ahead) }
+    private fun settings(): GameSettings = _ui.value.prefs.let { GameSettings(detail = it.detail, economy = it.economy, suggestions = it.suggestions, ahead = it.ahead, length = it.length) }
     /** Остановить фоновую работу модели (страницы наперёд, прогрев), чтобы следующая задача не ждала. */
     private fun stopBackground() { c.game.interruptBackground(null); c.llm.cancel() }
     fun message(text: String) = _ui.update { it.copy(message = text) }
@@ -303,7 +303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- игра ----------
     fun newGame(bookId: String, hero: String, role: String, mode: String, bookHero: Boolean, gamebook: Boolean = true) = viewModelScope.launch(Dispatchers.IO) {
         if (!c.llm.installed()) { message("Сначала установи модель: «Настройки» → «Установить модель из файла»."); return@launch }
-        val id = c.game.newGame(bookId, hero, role, mode, bookHero, gamebook)
+        val id = c.game.newGame(bookId, hero, role, mode, bookHero, gamebook, length = _ui.value.prefs.length)
         openGame(id, opening = true)
     }
 

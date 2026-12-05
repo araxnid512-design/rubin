@@ -42,6 +42,8 @@ int lb_count_tokens(LbEngine *e, const std::string &text);
 std::string lb_meta(LbEngine *e, const char *key);
 void lb_cancel(LbEngine *e);
 void lb_clear_cache(LbEngine *e);
+// Память под снимки состояния гибридной модели (0 у обычных моделей).
+size_t lb_checkpoint_bytes(LbEngine *e);
 // cb получает только целые UTF-8 последовательности; вернуть false = остановить.
 bool lb_generate(LbEngine *e, const std::string &prompt, const LbGenParams &p,
                  const std::function<bool(const std::string &)> &cb, LbStats &st, std::string &err);
