@@ -13,7 +13,7 @@ tasks.named("preBuild") { dependsOn(copyGame) }
 android {
     namespace = "ru.krug.prizyv"
     compileSdk = 35
-    defaultConfig { applicationId = "ru.krug.prizyv"; minSdk = 24; targetSdk = 35; versionCode = 1; versionName = "0.1" }
+    defaultConfig { applicationId = "ru.krug.prizyv"; minSdk = 24; targetSdk = 35; versionCode = 2; versionName = "0.2" }
     signingConfigs { create("project") { storeFile = rootProject.file("keystore/krug.jks"); storePassword = "krugkrug"; keyAlias = "krug"; keyPassword = "krugkrug" } }
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("project") }

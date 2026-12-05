@@ -1,22 +1,23 @@
-/* Проверка правил без экрана: за игрока играет тот же «бот», что и за противника. Для каждой дуэли — много боёв с разными
-   случайными числами: бой должен заканчиваться, не падать, а доля побед показывает, насколько дуэль трудна. */
-require('../src/rules.js'); const R = globalThis.RULES; let fail = 0; const ok = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) fail++; };
-/* что игрок успевает выучить к каждой дуэли, если тратит опыт разумно */
-const KIT = [['wolf', 'bolt', 'skel', 'heal'], ['wolf', 'bolt', 'skel', 'heal', 'imp'], ['wolf', 'bolt', 'skel', 'heal', 'imp', 'spider'], ['wolf', 'bolt', 'skel', 'heal', 'imp', 'spider', 'golem'],
-  ['wolf', 'bolt', 'skel', 'heal', 'imp', 'spider', 'golem', 'ghost'], ['wolf', 'bolt', 'skel', 'heal', 'imp', 'spider', 'golem', 'ghost', 'storm'], ['wolf', 'bolt', 'skel', 'heal', 'imp', 'spider', 'golem', 'ghost', 'storm', 'fire']];
-const N = +process.env.N || 200, want = [[0.9, 1], [0.85, 1], [0.7, 0.97], [0.5, 0.85], [0.4, 0.8], [0.4, 0.8], [0.3, 0.7]];
-for (let d = 0; d < R.DUELS.length; d++) { let win = 0, lose = 0, draw = 0, turns = 0, evs = 0;
-  for (let s = 1; s <= N; s++) { const B = R.newBattle(d, { hp: 18, mana: d >= 4 ? 12 : 10, regen: 3, spells: KIT[d] }, s * 7919 + d);
-    while (!B.over && B.turn <= 80) { R.aiTurn(B, B.side); R.endTurn(B); } if (B.over === 'win') win++; else if (B.over === 'lose') lose++; else draw++; turns += B.turn; evs += B.ev.length;
-    for (const u of B.units) if (u.hp <= 0 || !R.ground(B, R.TYPES[u.type], u.x, u.y) || B.units.some(v => v !== u && v.x === u.x && v.y === u.y)) { ok(false, 'дуэль ' + (d + 1) + ', зерно ' + s + ': существо в недопустимом месте или с нулём здоровья'); s = N + 1; break; } }
-  const wr = win / N; ok(draw <= N * 0.03 && wr >= want[d][0] && wr <= want[d][1], 'дуэль ' + (d + 1) + ' «' + R.DUELS[d].name + '»: побед бота ' + Math.round(wr * 100) + ' %, поражений ' + lose + ', ничьих по времени ' + draw + ', в среднем ходов ' + (turns / N).toFixed(1)); }
-/* точечные правила */
-{ const B = R.newBattle(0, { hp: 18, mana: 10, regen: 3, spells: ['wolf', 'bolt'] }, 5), w = B.units[0], e = B.units[1]; ok(w.side === 0 && e.side === 1 && w.mana === 5, 'в начале: ваш маг и маг противника, маны половина');
-  const T = R.castTargets(B, w, 'wolf'); ok(T.length > 8 && R.cast(B, w, 'wolf', T[0][0], T[0][1]) && w.mana === 2 && B.units.length === 3, 'призыв волка: мана списана, существо на поле'); const wolf = B.units[2];
-  ok(!R.move(B, wolf, wolf.x + 1, wolf.y) && R.targets(B, wolf).length === 0, 'только что призванное существо в этот ход не действует'); ok(!R.cast(B, w, 'wolf', T[1][0], T[1][1]), 'второе заклинание за ход нельзя');
-  R.endTurn(B); ok(B.side === 1 && e.mana === 5, 'ход перешёл, противнику капнула мана'); R.endTurn(B); ok(B.side === 0 && B.turn === 2 && w.mana === 5 && wolf.mvLeft === 4, 'новый ход: мана +3, волк готов идти');
-  ok(R.move(B, wolf, wolf.x + 1, wolf.y) || R.move(B, wolf, wolf.x, wolf.y + 1), 'волк идёт'); e.x = w.x + 3; e.y = w.y; w.mana = 10; const hp = e.hp; ok(R.cast(B, w, 'bolt', e.x, e.y) && e.hp < hp, 'огненный шар ранит мага противника');
-  e.hp = 1; w.acted = false; w.mana = 10; R.cast(B, w, 'bolt', e.x, e.y); ok(B.over === 'win' && B.units.every(u => u.side === 0), 'маг противника пал — победа, его существа исчезли'); }
-{ const B = R.newBattle(1, { hp: 18, mana: 10, regen: 3, spells: ['bat', 'golem'] }, 9), w = B.units[0]; w.mana = 10; const tb = R.castTargets(B, w, 'bat'), tg = R.castTargets(B, w, 'golem'); ok(tb.length >= tg.length && tg.every(p => B.tiles[p[1]][p[0]] !== '~'), 'голема нельзя призвать на воду');
-  const B2 = R.newBattle(2, { hp: 18, mana: 10, regen: 3, spells: ['wolf'] }, 9); ok(!R.los(B2, 3, 2, 5, 2) && R.los(B2, 1, 1, 3, 1), 'скала закрывает прямую видимость'); }
-console.log(fail ? 'ЕСТЬ ОШИБКИ: ' + fail : 'ВСЁ В ПОРЯДКЕ'); process.exit(fail ? 1 : 0);
+/* Проверка правил без экрана: бот играет за игрока каждой стихией против каждой дуэли. N=число боёв (по умолчанию 60). */
+require('../src/rules.js'); const R = globalThis.RULES, N = +(process.env.N || 60); let bad = 0;
+const ok = (c, s) => { if (!c) { bad++; console.log('НЕ ПРОШЛО: ' + s); } else if (process.env.V) console.log('OK   ' + s); };
+/* каким игрок приходит на дуэль d, если учит свою стихию по порядку, а потом берёт запас маны, здоровье и чужие чары */
+function kit(el, d) { const I = R.ELEMENTS[el].items, sp = I.slice(0, [2, 3, 4, 5, 5, 5, 5, 5][d]); if (d >= 6) sp.push(...(el === 'dark' ? ['imp', 'bolt'] : ['skel', 'drain']));
+  return { el, spells: sp, mana: 12 + 2 * [0, 0, 0, 0, 1, 2, 2, 3][d], hp: 18 + 4 * [0, 0, 0, 0, 0, 0, 1, 2][d], regen: 3 }; }
+function play(d, you, seed) { const B = R.newBattle(d, you, seed); let t = 0; while (!B.over && t++ < 120) { R.aiTurn(B, 0); R.endTurn(B); if (B.over) break; R.aiTurn(B, 1); R.endTurn(B);
+    for (const u of B.units) { if (!R.ground(B, R.TYPES[u.type], u.x, u.y)) throw new Error('существо на запретной клетке: ' + u.type + ' ' + B.tiles[u.y][u.x]); if (B.units.some(o => o !== u && o.x === u.x && o.y === u.y)) throw new Error('двое на одной клетке'); } } return { over: B.over, t }; }
+const want = [[0.9, 1], [0.75, 1], [0.55, 0.95], [0.5, 0.92], [0.4, 0.9], [0.4, 0.88], [0.27, 0.8], [0.18, 0.7]]; const t0 = Date.now();
+console.log('дуэль      ' + R.ELS.map(e => R.ELEMENTS[e].n.padEnd(7)).join('') + 'средн  ходов');
+R.DUELS.forEach((def, d) => { let line = '', sum = 0, turns = 0, draws = 0; for (const el of R.ELS) { let w = 0; for (let s = 1; s <= N; s++) { const r = play(d, kit(el, d), s * 7919 + d); if (r.over === 'win') w++; if (!r.over) draws++; turns += r.t; } sum += w / N; line += (Math.round(w / N * 100) + '%').padEnd(7); ok(w / N >= want[d][0] * 0.45, 'дуэль ' + (d + 1) + ', ' + R.ELEMENTS[el].n + ': слишком трудно — ' + Math.round(w / N * 100) + '%'); }
+  const avg = sum / 5; console.log(String(d + 1).padEnd(2) + (def.size + 'x' + def.size).padEnd(9) + line + (Math.round(avg * 100) + '%').padEnd(7) + (turns / N / 5).toFixed(1)); ok(avg >= want[d][0] && avg <= want[d][1], 'дуэль ' + (d + 1) + ': средняя доля побед ' + Math.round(avg * 100) + '% вне ' + want[d].map(v => v * 100) + '%'); ok(draws <= N * 5 * 0.04, 'дуэль ' + (d + 1) + ': затянувшихся боёв ' + draws); });
+console.log('время, с:', ((Date.now() - t0) / 1000).toFixed(1));
+/* точечные проверки новых правил */
+{ const B = R.newBattle(0, kit('water', 3), 3), w = B.units[0], f = B.units[1]; w.mana = 20; B.tiles[1][2] = '~'; B.tiles[2][1] = '^';
+  ok(R.castTargets(B, w, 'crab').some(p => p[0] === 2 && p[1] === 1), 'краба можно призвать на воду'); ok(!R.castTargets(B, w, 'crab').some(p => p[0] === 1 && p[1] === 2), 'но не в лаву');
+  f.x = w.x + 2; f.y = w.y; B.tiles[w.y][w.x + 1] = '.'; const hp = f.hp; ok(R.cast(B, w, 'ice', f.x, f.y) && f.hp < hp && f.frozen === 1, 'лёд ранит и морозит'); R.endTurn(B); ok(f.acted && f.mvLeft === 0, 'замороженный маг пропускает ход'); R.aiTurn(B, 1); ok(f.x === w.x + 2, 'и стоит на месте'); R.endTurn(B); w.mana = 20; R.cast(B, w, 'ice', f.x, f.y); ok(f.frozen === 2, 'второй раз подряд не морозит'); R.endTurn(B); ok(!f.acted, 'на следующий ход он свободен'); }
+{ const B = R.newBattle(0, kit('water', 0), 4), w = B.units[0], f = B.units[1]; let n = 0, tot = 0; for (let i = 0; i < 40; i++) { const mk = (type) => { const u = { id: 90, type, side: 1, owner: f.id, x: w.x + 1, y: w.y, hp: 50, maxHp: 50, mvLeft: 0, poison: 0, shield: 0, frozen: 0 }; B.units = B.units.filter(o => o.id !== 90); B.units.push(u); return u; }; let u = mk('imp'); w.acted = false; R.attack(B, w, u); tot += 50 - u.hp; u = mk('wolf'); w.acted = false; R.attack(B, w, u); n += 50 - u.hp; f.el = 'fire'; f.hp = 50; } ok(Math.abs((tot - n) / 40 - 1) < 0.6, 'вода бьёт огненное существо на 1 сильнее (' + ((tot - n) / 40).toFixed(2) + ')'); }
+{ const B = R.newBattle(2, kit('fire', 3), 5), w = B.units[0], f = B.units[1]; w.mana = 30; f.x = w.x + 2; f.y = w.y; B.tiles[w.y][w.x + 1] = '.'; B.units.push({ id: 99, type: 'wolf', side: 1, owner: f.id, x: f.x + 1, y: f.y, hp: 6, maxHp: 6, mvLeft: 0, poison: 0, shield: 0, frozen: 0 }); R.cast(B, w, 'blast', f.x, f.y); ok(f.hp < f.maxHp && (!R.byId(B, 99) || R.byId(B, 99).hp < 6), 'взрыв задевает соседа цели'); }
+{ const B = R.newBattle(1, kit('dark', 0), 6), w = B.units[0], f = B.units[1]; w.hp = 5; w.mana = 9; f.x = w.x + 2; f.y = w.y; B.tiles[w.y][w.x + 1] = '.'; R.cast(B, w, 'drain', f.x, f.y); ok(w.hp === 8, 'кража жизни лечит мага'); }
+for (const d of R.DUELS) { const m = R.genMap(d); ok(m.tiles.length === d.size && m.tiles.flat().filter(c => c === '*').length === d.cr, 'карта ' + d.size + ': размер и кристаллы'); }
+ok(R.DUELS[7].size === 32, 'последняя дуэль идёт на поле 32 на 32');
+console.log(bad ? 'ЕСТЬ ПРОБЛЕМЫ: ' + bad : 'ВСЁ В ПОРЯДКЕ'); process.exit(bad ? 1 : 0);
