@@ -9,7 +9,21 @@ let W = VW, OX = 0, VL = 0, VR = VW;
 function fit() { const iw = innerWidth || 512, ih = innerHeight || 448, q = /[?&]w=(\d+)/.exec(location.search), w = Math.max(VW, Math.min(512, q ? +q[1] : 2 * Math.round(VH * iw / ih / 2)));
   if (w !== W) { W = w; OX = (W - VW) / 2; VL = 0; VR = W; cv.width = W * Z; cv.height = VH * Z; cx.imageSmoothingEnabled = false; }
   const k = Math.min(iw / W, ih / VH), tall = iw / ih < 1.1, u = tall ? Math.min(0.2 * iw, 0.14 * ih, 104) : Math.min(0.21 * ih, 0.125 * iw, 104), covered = usedTouch && (tall ? VH * k : (ih + VH * k) / 2) > ih - 2.1 * u;
-  let pl = covered ? Math.ceil(2.4 * u / k) : 0, pr = covered ? Math.ceil(2.6 * u / k) : 0; if (pl + pr > W - 200) { const f = Math.max(0, W - 200) / (pl + pr); pl = Math.floor(pl * f); pr = Math.floor(pr * f); } GM.setView(W, pl, pr); cv.style.width = Math.floor(W * k) + 'px'; cv.style.height = Math.floor(VH * k) + 'px'; document.body.classList.toggle('tall', tall); const bs = document.getElementById('bStart'); if (bs) bs.style.top = tall && ih - VH * k > 3.4 * u ? Math.round(VH * k + 8) + 'px' : ''; }
+  const sa = usedTouch ? safeArea() : { l: 0, r: 0, t: 0, b: 0 };
+  let pl = covered ? Math.ceil((1.9 * u + sa.l) / k) : 0, pr = covered ? Math.ceil((2.5 * u + sa.r) / k) : 0; if (pl + pr > W - 200) { const f = Math.max(0, W - 200) / (pl + pr); pl = Math.floor(pl * f); pr = Math.floor(pr * f); } GM.setView(W, pl, pr); cv.style.width = Math.floor(W * k) + 'px'; cv.style.height = Math.floor(VH * k) + 'px'; document.body.classList.toggle('tall', tall);
+  if (usedTouch) placeTouch(iw, ih, u, tall, VH * k, sa); }
+/* поля вокруг выреза камеры и скруглённых углов (0, если телефон их не сообщает) */
+function safeArea() { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)'; document.body.appendChild(d); const c = getComputedStyle(d), n = v => parseFloat(v) || 0, o = { t: n(c.paddingTop), r: n(c.paddingRight), b: n(c.paddingBottom), l: n(c.paddingLeft) }; document.body.removeChild(d); return o; }
+/* Сенсорное управление расставляется в точках экрана: стик слева внизу, «прыжок», «сундук» и «вверх» справа внизу, пауза сверху справа.
+   u — размер кнопки: около пятой части высоты экрана, но не больше 104 точек. */
+const SK = { x: 90, y: 300, D: 150, R: 46 };
+function placeTouch(iw, ih, u, tall, ch, sa) { const $ = id => document.getElementById(id), m = 0.16 * u, g = 0.12 * u, A1 = 1.2 * u, B1 = u, U1 = 0.78 * u, bot = ih - sa.b - m, rgt = iw - sa.r - m;
+  const box = (el, x, y, w, h) => { const st = el.style; st.left = Math.round(x) + 'px'; st.top = Math.round(y) + 'px'; st.right = 'auto'; st.bottom = 'auto'; st.width = Math.round(w) + 'px'; st.height = Math.round(h) + 'px'; st.fontSize = Math.max(8, Math.round(u * 0.13)) + 'px'; };
+  SK.D = 1.7 * u; SK.R = 0.5 * u; SK.x = sa.l + m + SK.D / 2; SK.y = bot - SK.D / 2; const kn = $('knob'), ks = Math.round(0.8 * u); kn.style.width = kn.style.height = ks + 'px'; kn.style.margin = -ks / 2 + 'px 0 0 ' + -ks / 2 + 'px'; $('stick').style.width = $('stick').style.height = Math.round(SK.D) + 'px'; stickRest();
+  box($('bA'), rgt - A1, bot - A1, A1, A1); box($('bB'), rgt - A1 - g - B1, bot - B1, B1, B1); box($('bUp'), rgt - A1 - g - B1 + (B1 - U1) / 2, bot - B1 - g - U1, U1, U1);
+  const zt = tall ? Math.min(ch, ih - 2.2 * u) : 0, z = $('zoneL').style; z.top = Math.round(zt) + 'px'; z.height = Math.round(ih - zt) + 'px'; z.width = Math.round(iw * 0.46) + 'px';
+  const bs = $('bStart').style, bh = Math.round(Math.min(0.09 * ih, 40)); bs.height = bh + 'px'; bs.minWidth = Math.round(bh * 1.9) + 'px'; bs.fontSize = Math.round(Math.min(0.036 * ih, 14)) + 'px'; bs.right = Math.round(Math.max(8, sa.r)) + 'px'; bs.top = Math.round(tall && ih - ch > 3.4 * u ? ch + 8 : Math.max(0.09 * ih, sa.t)) + 'px'; }
+let stickRest = () => {};
 A.build();
 /* затемнение по краям экрана: один раз растягивается под ширину экрана и дальше рисуется без растяжения */
 let vigC = null; function vig() { if (!vigC || vigC.width !== W * Z) { vigC = document.createElement('canvas'); vigC.width = W * Z; vigC.height = VH * Z; const x = vigC.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(A.VIG, 0, 0, W * Z, VH * Z); } cx.drawImage(vigC, 0, 0, W, VH); }
@@ -42,13 +56,22 @@ addEventListener('keydown', e => { const k = KEYMAP[e.code]; if (k) { if (!e.rep
 addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) { release('k_' + k); e.preventDefault(); } });
 function bindBtn(id, names) { const el = document.getElementById(id); if (!el) return; const on = e => { e.preventDefault(); for (const n of names) press('t_' + n); el.classList.add('on'); SND.init(); touchMode(); }, off = e => { e.preventDefault(); for (const n of names) release('t_' + n); el.classList.remove('on'); };
   el.addEventListener('pointerdown', e => { try { el.setPointerCapture(e.pointerId); } catch (x) {} on(e); }); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('contextmenu', e => e.preventDefault()); }
-/* сенсорные кнопки: «прыжок», «сундук», «вверх» (бросок сундука вверх), «вниз», пауза */
-bindBtn('bA', ['a']); bindBtn('bB', ['b']); bindBtn('bUp', ['up', 'b']); bindBtn('bDown', ['down']); bindBtn('bStart', ['start']);
-/* стрелки влево-вправо — одна полоса: палец можно вести с одной стрелки на другую, не отрывая */
-{ const m = document.getElementById('move'), els = { left: document.getElementById('bLeft'), right: document.getElementById('bRight') };
-  const set = dir => { for (const k of ['left', 'right']) { const want = dir === k; if (want && (!held['t_' + k] || rel['t_' + k])) press('t_' + k); else if (!want && held['t_' + k] && !rel['t_' + k]) release('t_' + k); els[k].classList.toggle('on', want); } };
-  const upd = e => { const r = m.getBoundingClientRect(); set(e.clientX < r.left + r.width / 2 ? 'left' : 'right'); }, clr = e => { e.preventDefault(); set(null); };
-  if (m) { m.addEventListener('pointerdown', e => { e.preventDefault(); try { m.setPointerCapture(e.pointerId); } catch (x) {} SND.init(); touchMode(); upd(e); }); m.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'touch') upd(e); }); m.addEventListener('pointerup', clr); m.addEventListener('pointercancel', clr); m.addEventListener('contextmenu', e => e.preventDefault()); } }
+/* сенсорные кнопки справа: «прыжок», «сундук», «вверх» (бросок сундука вверх), пауза */
+bindBtn('bA', ['a']); bindBtn('bB', ['b']); bindBtn('bUp', ['up', 'b']); bindBtn('bStart', ['start']);
+/* Стик слева: палец ставится в любое место левой части экрана — стик появляется под ним. Ведёшь влево или вправо — герой идёт,
+   вниз — приседает (с сундуком прячется), вверх — «вверх». Если палец ушёл дальше края стика, стик едет за пальцем: развернуться можно коротким движением. */
+{ const zone = document.getElementById('zoneL'), base = document.getElementById('stick'), knob = document.getElementById('knob'), DIRS = ['left', 'right', 'up', 'down']; let pid = null, bx = 0, by = 0;
+  const setDirs = want => { for (const k of DIRS) { const w = !!want[k]; if (w && (!held['t_' + k] || rel['t_' + k])) press('t_' + k); else if (!w && held['t_' + k] && !rel['t_' + k]) release('t_' + k); } };
+  const moveBase = (x, y) => { bx = x; by = y; base.style.left = Math.round(x - SK.D / 2) + 'px'; base.style.top = Math.round(y - SK.D / 2) + 'px'; base.style.right = 'auto'; base.style.bottom = 'auto'; };
+  stickRest = () => { if (pid !== null) { try { zone.releasePointerCapture(pid); } catch (x) {} } pid = null; base.classList.remove('on'); knob.style.transform = ''; moveBase(SK.x, SK.y); };
+  const upd = e => { let dx = e.clientX - bx, dy = e.clientY - by; const d = Math.hypot(dx, dy), R = SK.R; if (d > R) { const f = (d - R) / d; moveBase(bx + dx * f, by + dy * f); dx -= dx * f; dy -= dy * f; }
+    knob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'; const ax = Math.abs(dx), ay = Math.abs(dy), dead = R * 0.3, hor = ax >= ay * 0.7;
+    setDirs({ left: hor && dx < -dead, right: hor && dx > dead, up: !hor && dy < -dead * 1.4, down: !hor && dy > dead * 1.4 }); };
+  if (zone) { zone.addEventListener('pointerdown', e => { e.preventDefault(); SND.init(); touchMode(); if (pid !== null) return; pid = e.pointerId; try { zone.setPointerCapture(pid); } catch (x) {}
+      /* палец попал в сам стик — стик стоит на месте, и нажатие на его край сразу ведёт героя; мимо — стик переезжает под палец */
+      if (Math.hypot(e.clientX - SK.x, e.clientY - SK.y) <= SK.D / 2) moveBase(SK.x, SK.y); else moveBase(e.clientX, e.clientY); base.classList.add('on'); upd(e); });
+    zone.addEventListener('pointermove', e => { if (e.pointerId === pid) upd(e); }); const end = e => { if (e.pointerId !== pid) return; e.preventDefault(); setDirs({}); stickRest(); };
+    zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end); zone.addEventListener('contextmenu', e => e.preventDefault()); } }
 cv.addEventListener('pointerdown', e => { e.preventDefault(); tap = true; SND.init(); if (e.pointerType === 'touch') touchMode(); });
 function touchMode() { if (!usedTouch) { usedTouch = true; document.body.classList.add('touch'); layout(); } }
 function layout() { fit(); }
@@ -225,7 +248,7 @@ function drawGame() {
   if (B && G.inBoss && B.hp > 0) { A.R(cx, '#3c1c08', 86, 17.5, 84, 7); A.R(cx, '#f4bc28', 86.5, 18, 83, 6); A.R(cx, '#fff0a0', 86.5, 18, 83, 0.5); A.R(cx, '#18101c', 87.5, 19, 81, 4); for (let i = 0; i < B.maxhp; i++) { const x = 88 + Math.floor(i * 80 / B.maxhp), w = Math.floor(80 / B.maxhp) - 1, on = i < B.hp; A.R(cx, on ? (B.white > 0 ? '#ffffff' : '#e83828') : '#3c3450', x, 19.5, w, 3); if (on && !(B.white > 0)) { A.R(cx, '#ff9c78', x, 19.5, w, 1); A.R(cx, '#981828', x, 22, w, 0.5); } } }
   if (G.mode === 'bossintro') { const k = Math.min(1, G.modeT / 16), bx = Math.round(-120 + 120 * k); A.R(cx, 'rgba(8,6,28,.82)', VL, 74, VR - VL, 44); A.R(cx, '#f4bc28', VL, 74, VR - VL, 1); A.R(cx, '#fff0a0', VL, 74, VR - VL, 0.5); A.R(cx, '#f4bc28', VL, 117, VR - VL, 1); A.R(cx, '#b06c10', VL, 117.5, VR - VL, 0.5);
     if ((G.modeT >> 3) & 1) text(cx, 'ОСТОРОЖНО!', bx + 88, 82, '#d82800', '#101018'); text(cx, G.def.bossName, VW - bx - 128 - G.def.bossName.length * 4, 100, '#fcfcfc', '#101018'); }
-  if (G.level === 0 && !G.inBoss && G.time < 480 && G.cam < 60 && !dlg) { const kbd = !usedTouch, ty = kbd ? 195 : 46; A.R(cx, 'rgba(8,6,28,.82)', 4, ty, 248, 24); A.R(cx, '#f4bc28', 4, ty, 248, 0.5); A.R(cx, '#b06c10', 4, ty + 23.5, 248, 0.5); ctext(kbd ? 'Z - ПРЫЖОК  X - ВЗЯТЬ/БРОСИТЬ' : 'СПРАВА - ПРЫЖОК И СУНДУК', ty + 3, '#fcfcfc'); ctext('ВНИЗ С СУНДУКОМ - СПРЯТАТЬСЯ', ty + 13, '#f8b800'); }
+  if (G.level === 0 && !G.inBoss && G.time < 480 && G.cam < 60 && !dlg) { const kbd = !usedTouch, ty = kbd ? 195 : 46; A.R(cx, 'rgba(8,6,28,.82)', 4, ty, 248, 24); A.R(cx, '#f4bc28', 4, ty, 248, 0.5); A.R(cx, '#b06c10', 4, ty + 23.5, 248, 0.5); ctext(kbd ? 'Z - ПРЫЖОК  X - ВЗЯТЬ/БРОСИТЬ' : 'СЛЕВА СТИК, СПРАВА КНОПКИ', ty + 3, '#fcfcfc'); ctext('ВНИЗ С СУНДУКОМ - СПРЯТАТЬСЯ', ty + 13, '#f8b800'); }
   cx.restore(); VL = 0; VR = W;
   const ez = u => u * u * (3 - 2 * u);
   if (G.mode === 'door') hole(L.door.x + 8 - cam, L.door.y + 18, (1 - ez(Math.min(1, G.modeT / 34))) * 330);
@@ -393,7 +416,7 @@ function box(y, h) { A.R(cx, 'rgba(0,0,10,.4)', 10, y + 2.5, 240, h); A.R(cx, '#
 const veil = a => A.R(cx, 'rgba(10,6,28,' + a + ')', VL, 0, VR - VL, VH);
 let wasPlay = false;
 /* сенсорные кнопки показываются только во время игры; когда они прячутся, «зажатые» пальцем кнопки отпускаются */
-function playMode() { const pl = scr === 'game' && !paused; if (pl === wasPlay) return; wasPlay = pl; document.body.classList.toggle('play', pl); if (!pl) { for (const k in held) if (k[0] === 't') { held[k] = false; rel[k] = false; } for (const el of document.querySelectorAll('.tb.on')) el.classList.remove('on'); } }
+function playMode() { const pl = scr === 'game' && !paused && !dlg && !paper; if (pl === wasPlay) return; wasPlay = pl; document.body.classList.toggle('play', pl); if (!pl) { for (const k in held) if (k[0] === 't') { held[k] = false; rel[k] = false; } for (const el of document.querySelectorAll('.tb.on, #bStart.on')) el.classList.remove('on'); stickRest(); } }
 function drawUI() {
   playMode(); cx.setTransform(Z, 0, 0, Z, 0, 0); VL = 0; VR = W;
   if (scr === 'game' || scr === 'clear') drawGame();
