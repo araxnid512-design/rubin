@@ -246,6 +246,7 @@ https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/zhivaya-kniga
 Партии в книгу-игру и подготовленные заранее квесты — в `docs/gamebook-run-*.md` и `docs/quest-prepared-*.md`.
 Партии версии 1.4 на одних и тех же кубиках с Qwen3-1.7B и Qwen3.5-2B — `docs/gamebook-run-1.4-1.7b.md` и `docs/gamebook-run-1.4-qwen35-2b.md`,
 длинное приключение по «Замку на Вороньей скале» — `docs/gamebook-run-1.4-long-qwen35-2b.md`.
+Версия 1.5 (без характеристик, сюжетные проверки), то же длинное приключение — `docs/gamebook-run-1.5-long-qwen35-2b.md`.
 
 ## Сборка из исходников (Windows)
 

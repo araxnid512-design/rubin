@@ -50,6 +50,14 @@ class ChecksTest {
         assertTrue(Checks.ammoFor(hero("короткий меч"), setOf("пул")).isEmpty())
     }
 
+    @Test fun enemyMentionIsFoundByTheMainWord() {
+        assertTrue(Checks.named("Паук уже залетел в дом мельницы.", "огромный паук"))
+        assertTrue(Checks.named("Вы смотрите на паука.", "огромный паук"))
+        assertTrue(!Checks.named("Вы смотрите на огромную дверь.", "огромный паук"), "прилагательное — не противник")
+        assertTrue(Checks.named("Из-за камня выходит голем.", "глиняный голем"))
+        assertTrue(Checks.named("Бродяга скалится.", "бродяга с ножом"))
+    }
+
     @Test fun enemiesHaveTraits() {
         assertEquals(setOf("tough", "armored"), Checks.traits("глиняный голем"))
         assertEquals(setOf("fast", "beast"), Checks.traits("волк"))

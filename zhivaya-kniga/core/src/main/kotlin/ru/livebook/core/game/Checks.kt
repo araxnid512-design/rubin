@@ -121,6 +121,16 @@ object Checks {
         return parts.joinToString(". ") + "."
     }
 
+    /**
+     * Упомянут ли противник в тексте — по главному слову названия («паук» в «огромный паук», «голем» в «глиняный голем»):
+     * прилагательные пропускаются, иначе «огромную дверь» сошла бы за паука.
+     */
+    fun named(text: String, enemy: String): Boolean {
+        val head = Text.words(enemy).firstOrNull { w -> w.length >= 3 && !Regex("(ый|ий|ой|ая|яя|ое|ее|ся)$").containsMatchIn(w) } ?: return false
+        val stem = Text.stem(head)
+        return Text.stems(text).any { it == stem }
+    }
+
     fun pick(list: List<String>, k: Int) = list[Math.floorMod(k, list.size)]
     fun cap(s: String) = s.replaceFirstChar { it.uppercase() }
 }

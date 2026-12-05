@@ -531,8 +531,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         if (w.stopped) return TurnResult("error", "", state0, stats = w.stats, notice = "Генерация остановлена. Ход не засчитан.")
         // Механика уже сработала, поэтому при сбое модели параграф заменяется сухой записью исхода — и об этом сказано прямо.
         val body = if (w.failed) (out.important.joinToString(" ").ifEmpty { "Вы действуете, как решили." }).also { listener.onText(prefix + it) } else w.body
-        // Появилась опасность — последняя фраза по правилам (модель о ней иногда молчит).
-        val tail = if (out.tail.isEmpty()) "" else " " + out.tail
+        // Появилась опасность — последняя фраза по правилам, если модель о ней промолчала.
+        val tail = if (out.tail.isEmpty() || Checks.named(body, p.enemy)) "" else " " + out.tail
         if (tail.isNotEmpty()) { listener.onText(prefix + body + tail); listener.onSentence(out.tail) }
         val gb = p.state.gamebook!!
         val next = p.state.copy(history = (p.state.history + TurnBrief(out.action, body)).takeLast(6), gamebook = gb.copy(seen = (gb.seen + marks).distinct().takeLast(200), pages = if (w.rules) gb.pages else (gb.pages + p.base).takeLast(400)))
