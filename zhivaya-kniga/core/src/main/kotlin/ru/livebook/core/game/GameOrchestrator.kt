@@ -112,7 +112,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             quests = listOfNotNull(goal?.let { Quest("main", it.replaceFirstChar { c -> c.uppercase() }) }),
         )
         state = state.copy(suggestions = Suggestions.build(state))
-        // Книга-игра: бросаем кубики на Ловкость, Силу и Удачу.
+        // Книга-игра: характеристик нет, исход решают бросок и обстоятельства.
         if (gamebook) {
             // Карта открывается по главам: в начале известны только места первой главы.
             val first = books.entities(bookId).filter { it.kind in GamebookEngine.PLACE_KINDS && it.firstChapter <= (startEntity?.firstChapter ?: 0) }.map { it.name }
@@ -326,8 +326,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
     private data class PagePlan(val out: GamebookEngine.Outcome, val state: GameState, val settings: GameSettings, val key: String, val near: List<String>, val enemy: String, val base: String = key)
 
     private fun plan(state0: GameState, out: GamebookEngine.Outcome, settings0: GameSettings): PagePlan {
-        // Обычная страница — развёрнутая; раунды боя короткие. Страница пишется один раз, поэтому на длине не экономим.
-        val fight = out.action.startsWith("сражаться")
+        // Обычная страница — развёрнутая; страница после стычки короче. Страница пишется один раз, поэтому на длине не экономим.
+        val fight = out.fight
         val settings = settings0.copy(small = model()?.isSmall ?: false, gamebook = true, rich = !settings0.economy && !fight, fight = fight && !settings0.economy)
         val state = populate(out.state)
         val near = state.nearbyNpcs().map { it.name }
@@ -344,7 +344,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
 
     /** Текст страницы: готовый из базы или написанный моделью и сохранённый. [prefix] — уже показанные описания над страницей. */
     private fun writePage(state0: GameState, p: PagePlan, listener: TurnListener, stop: () -> Boolean = { false }, prefix: String = ""): Written {
-        // Промежуточный раунд боя описан правилами — модель не нужна (и страница не сохраняется: её текст зависит от кубиков).
+        // Пока опасность не позади, страница описана правилами — модель не нужна (и страница не сохраняется: её текст зависит от кубиков).
         if (p.out.rules.isNotEmpty()) return Written(p.out.rules, 0, cached = true, failed = false, rules = true)
         books.page(p.state.bookId, p.key)?.let { (num, body) -> return Written(body, num, cached = true, failed = false) }
         val model = model() ?: return Written("", 0, false, true, error = "nomodel")
@@ -556,8 +556,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
 
     private fun writeAheadImpl(gameId: String, state0: GameState, gb0: Gamebook, settings0: GameSettings, myEpoch: Int): Int {
         var written = 0
-        // Сначала то, что выбирают чаще: удар в бою, новые места, расспросы.
-        val order = gb0.choices.sortedBy { when (it.kind) { "strike" -> 0; "go" -> 1; "talk" -> 2; "search" -> 3; else -> 4 } }
+        // Сначала то, что выбирают чаще: выстрел и удар перед опасностью, новые места, расспросы.
+        val order = gb0.choices.sortedBy { when (it.kind) { "shoot", "hit" -> 0; "go" -> 1; "talk" -> 2; "search" -> 3; else -> 4 } }
         for (c in order) {
             if (epoch.get() != myEpoch) break
             writing = c.id
@@ -579,8 +579,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
 
     /** Ключ страницы: всё, от чего зависит её текст (место, выбор, исход, зацепка), — но не броски кубиков и не лист героя. */
     private fun pageKey(state: GameState, out: GamebookEngine.Outcome, round: Int, length: String): String {
-        // Страницы боя общие для всех мест: они зависят только от противника и исхода раунда.
-        val fight = round >= 0 && out.action.startsWith("сражаться")
+        // Страницы после стычки общие для всех мест: они зависят только от противника и исхода.
+        val fight = round >= 0 && out.fight
         val raw = listOf(state.storyMode, state.hero.name, if (fight) "" else state.location, if (fight) "" else state.nearbyNpcs().joinToString(",") { it.name }, out.action, out.important.joinToString("/"), out.beat, length).joinToString("|")
         return java.security.MessageDigest.getInstance("MD5").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
     }

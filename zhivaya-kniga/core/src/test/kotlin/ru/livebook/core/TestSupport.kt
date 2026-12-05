@@ -86,3 +86,34 @@ class World(path: String = ":memory:", val replies: MutableList<String> = arrayL
     fun addSample(): String { val id = books.addBook(BookImporter.import("vorota_mha.txt", Fixtures.sampleBytes)); books.indexBook(id); return id }
     override fun close() = db.close()
 }
+
+/**
+ * Разумный игрок для прогонов книги-игры. Перед опасностью: тяжело ранен или с голыми руками против крепкого — отпугнуть огнём, укрыться, договориться или бежать;
+ * иначе огонь против зверя, выстрел, уговоры, удар. У запертого места: отмычка, обход, сила (если не тяжело ранен), иначе отступить.
+ * В остальном: ранен — передохнуть, нашумел — переждать; поручения, расспросы, обыск, ключ, новые места.
+ */
+object Bot {
+    fun pick(s: ru.livebook.core.model.GameState): ru.livebook.core.model.Choice {
+        val gb = s.gamebook!!; val cs = gb.choices
+        fun k(kind: String) = cs.firstOrNull { it.kind == kind }
+        if (gb.combat != null) {
+            // Голыми руками на голема не ходят: с крепким или бронированным без оружия — уйти, если есть чем.
+            val t = ru.livebook.core.game.Checks.traits(gb.combat!!.enemy)
+            val outmatched = k("shoot") == null && ru.livebook.core.game.Checks.melee(s).bare && ("tough" in t || "armored" in t)
+            if (gb.wounds >= 2 || outmatched) (k("fire") ?: k("hide") ?: k("parley") ?: k("flee"))?.let { return it }
+            return k("fire") ?: k("shoot") ?: k("parley") ?: k("hit") ?: cs.first()
+        }
+        if (gb.obstacle.isNotEmpty()) return k("pick") ?: k("climb") ?: (if (gb.wounds == 0) k("force") else null) ?: k("retreat")!!
+        val errandPlace = gb.errands.firstOrNull { it.kind == "visit" && it.status == "active" }?.target
+        val errandWho = gb.errands.firstOrNull { it.kind == "deliver" && it.status == "active" }?.let { e -> s.findNpc(e.target)?.lastSeen }
+        val giverAt = gb.errands.firstOrNull { it.status == "done" }?.let { e -> s.findNpc(e.giver)?.lastSeen }
+        fun open(c: ru.livebook.core.model.Choice) = c.kind == "go" && !c.label.contains("заперто")
+        return k("rest") ?: (if (gb.noise > 0) k("wait") else null) ?: k("report") ?: k("deliver")
+            ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") } ?: k("errand")
+            ?: (if (gb.wounds < 2) k("search") else null) ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") }
+            ?: listOfNotNull(giverAt, errandWho, errandPlace).firstNotNullOfOrNull { t -> cs.firstOrNull { open(it) && it.target == t } }
+            ?: cs.firstOrNull { open(it) && gb.visited.none { v -> v == it.target } }
+            ?: cs.firstOrNull { it.kind == "go" && it.label.contains("заперто") }
+            ?: k("search") ?: k("wait") ?: cs.firstOrNull { open(it) } ?: cs.first()
+    }
+}

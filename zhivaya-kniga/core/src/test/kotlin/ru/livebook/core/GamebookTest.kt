@@ -1,5 +1,6 @@
 package ru.livebook.core
 
+import ru.livebook.core.game.Checks
 import ru.livebook.core.game.GamebookEngine
 import ru.livebook.core.game.TurnResult
 import ru.livebook.core.model.Combat
@@ -27,14 +28,20 @@ class GamebookTest {
     private fun World.put(g: String, f: (GameState) -> GameState) = db.exec("UPDATE game SET state=? WHERE id=?", f(saves.state(g)!!).toJson(), g)
     private fun World.gb(g: String) = saves.state(g)!!.gamebook!!
 
-    @Test fun heroIsRolledByTheGenreRules() = World().use { w ->
-        val g = w.start(4, 3, 5, 2)
+    @Test fun heroHasNoStatsOnlyCircumstances() = World().use { w ->
+        val g = w.start()
         val s = w.saves.state(g)!!
-        assertEquals(10, s.gamebook!!.skill); assertEquals(20, s.hero.hp); assertEquals(20, s.hero.maxHp); assertEquals(8, s.gamebook!!.luck); assertEquals(2, s.gamebook!!.provisions)
-        repeat(30) { val r = GamebookEngine.rollHero(s, Random(it)); assertTrue(r.gamebook!!.skill in 7..12 && r.hero.hp in 14..24 && r.gamebook!!.luck in 7..12) }
+        val gb = s.gamebook!!
+        // Ни Ловкости, ни Силы, ни Удачи: герой цел, а исход решают бросок и обстоятельства.
+        assertEquals(0, gb.wounds); assertEquals(0, gb.noise); assertEquals(Checks.RULES, gb.dice)
+        assertTrue(gb.dice.contains("9 и больше — получилось"))
         // Старые сохранения без книги-игры читаются как раньше.
         assertNull(GameState.fromJson(s.copy(gamebook = null).toJson()).gamebook)
         assertEquals(s, GameState.fromJson(s.toJson()))
+        // Старое сохранение посреди боя: противник с Ловкостью и Силой становится просто крепким.
+        w.put(g) { it.copy(gamebook = it.gamebook!!.copy(skill = 10, luck = 8, combat = Combat("голем", 9, 10, 2, "Северные ворота"))) }
+        val r = w.game.gamebookTurn(g, "hit", rng = Dice(6, 6))
+        assertEquals(1, r.state.gamebook!!.combat!!.stamina, r.notes.single()); assertEquals(0, r.state.gamebook!!.combat!!.skill)
     }
 
     @Test fun firstParagraphAndChoices() = World().use { w ->
@@ -70,81 +77,138 @@ class GamebookTest {
         assertTrue(second.beat.isNotEmpty() && second.beat != r.beat)
     }
 
-    @Test fun searchAlwaysFindsThePlotItemLuckDecidesTheRest() = World().use { w ->
+    @Test fun searchAlwaysFindsThePlotItemDiceDecideTheRest() = World().use { w ->
         val g = w.start(); w.game.gamebookTurn(g, "start")
-        val luck = w.gb(g).luck; val gold = w.saves.state(g)!!.hero.gold
-        val ok = w.game.gamebookTurn(g, "search", rng = Dice(1, 1, 4))
+        val gold = w.saves.state(g)!!.hero.gold
+        val ok = w.game.gamebookTurn(g, "search", rng = Dice(6, 5, 4))
         println("ПОИСК: " + ok.notes.single())
-        assertTrue(ok.notes.single().contains("повезло") && ok.state.hasItem("ржавый ключ"), ok.notes.toString())
-        assertEquals(luck - 1, ok.state.gamebook!!.luck); assertEquals(gold + 4, ok.state.hero.gold)
+        assertTrue(ok.notes.single().contains("Обыск: 6 + 5 = 11 — получилось.") && ok.state.hasItem("ржавый ключ"), ok.notes.toString())
+        assertEquals(gold + 4, ok.state.hero.gold); assertEquals(0, ok.state.gamebook!!.wounds)
         assertTrue(w.llm.prompts.last().contains("Важно: Вы находите здесь: ржавый ключ."))
         assertTrue(ok.state.gamebook!!.choices.none { it.kind == "search" }, "одно место обыскивается один раз")
-        // Неудача: ловушка, но ключ всё равно найден — сюжет не заходит в тупик.
+        // 6–8: нашли, но нашумели. Шум потом приводит врагов, а пока его можно переждать.
         World().use { w2 ->
             val g2 = w2.start(); w2.game.gamebookTurn(g2, "start")
-            val hp = w2.saves.state(g2)!!.hero.hp
-            val bad = w2.game.gamebookTurn(g2, "search", rng = Dice(6, 6))
-            assertTrue(bad.notes.single().contains("не повезло")); assertEquals(hp - 2, bad.state.hero.hp); assertTrue(bad.state.hasItem("ржавый ключ"))
+            val mid = w2.game.gamebookTurn(g2, "search", rng = Dice(4, 4))
+            assertTrue(mid.notes.single().contains("получилось, но есть цена")); assertEquals(1, mid.state.gamebook!!.noise); assertTrue(mid.state.hasItem("ржавый ключ"))
+            assertTrue(mid.state.gamebook!!.choices.any { it.kind == "wait" && it.label.startsWith("Переждать") })
+            val calm = w2.game.gamebookTurn(g2, "wait")
+            assertEquals(0, calm.state.gamebook!!.noise); assertTrue(w2.llm.prompts.last().contains("Шум стихает"))
+        }
+        // Неудача: ловушка и рана, но ключ всё равно найден — сюжет не заходит в тупик.
+        World().use { w2 ->
+            val g2 = w2.start(); w2.game.gamebookTurn(g2, "start")
+            val bad = w2.game.gamebookTurn(g2, "search", rng = Dice(1, 2))
+            assertTrue(bad.notes.single().contains("не вышло")); assertEquals(1, bad.state.gamebook!!.wounds); assertTrue(bad.state.hasItem("ржавый ключ"))
+            assertTrue(w2.llm.prompts.last().contains("вы ранены"), "модель знает, что герой ранен")
+            // Раненый может перевязать раны — раз на этом месте.
+            val rest = bad.state.gamebook!!.choices.single { it.kind == "rest" }
+            val healed = w2.game.gamebookTurn(g2, rest.id, rng = Dice(6))
+            assertEquals(0, healed.state.gamebook!!.wounds); assertTrue(healed.state.gamebook!!.choices.none { it.kind == "rest" })
         }
     }
 
-    @Test fun lockedPlaceNeedsTheKey() = World().use { w ->
+    @Test fun lockedPlaceKeyOrOtherWays() = World().use { w ->
         val g = w.start(); w.game.gamebookTurn(g, "start")
         val id = w.gb(g).choices.first { it.target == "Старая башня" }.id
+        // Без ключа: можно пробиться силой, искать обход или отступить. Каждый способ — один раз.
         val blocked = w.game.gamebookTurn(g, id)
         assertTrue(blocked.state.location.contains("Лисья свеча")); assertTrue(blocked.notes.single().contains("Заперто"))
-        w.put(g) { it.copy(inventory = it.inventory + Item("kluch", "ржавый ключ")).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
-        assertTrue(w.gb(g).choices.any { it.label.startsWith("Открыть ключом") })
-        val opened = w.game.gamebookTurn(g, id)
-        assertEquals("Старая башня", opened.state.location); assertTrue(opened.state.lockedLocations.isEmpty()); assertTrue(opened.notes.single().contains("ржавый ключ"))
+        assertEquals("Старая башня", blocked.state.gamebook!!.obstacle)
+        println("У ЗАПЕРТОГО: " + blocked.state.gamebook!!.choices.joinToString(" | ") { it.label })
+        assertTrue(listOf("force", "climb", "retreat").all { k -> blocked.state.gamebook!!.choices.any { it.kind == k } })
+        val forced = w.game.gamebookTurn(g, "force", rng = Dice(1, 2))
+        assertEquals(1, forced.state.gamebook!!.wounds); assertEquals(1, forced.state.gamebook!!.noise, "выбивать дверь — громко")
+        assertTrue(forced.state.gamebook!!.choices.none { it.kind == "force" }, "второй раз тем же способом нельзя")
+        val climbed = w.game.gamebookTurn(g, "climb", rng = Dice(6, 5, 6, 6))
+        assertEquals("Старая башня", climbed.state.location); assertTrue(climbed.state.lockedLocations.isEmpty()); assertEquals("", climbed.state.gamebook!!.obstacle)
+        // С ключом — как прежде.
+        World().use { w2 ->
+            val g2 = w2.start(); w2.game.gamebookTurn(g2, "start")
+            w2.put(g2) { it.copy(inventory = it.inventory + Item("kluch", "ржавый ключ")).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
+            assertTrue(w2.gb(g2).choices.any { it.label.startsWith("Открыть ключом") })
+            val opened = w2.game.gamebookTurn(g2, w2.gb(g2).choices.first { it.target == "Старая башня" }.id)
+            assertEquals("Старая башня", opened.state.location); assertTrue(opened.state.lockedLocations.isEmpty()); assertTrue(opened.notes.single().contains("ржавый ключ"))
+        }
+        // Отмычка открывает третий путь.
+        World().use { w3 ->
+            val g3 = w3.start(); w3.game.gamebookTurn(g3, "start")
+            w3.put(g3) { it.copy(inventory = it.inventory + Item("otm", "тонкая проволока")) }
+            w3.game.gamebookTurn(g3, w3.gb(g3).choices.first { it.target == "Старая башня" }.id)
+            val pick = w3.gb(g3).choices.single { it.kind == "pick" }
+            assertTrue(pick.label.contains("тонкая проволока"))
+            val r = w3.game.gamebookTurn(g3, pick.id, rng = Dice(4, 4, 6, 6))
+            assertEquals("Старая башня", r.state.location); assertFalse(r.state.hasItem("тонкая проволока"), "6–8: открыли, но проволока сломалась")
+        }
     }
 
-    @Test fun combatByDiceUntilVictory() = World().use { w ->
+    @Test fun whatYouCanDoComesFromThePlotAndItems() = World().use { w ->
         val g = w.start(); w.game.gamebookTurn(g, "start")
-        w.put(g) { it.copy(gamebook = it.gamebook!!.copy(combat = Combat("волк", 6, 4, 0, it.location))).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
-        assertEquals(listOf("strike", "luck"), w.gb(g).choices.map { it.id }, "бежать можно только после первого раунда")
-        val hp = w.saves.state(g)!!.hero.hp; val gold = w.saves.state(g)!!.hero.gold
+        fun threat(c: Combat) = w.put(g) { it.copy(gamebook = it.gamebook!!.copy(combat = c)).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
+        threat(Combat("волк", stamina = 2, cameFrom = "Северные ворота"))
+        println("ВОЛК, ПУСТЫЕ РУКИ: " + w.gb(g).choices.joinToString(" | ") { it.label })
+        assertEquals(listOf("hit", "hide", "flee"), w.gb(g).choices.map { it.id }, "нечем стрелять и нечем пугать — только руки, укрыться или бежать")
+        assertTrue(w.gb(g).choices.last().label.contains("быстрый"))
+        // Пистолет без патронов не стреляет; с патронами — стреляет. Факел пугает зверя.
+        w.put(g) { it.copy(inventory = it.inventory + Item("pist", "старый пистолет")) }; threat(Combat("волк", stamina = 2, cameFrom = "Северные ворота"))
+        assertTrue(w.gb(g).choices.none { it.kind == "shoot" })
+        w.put(g) { it.copy(inventory = it.inventory + Item("ammo", "патроны", 2) + Item("fak", "смоляной факел")) }; threat(Combat("волк", stamina = 2, cameFrom = "Северные ворота"))
+        println("ВОЛК, ПИСТОЛЕТ И ФАКЕЛ: " + w.gb(g).choices.joinToString(" | ") { it.label })
+        assertEquals(listOf("shoot:fire", "hit", "fire", "hide", "flee"), w.gb(g).choices.map { it.id })
         val calls = w.llm.prompts.size
-        // Без оружия: урон 2, без поправки. Волк быстрый: +1 к его броску в первом раунде.
-        val r1 = w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1))
-        println("БОЙ: " + r1.notes.single() + "\nТЕКСТ РАУНДА: " + r1.narrative)
-        assertEquals(2, r1.state.gamebook!!.combat!!.stamina); assertEquals(hp, r1.state.hero.hp)
-        assertTrue(r1.notes.single().contains("Ваш удар (голые руки): −2") && r1.notes.single().contains("+ 1 (быстрый)"), r1.notes.single())
-        assertTrue(r1.state.gamebook!!.choices.any { it.id == "flee" })
-        // Промежуточный раунд описан правилами: модель писала только портрет волка (один раз за бой), страницу — нет.
-        assertEquals("rules", r1.kind); assertTrue(r1.narrative.contains("Вы") || r1.narrative.contains("вы"))
-        assertEquals(listOf(true), w.llm.prompts.drop(calls).map { it.contains("впервые видит противника") }, w.llm.prompts.drop(calls).joinToString("\n---\n") { it.take(200) })
-        val r2 = w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1, 4))
-        // Конец боя пишет модель.
-        assertEquals("llm", r2.kind); assertTrue(w.llm.prompts.last().contains("Вы побеждаете") && w.llm.grammars.last()!!.contains("\"Волк \""))
-        // Исход назван первой фразой по правилам, дальше — текст модели.
-        assertTrue(r2.narrative.startsWith("Ваш последний удар достигает цели") || r2.narrative.startsWith("Ещё один удар кулаком"), r2.narrative)
-        assertTrue(r2.narrative.length > 80, r2.narrative)
-        assertNull(r2.state.gamebook!!.combat); assertEquals(1, r2.state.gamebook!!.kills); assertEquals(gold + 3, r2.state.hero.gold)
-        assertTrue(r2.notes.single().contains("Победа")); assertTrue(r2.state.journal.last().contains("побеждён волк"))
-        assertTrue(r2.state.gamebook!!.choices.any { it.kind == "talk" }, "после боя снова обычный выбор")
+        // 6–8: попал, но выстрел слышно далеко. Опасность не позади — страница по правилам, без модели.
+        val r1 = w.game.gamebookTurn(g, "shoot:fire", rng = Dice(3, 3))
+        println("ВЫСТРЕЛ: " + r1.notes.single() + "\nТЕКСТ: " + r1.narrative)
+        assertTrue(r1.notes.single().contains("Выстрел: 3 + 3 + 1 (старый пистолет) = 7 — получилось, но есть цена."), r1.notes.single())
+        assertEquals("rules", r1.kind); assertTrue(r1.narrative.contains("грохот разносится далеко"), r1.narrative)
+        assertEquals(1, r1.state.gamebook!!.combat!!.stamina); assertEquals(2, r1.state.gamebook!!.noise); assertEquals(1, r1.state.findItem("патроны")!!.qty)
+        assertEquals(listOf(true), w.llm.prompts.drop(calls).map { it.contains("впервые видит противника") }, "модель писала только портрет волка")
+        val gold = r1.state.hero.gold
+        val r2 = w.game.gamebookTurn(g, "shoot:fire", rng = Dice(6, 5))
+        // Конец опасности: первая фраза по правилам, дальше пишет модель.
+        assertEquals("llm", r2.kind); assertTrue(r2.narrative.startsWith("Выстрел достигает цели: волк больше не поднимется."), r2.narrative)
+        assertTrue(w.llm.prompts.last().contains("Вы побеждаете: волк повержен") && w.llm.grammars.last()!!.contains("\"Волк \""))
+        assertNull(r2.state.gamebook!!.combat); assertEquals(1, r2.state.gamebook!!.kills); assertEquals(gold, r2.state.hero.gold, "у волка монет нет")
+        assertTrue(r2.state.inventory.none { it.name == "патроны" }, "патроны кончились"); assertTrue(r2.state.journal.last().contains("побеждён: волк"))
+        // Шум не прошёл даром: при следующем переходе по следу приходят враги.
+        val go = r2.state.gamebook!!.choices.first { it.kind == "go" && !it.label.contains("заперто") }
+        // Место уже знакомое: там никто не ждёт, значит, если нападут, то именно на шум.
+        w.put(g) { it.copy(gamebook = it.gamebook!!.copy(visited = it.gamebook!!.visited + go.target)) }
+        val hunted = w.game.gamebookTurn(g, go.id)
+        assertNotNull(hunted.state.gamebook!!.combat, hunted.notes.single()); assertTrue(hunted.state.gamebook!!.combat!!.ambush)
+        assertTrue(w.llm.prompts.last().contains("Шум не прошёл даром"), w.llm.prompts.last().takeLast(400))
+        assertEquals(0, hunted.state.gamebook!!.noise)
     }
 
-    @Test fun luckInCombatFleeEatAndDeath() = World().use { w ->
+    @Test fun talkingFireHidingFleeingAndDeath() = World().use { w ->
         val g = w.start(); w.game.gamebookTurn(g, "start")
-        fun fight(st: Int) = w.put(g) { it.copy(gamebook = it.gamebook!!.copy(combat = Combat("голем", 9, st, 1, "Северные ворота"))).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
-        fight(10)
-        val luck = w.gb(g).luck
-        val lucky = w.game.gamebookTurn(g, "luck", rng = Dice(6, 5, 1, 1, 1, 1))     // герой попал и удачлив: урон 2 + 2
-        assertEquals(6, lucky.state.gamebook!!.combat!!.stamina); assertEquals(luck - 1, lucky.state.gamebook!!.luck)
-        val hp = lucky.state.hero.hp
-        val unlucky = w.game.gamebookTurn(g, "luck", rng = Dice(1, 2, 6, 5, 6, 6))   // голем бьёт тяжело (3), герой неудачлив: +1
-        assertEquals(hp - 4, unlucky.state.hero.hp, unlucky.notes.single())
-        val fled = w.game.gamebookTurn(g, "flee", rng = Dice(1, 1))                   // проверка Ловкости удалась: −1
-        assertEquals(hp - 5, fled.state.hero.hp); assertNull(fled.state.gamebook!!.combat); assertEquals("Северные ворота", fled.state.location)
-        val ate = w.game.gamebookTurn(g, "eat")
-        assertEquals(hp - 1, ate.state.hero.hp); assertEquals(1, ate.state.gamebook!!.provisions)
-        // Гибель: Сила падает до нуля, выбора больше нет, это записано в сохранении.
-        w.put(g) { it.copy(hero = it.hero.copy(hp = 2)) }; fight(10)
-        val dead = w.game.gamebookTurn(g, "strike", rng = Dice(1, 1, 6, 6))
-        assertTrue(dead.state.gamebook!!.dead); assertTrue(dead.state.gamebook!!.choices.isEmpty()); assertEquals(0, dead.state.hero.hp)
+        fun threat(c: Combat) = w.put(g) { it.copy(gamebook = it.gamebook!!.copy(combat = c)).let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) } }
+        // С человеком можно договориться — один раз. 10+: уходит и обмолвится кое о чём.
+        threat(Combat("разбойник", round = 1, cameFrom = "Северные ворота"))
+        assertTrue(w.gb(g).choices.any { it.kind == "parley" }); assertTrue(w.gb(g).choices.none { it.kind == "hide" }, "раз противник уже рядом и не темно — не укрыться")
+        val talk = w.game.gamebookTurn(g, "parley", rng = Dice(6, 5))
+        assertNull(talk.state.gamebook!!.combat); assertTrue(talk.narrative.startsWith("Слова действуют"), talk.narrative); assertTrue(talk.beat.isNotEmpty())
+        // 6–8: уходит, но забирает монеты.
+        w.put(g) { it.copy(hero = it.hero.copy(gold = 5)) }; threat(Combat("разбойник", round = 1, cameFrom = "Северные ворота"))
+        val paid = w.game.gamebookTurn(g, "parley", rng = Dice(4, 3))
+        assertNull(paid.state.gamebook!!.combat); assertEquals(2, paid.state.hero.gold)
+        // Огонь пугает зверя: 6–8 — зверь уходит, но факел гаснет.
+        w.put(g) { it.copy(inventory = it.inventory + Item("fak", "смоляной факел")) }; threat(Combat("волк", round = 1, cameFrom = "Северные ворота"))
+        val fire = w.game.gamebookTurn(g, "fire", rng = Dice(4, 3))
+        assertNull(fire.state.gamebook!!.combat); assertFalse(fire.state.hasItem("смоляной факел")); assertEquals(0, fire.state.gamebook!!.kills, "напуганный — не побеждённый")
+        // Бегство: голем не быстрый. Не вышло — рана, опасность не позади; вышло — вы там, откуда пришли.
+        threat(Combat("голем", stamina = 2, round = 1, cameFrom = "Северные ворота"))
+        val caught = w.game.gamebookTurn(g, "flee", rng = Dice(1, 2))
+        assertEquals(1, caught.state.gamebook!!.wounds); assertNotNull(caught.state.gamebook!!.combat); assertEquals("rules", caught.kind)
+        val fled = w.game.gamebookTurn(g, "flee", rng = Dice(6, 6))
+        assertNull(fled.state.gamebook!!.combat); assertEquals("Северные ворота", fled.state.location)
+        // Гибель: третья рана. Выбора больше нет, это записано в сохранении.
+        w.put(g) { it.copy(gamebook = it.gamebook!!.copy(wounds = 2)) }; threat(Combat("голем", stamina = 2, round = 1, cameFrom = "Северные ворота"))
+        val dead = w.game.gamebookTurn(g, "hit", rng = Dice(1, 1))
+        assertTrue(dead.notes.single().contains("1 + 1 − 1 (тяжёлая рана) − 1 (голые руки)"), dead.notes.single())
+        assertTrue(dead.state.gamebook!!.dead); assertTrue(dead.state.gamebook!!.choices.isEmpty())
         assertTrue(w.llm.prompts.last().contains("Вы погибаете")); assertTrue(dead.narrative.contains("Голем наносит последний удар"), dead.narrative)
-        assertEquals("error", w.game.gamebookTurn(g, "strike").kind)
+        assertEquals("error", w.game.gamebookTurn(g, "hit").kind)
         assertNotNull(w.saves.undoLastTurn(g), "последний ход можно переиграть")
         assertFalse(w.gb(g).dead)
     }
@@ -164,13 +228,13 @@ class GamebookTest {
 
     @Test fun firstVisitMayStartAFight() = World().use { w ->
         val g = w.start(); w.game.gamebookTurn(g, "start")
-        assertTrue(GamebookEngine.threats(w.books, w.saves.state(g)!!.bookId, 2).any { it.first == "глиняный голем" }, "враги берутся из книги")
+        assertTrue(GamebookEngine.threats(w.books, w.saves.state(g)!!.bookId, 2).any { it == "глиняный голем" }, "враги берутся из книги")
         var fights = 0
         for (c in w.gb(g).choices.filter { it.kind == "go" && !it.label.contains("заперто") }) {
             w.put(g) { s -> s.copy(location = "Трактир «Лисья свеча»", gamebook = s.gamebook!!.copy(combat = null)).let { x -> x.copy(gamebook = x.gamebook!!.copy(choices = GamebookEngine.choices(x))) } }
             val id = w.gb(g).choices.firstOrNull { it.target == c.target }?.id ?: continue
             val r = w.game.gamebookTurn(g, id)
-            if (r.state.gamebook!!.combat != null) { fights++; assertTrue(r.notes.single().contains("Бой!")); assertEquals(listOf("strike", "luck"), r.state.gamebook!!.choices.map { it.id }) }
+            if (r.state.gamebook!!.combat != null) { fights++; assertTrue(r.notes.single().contains("Опасность:")); assertTrue(r.state.gamebook!!.choices.map { it.id }.containsAll(listOf("hit", "flee"))) }
             // Повторный приход боя не начинает.
         }
         println("БОЁВ ПРИ ПЕРВОМ ПОСЕЩЕНИИ: $fights")
@@ -180,22 +244,15 @@ class GamebookTest {
         val g = w.start(); w.game.gamebookTurn(g, "start")
         var turns = 0
         val path = ArrayList<String>()
-        // Простая стратегия игрока: бой — бить; иначе новое: расспросить, обыскать, открыть ключом, идти в новое место, ждать.
-        while (!w.gb(g).won && !w.gb(g).dead && turns < 60) {
-            val cs = w.gb(g).choices
-            // С версии 1.4 к финалу обычного приключения нужно выполнить поручение: игрок берёт его и возвращается с рассказом.
-            val giverAt = w.gb(g).errands.firstOrNull { it.status == "done" }?.let { e -> w.saves.state(g)!!.findNpc(e.giver)?.lastSeen }
-            val c = cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" } ?: cs.firstOrNull { it.kind == "report" } ?: cs.firstOrNull { it.kind == "deliver" }
-                ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") } ?: cs.firstOrNull { it.kind == "errand" }
-                ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") } ?: cs.firstOrNull { it.kind == "go" && it.target == giverAt }
-                ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in w.gb(g).visited }
-                ?: cs.firstOrNull { it.kind == "wait" } ?: cs.first { it.kind == "go" && !it.label.contains("заперто") }
+        // Разумный игрок (см. Bot); все броски удачные — проверяем, что история доходит до финала.
+        while (!w.gb(g).won && !w.gb(g).dead && turns < 70) {
+            val c = Bot.pick(w.saves.state(g)!!)
             path += c.label.take(28)
-            w.game.gamebookTurn(g, c.id, rng = if (c.kind == "strike") Dice(6, 5, 1, 2, 3) else Dice(1, 2)); turns++
+            w.game.gamebookTurn(g, c.id, rng = Dice(5, 5, 6, 6, 5, 5)); turns++
         }
         println("ПУТЬ: " + path.joinToString(" → "))
         val s = w.saves.state(g)!!
-        println("ФИНАЛ через $turns ходов, глава ${s.stage + 1}, зацепок ${s.usedClues.size}, мест ${s.gamebook!!.visited.size}, побед ${s.gamebook!!.kills}, Сила ${s.hero.hp}")
+        println("ФИНАЛ через $turns ходов, глава ${s.stage + 1}, зацепок ${s.usedClues.size}, мест ${s.gamebook!!.visited.size}, побед ${s.gamebook!!.kills}, раны ${s.gamebook!!.wounds}")
         assertTrue(s.gamebook!!.won, "финал достигнут")
         assertTrue(s.quests.all { it.status == "done" }); assertTrue(s.gamebook!!.choices.isEmpty())
         assertTrue(w.llm.prompts.last().contains("Это финал"))
@@ -245,9 +302,9 @@ class QuestPagesTest {
         fun play(dice: Random): List<TurnResult> {
             val g = w.game.newGame(book, "Арсений", "странник", "canon", true, gamebook = true, rng = Dice(4, 3, 4, 3))
             w.game.gamebookTurn(g, "start", rng = dice)
-            // Ранен — можно поесть дважды подряд на одном месте.
-            w.db.exec("UPDATE game SET state=? WHERE id=?", w.saves.state(g)!!.let { it.copy(hero = it.hero.copy(hp = 4)) }.let { s -> s.copy(gamebook = s.gamebook!!.copy(choices = GamebookEngine.choices(s))) }.toJson(), g)
-            return listOf(w.game.gamebookTurn(g, "eat", rng = dice), w.game.gamebookTurn(g, "eat", rng = dice))
+            // Мира рассказывает новость на каждом этапе; после этого «просто поговорить» — одно и то же событие дважды подряд.
+            repeat(3) { w.game.gamebookTurn(g, "talk:mira", rng = dice) }
+            return listOf(w.game.gamebookTurn(g, "talk:mira", rng = dice), w.game.gamebookTurn(g, "talk:mira", rng = dice))
         }
         val (e1, e2) = play(Dice())
         // Второй раз — не тот же текст слово в слово, а своя страница.
@@ -275,12 +332,11 @@ class QuestPagesTest {
         val g = w.game.newGame(book, "Арсений", "странник", "canon", true, gamebook = true, rng = Dice(4, 3, 4, 3))
         var ready = 0; var total = 0; var choice = "start"
         while (total < 25) {
-            // Готовой считается и страница раунда боя по правилам: модель для неё не нужна.
+            // Готовой считается и страница по правилам (опасность ещё не позади): модель для неё не нужна.
             val r = w.game.gamebookTurn(g, choice, rng = Random(total)); total++; if (r.cached || r.kind == "rules") ready++
             val gb = r.state.gamebook!!; if (gb.dead || gb.won) break
             val cs = gb.choices
-            choice = (cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") } ?: cs.firstOrNull { it.kind == "search" }
-                ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") } ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in gb.visited } ?: cs.first()).id
+            choice = Bot.pick(r.state).id
         }
         println("ПАРТИЯ ПОСЛЕ ПОДГОТОВКИ: готовых страниц $ready из $total")
         assertTrue(ready * 10 >= total * 7, "готовых $ready из $total")
@@ -309,18 +365,7 @@ class CastleBookTest {
                 assertTrue(before.characters.none { it.name == "Радим" }, "герой не должен быть среди собеседников")
                 val r = w.game.gamebookTurn(g, choice, rng = rng); total++; if (r.cached) ready++
                 val gb = r.state.gamebook!!; if (gb.dead || gb.won) break
-                val cs = gb.choices; val hp = r.state.hero.hp
-                // Осторожный игрок: при малой Силе ест, бежит из боя и не лезет в ловушки.
-                val st = r.state
-                val errandPlace = gb.errands.firstOrNull { it.kind == "visit" && it.status == "active" }?.target
-                val errandWho = gb.errands.firstOrNull { it.kind == "deliver" && it.status == "active" }?.let { e -> st.findNpc(e.target)?.lastSeen }
-                val giverAt = gb.errands.firstOrNull { it.status == "done" }?.let { e -> st.findNpc(e.giver)?.lastSeen }
-                choice = (cs.firstOrNull { it.kind == "flee" && hp <= 6 } ?: cs.firstOrNull { it.kind == "strike" } ?: cs.firstOrNull { it.kind == "eat" }
-                    ?: cs.firstOrNull { it.kind == "report" } ?: cs.firstOrNull { it.kind == "deliver" } ?: cs.firstOrNull { it.kind == "talk" && it.label.startsWith("Расспросить") }
-                    ?: cs.firstOrNull { it.kind == "errand" } ?: cs.firstOrNull { it.kind == "search" && hp > 8 } ?: cs.firstOrNull { it.label.startsWith("Открыть ключом") }
-                    ?: listOfNotNull(giverAt, errandWho, errandPlace).firstNotNullOfOrNull { t -> cs.firstOrNull { it.kind == "go" && it.target == t } }
-                    ?: cs.firstOrNull { it.kind == "go" && !it.label.contains("заперто") && it.target !in gb.visited }
-                    ?: cs.firstOrNull { it.kind == "search" } ?: cs.firstOrNull { it.kind == "wait" } ?: cs.first()).id
+                choice = Bot.pick(r.state).id
             }
             val gb = w.saves.state(g)!!.gamebook!!
             println("ЗАМОК партия $seed: ходов $total, готовых страниц $ready, победа ${gb.won}, гибель ${gb.dead}")

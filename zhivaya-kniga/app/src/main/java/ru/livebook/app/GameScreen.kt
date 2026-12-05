@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.livebook.core.game.Checks
 import ru.livebook.core.game.GameOrchestrator
 import ru.livebook.core.narration.NarrationQueue
 
@@ -71,7 +72,7 @@ fun GameScreen(vm: MainViewModel, ui: UiState, voice: VoiceState) {
             TextButton(onClick = { vm.go(if (ui.book != null) Screen.BOOK else Screen.LIBRARY) }) { Text("←") }
             Column(Modifier.weight(1f)) {
                 Text(g.state.location, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(g.state.gamebook?.let { b -> "Ловкость ${b.skill} · Сила ${g.state.hero.hp}/${g.state.hero.maxHp} · Удача ${b.luck} · еда ${b.provisions} · монеты ${g.state.hero.gold}" } ?: "${g.state.hero.name} · здоровье ${g.state.hero.hp}/${g.state.hero.maxHp} · монеты ${g.state.hero.gold} · ход ${g.state.timeTick}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(g.state.gamebook?.let { b -> listOfNotNull(Checks.condition(b.wounds).replaceFirstChar { it.uppercase() }, "монеты ${g.state.hero.gold}", if (b.noise > 0) "вы нашумели" else null, b.combat?.let { "опасность: ${it.enemy}" }).joinToString(" · ") } ?: "${g.state.hero.name} · здоровье ${g.state.hero.hp}/${g.state.hero.maxHp} · монеты ${g.state.hero.gold} · ход ${g.state.timeTick}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(onClick = { sheet = true }) { Text("Лист героя") }
         }
@@ -107,17 +108,17 @@ fun GameScreen(vm: MainViewModel, ui: UiState, voice: VoiceState) {
                 when {
                     g.busy -> OutlinedButton(onClick = { vm.cancelGeneration() }, modifier = Modifier.fillMaxWidth()) { Text("Остановить") }
                     book.dead -> {
-                        Text("Сила упала до нуля. Приключение окончено.", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                        Text("Раны оказались смертельными. Приключение окончено.", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                         Button(onClick = { vm.undo() }, enabled = g.canUndo, modifier = Modifier.fillMaxWidth()) { Text("Переиграть последний ход") }
                         OutlinedButton(onClick = { vm.go(if (ui.book != null) Screen.BOOK else Screen.LIBRARY) }, modifier = Modifier.fillMaxWidth()) { Text("Начать новое приключение") }
                     }
                     book.won -> {
-                        Text("Финал. Цель достигнута: параграфов пройдено — ${book.para}, побед в боях — ${book.kills}.", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        Text("Финал. Цель достигнута: параграфов пройдено — ${book.para}, побеждено противников — ${book.kills}.", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         OutlinedButton(onClick = { vm.go(if (ui.book != null) Screen.BOOK else Screen.LIBRARY) }, modifier = Modifier.fillMaxWidth()) { Text("К книге") }
                     }
                     book.choices.isEmpty() -> Button(onClick = { vm.choose("start") }, modifier = Modifier.fillMaxWidth()) { Text("Начать") }
                     else -> book.choices.forEach { ch ->
-                        if (ch.kind == "strike") Button(onClick = { vm.choose(ch.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(ch.label) }
+                        if (ch.kind == "shoot" || ch.kind == "hit") Button(onClick = { vm.choose(ch.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(ch.label) }
                         else OutlinedButton(onClick = { vm.choose(ch.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(ch.label) }
                     }
                 }
@@ -183,15 +184,18 @@ fun HeroSheet(vm: MainViewModel, ui: UiState, g: GameUi, voice: VoiceState) {
                     Text(s.hero.name + if (s.hero.role.isBlank()) "" else ", " + s.hero.role, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif)
                     val b = s.gamebook
                     if (b != null) {
-                        Text("Ловкость ${b.skill} · Сила ${s.hero.hp} из ${s.hero.maxHp} · Удача ${b.luck} из ${b.luckMax}")
-                        Text("Припасы: ${b.provisions} · монеты: ${s.hero.gold} · параграф ${b.para} · побед в боях: ${b.kills}")
-                        Dim("Бой: оба бросают два кубика и прибавляют Ловкость; у кого меньше — ранен. Урон зависит от оружия из ваших вещей (кулаки 2, нож 2 и +1 к удару, меч 3, лук +2 к первому выстрелу), броня и щит снимают по 1, " +
-                            "в темноте без света −2 к удару, при ранах −1, дубль на кубиках — точный удар +1. У противников свои свойства: тяжёлые удары, яд, броня, скорость, нежить (её берёт серебро), колдовство. " +
-                            "Проверка удачи: два кубика не больше Удачи; каждая проверка уменьшает Удачу на 1. Припасы возвращают 4 Силы.")
+                        Text("Состояние: ${Checks.condition(b.wounds)}" + if (b.noise > 0) " · вы нашумели — по следу могут прийти" else "")
+                        Text("Монеты: ${s.hero.gold} · параграф ${b.para} · побеждено противников: ${b.kills}")
+                        Dim("Характеристик нет. Что вы можете сделать, решают сюжет и ваши вещи: есть пистолет и патроны — можно выстрелить, есть факел — отпугнуть зверя, " +
+                            "есть отмычка — вскрыть замок; с человеком можно попробовать договориться, в темноте — затаиться, всегда можно вырваться и бежать. " +
+                            Checks.RULES + " Обстоятельства прибавляют или отнимают: оружие, свет в темноте, тяжёлая рана, засада, быстрый или бронированный противник. " +
+                            "Цена и неудача — это рана, шум (выстрел, выбитая дверь), потерянные монеты или вещь. Шум привлекает врагов: при следующем переходе могут напасть из засады — его можно переждать. " +
+                            "Раны: цел → ранен → тяжело ранен (−1 ко всему) → гибель. Перевязать раны можно на привале, раз в каждом месте; бинты и снадобья лечат полностью.")
                         b.combat?.let {
-                            Text("Идёт бой: ${it.enemy} — Ловкость ${it.skill}, Сила ${it.stamina}", color = MaterialTheme.colorScheme.error)
-                            Dim(remember(s) { ru.livebook.core.game.Fight.describe(s, it) })
+                            Text("Опасность: ${it.enemy}", color = MaterialTheme.colorScheme.error)
+                            Dim(remember(s) { Checks.describe(s, it) })
                         }
+                        if (b.obstacle.isNotEmpty()) Text("Заперто: ${b.obstacle} — можно вскрыть, пробиться силой, искать обход или отступить.", color = MaterialTheme.colorScheme.error)
                     } else Text("Здоровье ${s.hero.hp} из ${s.hero.maxHp} · монеты ${s.hero.gold}")
                     Dim("Место: ${s.location} · ход ${s.timeTick} · режим: ${if (s.storyMode == "canon") "ближе к канону" else "свободная история"}")
                     Label("Задания")

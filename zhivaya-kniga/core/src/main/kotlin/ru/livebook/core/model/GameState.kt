@@ -35,13 +35,21 @@ data class Quest(val id: String, val title: String, val status: String = "active
 @Serializable
 data class TurnBrief(val action: String, val reply: String)
 
-/** Вариант выбора в книге-игре. kind: go, talk, search, strike, luckstrike, flee, eat, wait, start. */
+/**
+ * Вариант выбора в книге-игре. kind: go, talk, search, wait, rest, errand, deliver, report, start;
+ * перед опасностью — shoot, hit, fire, parley, hide, flee; у запертого места — pick, force, climb, retreat.
+ */
 @Serializable
 data class Choice(val id: String, val label: String, val kind: String, val target: String = "")
 
-/** Идущий бой: у противника, как у героя, есть Ловкость и Сила. */
+/**
+ * Опасность, которая ещё не позади. [stamina] — сколько удачных ударов противник ещё выдержит (1–3); [skill] не используется
+ * (осталось от старых сохранений, где у противника была Ловкость). [close] — противник подобрался вплотную, стрелять из лука уже нельзя;
+ * [tried] — что уже пробовали (договориться и укрыться можно лишь однажды).
+ */
 @Serializable
-data class Combat(val enemy: String, val skill: Int, val stamina: Int, val round: Int = 0, @SerialName("from") val cameFrom: String = "", val ambush: Boolean = false)
+data class Combat(val enemy: String, val skill: Int = 0, val stamina: Int = 1, val round: Int = 0, @SerialName("from") val cameFrom: String = "", val ambush: Boolean = false,
+                  val close: Boolean = false, val tried: List<String> = emptyList())
 
 /**
  * Поручение персонажа книги-игры. kind: visit — сходить в место [target] и вернуться с рассказом; deliver — передать весточку персонажу [target].
@@ -50,10 +58,22 @@ data class Combat(val enemy: String, val skill: Int, val stamina: Int, val round
 @Serializable
 data class Errand(val giver: String, val kind: String, val target: String, val status: String = "active")
 
-/** Лист персонажа книги-игры. Сила героя хранится в hero.hp. */
+/**
+ * Лист персонажа книги-игры. Характеристик нет: что герой может сделать, решают сюжет и вещи, исход — бросок и обстоятельства.
+ * [skill], [luck], [luckMax], [provisions] остались от старых сохранений и не используются.
+ */
 @Serializable
 data class Gamebook(
     val skill: Int = 0, val luck: Int = 0, @SerialName("luck_max") val luckMax: Int = 0, val provisions: Int = 0,
+    /** Раны: 0 — цел, 1 — ранен, 2 — тяжело ранен, 3 — гибель. */
+    val wounds: Int = 0,
+    /** Шум: громкое действие (выстрел, выбитая дверь) привлекает врагов — при следующем переходе возможна засада. */
+    val noise: Int = 0,
+    /** Запертое место, у которого стоит герой, и способы, которые уже пробовали («способ@место@этап»). */
+    val obstacle: String = "",
+    val tried: List<String> = emptyList(),
+    /** Где уже отдыхали на этом этапе сюжета. */
+    val rested: List<String> = emptyList(),
     /** Номер текущего параграфа. */
     val para: Int = 0,
     val combat: Combat? = null,

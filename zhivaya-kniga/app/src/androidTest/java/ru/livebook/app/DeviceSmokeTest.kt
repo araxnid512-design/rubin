@@ -155,13 +155,13 @@ class DeviceSmokeTest {
         val id = c.books.books().firstOrNull()?.id ?: c.books.addBook(BookImporter.import("vorota_mha.txt", sample())).also { c.books.indexBook(it) }
         val gid = c.game.newGame(id, "Арсений", "странник", "canon", true, gamebook = true)
         val s = c.saves.state(gid)!!
-        log("gamebook hero skill=${s.gamebook!!.skill} stamina=${s.hero.hp} luck=${s.gamebook!!.luck} goal=${s.quests.firstOrNull()?.title} locked=${s.lockedLocations} places=${s.knownLocations}")
-        assertTrue(s.gamebook!!.skill in 7..12 && s.hero.hp in 14..24 && s.gamebook!!.luck in 7..12)
+        log("gamebook hero wounds=${s.gamebook!!.wounds} items=${s.inventory.map { it.name }} goal=${s.quests.firstOrNull()?.title} locked=${s.lockedLocations} places=${s.knownLocations}")
+        assertTrue(s.gamebook!!.wounds == 0 && s.gamebook!!.dice.contains("два кубика"))
         vm.openGame(gid)
-        waitText("Ловкость")                       // шапка с листом персонажа
+        waitText("Цел · монеты")                   // шапка: состояние героя
         rule.onNodeWithText("Начать").assertExists() // без модели первый параграф не пишется, но экран готов
         rule.onNodeWithText("Лист героя").performClick()
-        waitText("Проверка удачи")                 // правила на листе героя
+        waitText("Характеристик нет")              // правила на листе героя
         rule.onNodeWithText("Закрыть").performClick()
         waitText("Начать")
         // Страницы квеста хранятся в базе и переживают повторное открытие.

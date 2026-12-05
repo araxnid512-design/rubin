@@ -77,18 +77,18 @@ class AheadTest {
     @Test fun enemyGetsAPortraitOnce() = World().use { w ->
         val g = w.start(); w.game.gamebookTurn(g, "start")
         val s = w.saves.state(g)!!
-        val f = s.copy(gamebook = s.gamebook!!.copy(combat = Combat("волк", 6, 4, 0, s.location))).let { x -> x.copy(gamebook = x.gamebook!!.copy(choices = GamebookEngine.choices(x))) }
+        val f = s.copy(gamebook = s.gamebook!!.copy(combat = Combat("волк", stamina = 2, cameFrom = s.location))).let { x -> x.copy(gamebook = x.gamebook!!.copy(choices = GamebookEngine.choices(x))) }
         w.db.exec("UPDATE game SET state=? WHERE id=?", f.toJson(), g)
-        val r = w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1))
+        val r = w.game.gamebookTurn(g, "hit", rng = Dice(6, 5))
         val foe = w.llm.prompts.filter { it.contains("впервые видит противника") }
-        assertEquals(1, foe.size, "портрет противника в начале боя"); assertTrue(foe.single().contains("Персонаж: волк"))
+        assertEquals(1, foe.size, "портрет противника при первой встрече"); assertTrue(foe.single().contains("Персонаж: волк"))
         val portrait = w.books.loreText(s.bookId, "person", ru.livebook.core.model.Text.stemKey("волк"))
         assertNotNull(portrait); assertTrue(r.narrative.startsWith(portrait))
         assertTrue(w.llm.grammars.any { it != null && it.contains("\"Волк \"") }, "портрет начинается с имени с большой буквы")
-        // Сам раунд описан правилами — после портрета.
+        // Сам удар описан правилами — после портрета: опасность ещё не позади.
         assertEquals("rules", r.kind); assertTrue(r.narrative.length > portrait!!.length + 20)
-        // Следующий раунд — победа: страницу пишет модель, она знает, как выглядит противник; портрета второй раз нет.
-        w.game.gamebookTurn(g, "strike", rng = Dice(6, 5, 1, 1, 4))
+        // Следующий удар — победа: страницу пишет модель, она знает, как выглядит противник; портрета второй раз нет.
+        w.game.gamebookTurn(g, "hit", rng = Dice(6, 5))
         val roundPrompt = pagePrompts(w.llm).last()
         assertTrue(roundPrompt.contains("Как выглядит противник") && roundPrompt.contains("Вы побеждаете"))
         assertEquals(1, w.llm.prompts.count { it.contains("впервые видит противника") })
