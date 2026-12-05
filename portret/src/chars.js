@@ -13,14 +13,14 @@ function face(p, ch, cx, cy, ex) {
     if (ex === 'blink') { p.seg(x - 2, y + 0.6, x + 2, y + 0.6, dark, 1.2); p.seg(x - 2, y - 0.6, x + 2, y - 0.6, C.skin[1], 1); }
     else if (ex === 'hurt') { const s = x < cx + 3 ? 1 : -1; p.seg(x - 2 * s, y - 2, x + 1.5 * s, y, dark, 1.3); p.seg(x + 1.5 * s, y, x - 2 * s, y + 2, dark, 1.3); }
     else if (ex === 'happy') { p.seg(x - 2.2, y + 0.8, x, y - 1.6, dark, 1.3); p.seg(x, y - 1.6, x + 2.2, y + 0.8, dark, 1.3); }
-    else { p.ball(x, y, 2.4, 3, null, { flat: '#ffffff' }); p.ball(x + 0.7, y + 0.4, 1.5, 2.1, null, { flat: EYE[ch] }); p.ball(x + 0.8, y + 0.7, 0.9, 1.3, null, { flat: dark }); p.dot(x - 0.4, y - 1, '#ffffff'); p.seg(x - 2.2, y - 2.9, x + 2.2, y - 2.9, dark, 1); }
+    else { p.ball(x, y, 2.4, 3, null, { flat: '#ffffff' }); p.ball(x + 0.7, y + 0.4, 1.5, 2.1, null, { flat: EYE[ch] }); p.ball(x + 0.8, y + 0.7, 0.9, 1.3, null, { flat: dark }); p.dot(x - 0.4, y - 1, '#ffffff'); if (ch !== 'harry') p.seg(x - 2.2, y - 2.9, x + 2.2, y - 2.9, dark, 1); }
   }
   if (ex !== 'happy') { const up = ex === 'hurt' ? 1.2 : 0; p.seg(e1[0] - 2, e1[1] - 5.2 - up, e1[0] + 1.6, e1[1] - 5.6 + up, hc[1], 1.1); p.seg(e2[0] - 1.6, e2[1] - 5.6 + up, e2[0] + 2, e2[1] - 5.2 - up, hc[1], 1.1); }
   p.dot(cx + 4.4, cy + 5.2, C.skin[1]);
   if (ex === 'hurt') { p.ball(cx + 3.8, cy + 8, 1.9, 1.6, null, { flat: '#5c1428' }); p.dot(cx + 3.6, cy + 8.6, '#e8605c'); }
   else if (ex === 'happy') { p.ball(cx + 3.8, cy + 7.6, 3, 2.2, null, { flat: '#6c1830', cut: (x, y) => y < cy + 7 }); p.rect(cx + 1.6, cy + 7, 5, 1, '#ffffff'); p.dot(cx + 3.6, cy + 8.6, '#f0706c'); }
   else { p.seg(cx + 2.2, cy + 7.6, cx + 5.4, cy + 7.6, '#a43c40', 1); p.dot(cx + 1.4, cy + 7, '#a43c40'); p.dot(cx + 6.2, cy + 7, '#a43c40'); }
-  if (ch === 'harry') { const g = '#2a2a4c'; p.ring(e1[0], e1[1], 3.7, g); p.ring(e2[0], e2[1], 3.7, g); p.seg(e1[0] + 3.4, e1[1] - 0.6, e2[0] - 3.4, e2[1] - 0.6, g, 1); p.seg(e1[0] - 3.6, e1[1] - 0.6, cx - 8, cy + 1.6, g, 1); p.dot(e1[0] - 1.6, e1[1] - 2.2, '#ffffff'); p.dot(e2[0] - 1.6, e2[1] - 2.2, '#ffffff'); }
+  if (ch === 'harry') { const g = ex === 'hurt' || ex === 'happy' || ex === 'blink' ? '#4a4c7c' : '#2a2a4c'; p.ring(e1[0], e1[1], 3.9, g, 0.56); p.ring(e2[0], e2[1], 3.9, g, 0.56); p.seg(e1[0] + 3.4, e1[1] - 0.6, e2[0] - 3.4, e2[1] - 0.6, g, 1); p.seg(e1[0] - 3.6, e1[1] - 0.6, cx - 8, cy + 1.6, g, 1); p.dot(e1[0] - 1.6, e1[1] - 2.2, '#ffffff'); p.dot(e2[0] - 1.6, e2[1] - 2.2, '#ffffff'); }
   if (ch === 'ron') for (const [x, y] of [[-1.6, 5], [0, 6], [8, 5], [9.4, 6]]) p.dot(cx + x, cy + y, '#d88458');
 }
 function hairBack(p, ch, cx, cy) {
@@ -76,7 +76,10 @@ function pumpkin(p, cx, cy, rx, ry, ang, big) {
   p.ball(cx, cy, rx, ry, C.orange);
   p.inside(q => { for (const u of [-0.62, -0.22, 0.22, 0.62]) for (let y = -ry; y <= ry; y++) { const x = cx + u * rx * Math.sqrt(Math.max(0, 1 - (y * y) / (ry * ry))) * 1.02; q.dot(x, cy + y, C.orange[u > 0 ? 0 : 1]); if (u < 0.5) q.dot(x - 1, cy + y, C.orange[3], 0.7); } });
   const glow = '#ffe058', hot = '#fff8c0', dk = '#3c0c14';
-  for (const m of [-1, 1]) { const e = [T(m * 6.4, -3.4), T(m * 2, -5.2 + (big ? 2 : 0)), T(m * 2.4, -0.6), T(m * 6.6, -0.8)]; p.poly(e.map(([x, y]) => [x + (x < cx ? -0.8 : 0.8), y + 0.8]), dk); p.poly(e, glow); const c = T(m * 4.2, -2.2); p.ball(c[0], c[1], 1.1 * s, 1.3 * s, null, { flat: big ? '#d02818' : hot }); }
+  for (const m of [-1, 1]) { const e = big ? [T(m * 8.2, -6.6), T(m * 1.5, -2.6), T(m * 2.3, 0.5), T(m * 7.6, -0.2)] : [T(m * 6.4, -3.4), T(m * 2, -5.2), T(m * 2.4, -0.6), T(m * 6.6, -0.8)]; p.poly(e.map(([x, y]) => [x + (x < cx ? -0.8 : 0.8) * (big ? 2 : 1), y + (big ? 1.6 : 0.8)]), dk); p.poly(e, big ? (x, y) => (y > T(0, -1.4)[1] ? '#ff9c20' : glow) : glow);
+    if (big) { const c = T(m * 4.9, -2.3); p.inside(q => { q.ball(c[0], c[1], 2 * s, 1.5 * s, null, { flat: hot }); q.ball(c[0] - m * 0.2 * s, c[1], 0.62 * s, 1.5 * s, null, { flat: '#a01010' }); q.ball(c[0] - m * 0.2 * s, c[1], 0.3 * s, 1.1 * s, null, { flat: dk }); }); }
+    else { const c = T(m * 4.2, -2.2); p.ball(c[0], c[1], 1.1 * s, 1.3 * s, null, { flat: hot }); } }
+  if (big) { const nz = [T(0, -1.5), T(1.5, 1.1), T(-1.5, 1.1)]; p.poly(nz.map(([x, y]) => [x, y + 1.4]), dk); p.poly(nz, '#ff9c20'); }
   const mo = [[-7, 2.2], [-4.6, 3.8], [-2.2, 2.4], [0, 4], [2.2, 2.4], [4.6, 3.8], [7, 2.2], [5.4, 6.2], [2.4, 7.4], [0, 6.4], [-2.4, 7.4], [-5.4, 6.2]].map(([x, y]) => T(x, y)); p.poly(mo.map(([x, y]) => [x, y + 1]), dk); p.poly(mo, glow);
 }
 function buildEnemies() {
@@ -103,7 +106,11 @@ function buildEnemies() {
   for (const f of [0, 1]) reg('bat' + f, 16, 16, p => { const w = f ? [[11, 10], [1, 15], [3, 9], [6, 12], [8, 8], [11, 12]] : [[11, 9], [0, 0], [3, 7], [6, 3], [9, 8], [12, 6]];
     for (const m of [0, 1]) { const q = w.map(([x, y]) => [m ? 32 - x : x, y]); p.poly(q, C.purple[1]); p.seg(q[0][0], q[0][1], q[1][0], q[1][1], C.purple[3], 1); }
     p.poly([[11.5, 6], [12, 1], [15, 5]], C.purple[2]); p.poly([[20.5, 6], [20, 1], [17, 5]], C.purple[1]); p.ball(16, 10, 5.4, 5.8, C.purple); for (const x of [13.6, 18.4]) { p.ball(x, 9, 1.5, 1.7, null, { flat: '#ffe058' }); p.dot(x - 0.4, 9, dark); } p.dot(14, 13, '#ffffff'); p.dot(17, 13, '#ffffff'); p.dot(14, 14, '#ffffff'); p.dot(17, 14, '#ffffff'); });
-  reg('bat2', 16, 16, p => { p.rect(13, 0, 1, 2, C.purple[0]); p.rect(18, 0, 1, 2, C.purple[0]); p.ball(16, 8, 5.4, 7, C.purple); p.poly([[10, 3], [16, 5], [15, 16], [11, 12]], C.purple[1]); p.poly([[22, 3], [16, 5], [17, 16], [21, 12]], C.purple[0]); p.poly([[13, 14], [12.6, 18], [15.4, 15.4]], C.purple[2]); p.poly([[19, 14], [19.4, 18], [16.6, 15.4]], C.purple[1]); p.seg(13.4, 11.4, 15, 11.4, dark, 1); p.seg(17, 11.4, 18.6, 11.4, dark, 1); });
+  reg('bat2', 16, 16, p => { p.rect(13, -2, 1, 4, C.purple[0]); p.rect(18, -2, 1, 4, C.purple[0]);
+    p.poly([[12.6, 19], [11.4, 25], [15.2, 21.4]], C.purple[2]); p.poly([[19.4, 19], [20.6, 25], [16.8, 21.4]], C.purple[1]); p.ball(16, 17.6, 4.8, 4.5, C.purple);
+    p.ball(16, 8.6, 5.2, 7, C.purple, { k: -0.15 }); p.poly([[8.6, 1.4], [16, 3.4], [16, 15.4], [12, 17.4], [8.8, 11]], C.purple[2]); p.poly([[23.4, 1.4], [16, 3.4], [16, 15.4], [20, 17.4], [23.2, 11]], C.purple[1]);
+    p.seg(16, 4, 16, 15, C.purple[0], 1); p.seg(9.6, 2.4, 9.6, 10.6, C.purple[3], 1); p.seg(11, 12.4, 13.4, 15.6, C.purple[3], 1); p.seg(22.4, 2.4, 22.4, 10.6, C.purple[0], 1);
+    p.seg(13, 18.6, 14.8, 17.8, dark, 1); p.seg(17.2, 17.8, 19, 18.6, dark, 1); p.dot(15, 15.6, '#ffffff'); p.dot(17, 15.6, '#ffffff'); p.dot(16, 20.6, C.purple[0]); });
   /* злая книга: машет обложкой */
   for (const f of [0, 1]) reg('book' + f, 16, 16, p => { const L = f ? 6 : 0;
     for (const m of [0, 1]) { const X = x => m ? 32 - x : x, k = m ? 1 : 2; p.poly([[X(1), 8 - L], [X(16), 10 + L * 0.3], [X(16), 23], [X(1), 21 - L]], C.red[k]); p.poly([[X(3), 9.6 - L], [X(15.5), 11 + L * 0.3], [X(15.5), 21], [X(3), 19 - L]], (x, y) => C.cream[(m ? x > 22 : x < 7) ? 2 : y > 17 - L * 0.5 ? 1 : m ? 2 : 3]);

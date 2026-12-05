@@ -11,6 +11,10 @@ const put = (c, x, y, pad) => cx.drawImage(c, snap(x) - pad / Z, snap(y) - pad /
 const spr = (n, x, y, fl) => { const c = (fl ? F : S)[n]; if (c) put(c, x, y, A.PAD[n]); };
 const sprW = (n, x, y, fl) => put(A.white(n, fl), x, y, A.PAD[n]);
 const heroAt = (img, x, y) => cx.drawImage(img, snap(x) - 8, snap(y) - 6, 32, 32);
+/* картинка, растянутая от нижней середины: приседание и вытягивание */
+function sprQ(n, x, y, fl, qx, qy, wh) { const c = wh ? A.white(n, fl) : (fl ? F : S)[n]; if (!c) return; if (qx === 1 && qy === 1) return put(c, x, y, A.PAD[n]); const pad = A.PAD[n] / Z, w = c.width / Z, h = c.height / Z, lw = w - pad * 2, lh = h - pad * 2; cx.drawImage(c, snap(x) + lw / 2 - (lw / 2 + pad) * qx, snap(y) + lh - (lh + pad) * qy, w * qx, h * qy); }
+/* картинка, колышущаяся волной — чем ниже, тем сильнее (призрак) */
+function sprWave(n, x, y, fl, t) { const c = (fl ? F : S)[n], pad = A.PAD[n] / Z, X = snap(x) - pad, Y = snap(y) - pad; for (let r = 0; r < c.height; r += 2) cx.drawImage(c, 0, r, c.width, 2, X + Math.round(Math.sin(t / 7 + r / 6) * (r / c.height) * 1.6 * Z) / Z, Y + r / Z, c.width / Z, 1); }
 const ctext = (s, y, col, sh) => text(cx, s, Math.round((VW - s.length * 8) / 2), y, col, sh);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -105,6 +109,14 @@ function enemySprite(e, time) {
   }
 }
 let G = null;
+/* «живость»: герой приседает при приземлении и вытягивается в прыжке; экран открывается и закрывается кругом */
+let hsq = 0, hPrevG = true, hPrevVy = 0, prevMode = '', iris = null;
+function openIris() { const P = G.P; iris = { t: 0, n: 28, x: clamp(P.x + 5 - G.cam, 24, VW - 24), y: clamp(P.y + 10, 30, VH - 30) }; }
+function juice() { const P = G.P; if (P.onGround && !hPrevG && hPrevVy > 2) hsq = -1; else if (!P.onGround && hPrevG && P.vy < -2) hsq = 1; hsq *= 0.82; if (Math.abs(hsq) < 0.04) hsq = 0; hPrevG = P.onGround; hPrevVy = P.vy;
+  if (prevMode === 'dead' && (G.mode === 'play' || G.mode === 'boss')) { openIris(); hsq = 0; } prevMode = G.mode; if (iris && ++iris.t >= iris.n) iris = null; }
+function hole(x, y, r) { cx.fillStyle = '#04020c'; cx.beginPath(); cx.rect(0, 0, VW, VH); if (r > 0.5) { cx.moveTo(snap(x) + Math.round(r), snap(y)); cx.arc(snap(x), snap(y), Math.round(r), 0, 6.2832, true); cx.closePath(); } cx.fill('evenodd'); if (r > 0.5) { cx.strokeStyle = 'rgba(244,188,40,.55)'; cx.lineWidth = 1; cx.beginPath(); cx.arc(snap(x), snap(y), Math.round(r) + 0.5, 0, 6.2832); cx.stroke(); } }
+function groundY(xc, yb) { const L = G.L, tx = Math.floor(xc / T); if (tx < 0 || tx >= L.w) return -1; for (let ty = Math.max(0, Math.ceil((yb - 3) / T)); ty < L.h && ty * T < yb + 76; ty++) if (GM.solid(L, tx, ty) || GM.oneWay(L, tx, ty)) return ty * T; return -1; }
+function shadow(xc, yb, w, cam, a) { const gy = groundY(xc, yb); if (gy < 0) return; const k = Math.max(0, 1 - (gy - yb) / 76), ww = w * (0.5 + 0.5 * k); cx.globalAlpha = a * (0.3 + 0.7 * k); cx.drawImage(S.shadow, snap(xc - cam - ww / 2), gy - 2, ww, 5.5); cx.globalAlpha = 1; }
 function heroPose(P, mode, time) {
   if (P.dead) return 'hurt'; if (mode === 'bossdead' || mode === 'clear') return P.onGround ? 'win' : 'fall';
   if (P.hurtT > 0) return 'hurt'; if (P.hide || P.duck) return 'duck'; if (P.throwT > 0) return 'throw';
@@ -123,18 +135,21 @@ function drawGame() {
   { const hz = th.hazard[(time >> 4) & 1], x0 = Math.floor(cam / T), x1 = Math.min(L.w - 1, x0 + 16); for (let ty = 0; ty < L.h; ty++) for (let tx = x0; tx <= x1; tx++) if (L.tiles[ty][tx] === '^') cx.drawImage(hz, tx * T - cam, ty * T, 16, 16); }
   if (L.door && !G.inBoss) spr('door' + (G.mode === 'door' ? 1 : 0), L.door.x - cam, L.door.y);
   for (const cp of L.checkpoints) { if (cp.on) { cx.globalAlpha = 0.8 + 0.2 * Math.sin(time / 6); cx.drawImage(S.glow, cp.x - cam - 8, cp.y - 8, 32, 32); cx.globalAlpha = 1; } spr('lamp' + (cp.on ? 1 : 0), cp.x - cam, cp.y); }
+  for (const e of G.ents) { if (e.dead) continue; const x = e.x - cam; if (x < -40 || x > VW + 40) continue;
+    if (e.kind === 'enemy') shadow(e.x + e.w / 2, e.y + e.h, e.w + 5, cam, e.type === 'ghost' ? 0.5 : 1); else if (e.kind === 'crate' && e.state !== 'rest') shadow(e.x + 8, e.y + 16, 17, cam, 1); else if (e.kind === 'item') shadow(e.x + 4, e.y + 10, 8, cam, 0.7); }
+  if (B && B.vis) shadow(B.x + B.w / 2, B.y + B.h, B.w + 6, cam, 1); if (!P.dead) shadow(P.x + P.w / 2, P.y + P.h, 14, cam, 1);
   for (const e of G.ents) {
     if (e.dead) continue; const x = e.x - cam; if (x < -40 || x > VW + 40) continue;
     if (e.kind === 'crate') { if (e.state === 'rest' || e.state === 'fall') spr(e.heavy ? 'heavy' : 'crate', x, e.y); }
-    else if (e.kind === 'item') { const by = e.float ? Math.round(Math.sin((time + e.t * 3) / 12) * 2) : 0; spr(e.type === 'star' ? 'star' + [0, 1, 0, 2][(time >> 3) & 3] : e.type, x, e.y + by); }
-    else if (e.kind === 'enemy') { if (e.flash > 0 && (time & 1) && !(e.white > 0)) continue; const o = EOFF[e.type], draw = e.white > 0 ? sprW : spr;
+    else if (e.kind === 'item') { const by = e.float ? Math.round(Math.sin((time + e.t * 3) / 12) * 2) : 0; spr(e.type === 'star' ? 'star' + [0, 1, 0, 2][(time >> 3) & 3] : e.type, x, e.y + by); if (e.type === 'star') { const ph = (time + (e.x | 0) * 5) % 84; if (ph < 12) spr(ph < 4 || ph > 8 ? 'fxspark1' : 'fxspark', x + 3, e.y + by - 4); } }
+    else if (e.kind === 'enemy') { if (e.flash > 0 && (time & 1) && !(e.white > 0)) continue; const o = EOFF[e.type], pop = e.white > 0 ? 1.14 : 1, air = e.type === 'toad' && !e.onGround ? clamp(Math.abs(e.vy || 0) * 0.04, 0, 0.16) : 0, draw = (n, a, b, fl) => sprQ(n, a, b, fl, pop * (1 - air * 0.7), pop * (1 + air), e.white > 0);
       if (e.type === 'spider') { cx.fillStyle = '#c8d0f0'; cx.fillRect(snap(x + e.w / 2) - 0.25, Math.round(e.y0 - 16), 0.5, Math.round(e.y - e.y0 + 18)); }
       if (e.type === 'pumpkin' && e.on) draw('pumpkinR' + ((Math.floor(e.x / 5) % 8 + 8) % 8), x - 1, e.y - 1.5);
-      else if (e.type === 'ghost') { cx.globalAlpha = 0.72 + 0.14 * Math.sin(time / 9); draw(enemySprite(e, time), x + o[0], e.y + o[1], e.dir > 0); cx.globalAlpha = 1; }
+      else if (e.type === 'ghost') { cx.globalAlpha = 0.74 + 0.14 * Math.sin(time / 9); if (e.white > 0) draw(enemySprite(e, time), x + o[0], e.y + o[1], e.dir > 0); else sprWave(enemySprite(e, time), x + o[0], e.y + o[1], e.dir > 0, time + (e.x0 | 0)); cx.globalAlpha = 1; }
       else draw(enemySprite(e, time), x + o[0] + (e.type === 'pumpkin' && !e.on && e.t % 90 < 8 ? (time & 2) - 1 : 0), e.y + o[1], e.dir > 0); }
   }
   if (B && B.vis && !(B.flash > 0 && (time & 2) && !(B.white > 0)) && !((B.st === 'appear' || B.st === 'vanish') && (time & 1))) {
-    const x = Math.round(B.x) - cam, y = Math.round(B.y), draw = B.white > 0 ? sprW : spr;
+    const x = Math.round(B.x) - cam, y = Math.round(B.y), bp = B.white > 0 ? 1.07 : 1, bs = B.type === 'pumpkin' ? clamp(Math.abs(B.vy || 0) * 0.022, 0, 0.12) : 0, draw = (n, a, b, fl) => sprQ(n, a, b, fl, bp * (1 - bs * 0.7), bp * (1 + bs), B.white > 0);
     if (B.type === 'pumpkin') draw('b_pumpkin' + (B.st === 'wait' ? (B.st_t < 8 || B.st_t > (B.hp <= 3 ? 16 : 36) ? 1 : 0) : (B.vy < -1.5 ? 2 : 0)), x - 2, y - 6, B.dir > 0);
     else if (B.type === 'grimoire') draw('b_grimoire' + [0, 1, 0, 2][(time >> 3) & 3], x - 1, y - 2);
     else if (B.type === 'cauldron') { draw('b_cauldron' + ((time >> 4) & 1), x - 1, y - 6); const bt = time % 40; if (bt < 24) { cx.fillStyle = '#b8f818'; cx.fillRect(x + 6 + (time >> 5) % 3 * 7, y - 8 - (bt >> 2), 2, 2); } }
@@ -145,9 +160,9 @@ function drawGame() {
   if (!(P.inv > 0 && !P.dead && P.hurtT <= 0 && (time & 2))) {
     const pose = heroPose(P, G.mode, time), carry = !!P.carry && pose !== 'duck' && pose !== 'hurt' && pose !== 'throw', img = A.hero(G.char, pose, carry, P.dir < 0);
     const sx = Math.round(P.x) - 3 - cam, sy = Math.round(P.y) - 4 - (pose === 'win' ? Math.round(Math.abs(Math.sin(time / 7)) * 5) : 0);
-    if (P.dead && (P.dead >> 3) & 1) { cx.save(); cx.translate(snap(sx) + 8, sy + 12); cx.scale(1, -1); cx.drawImage(img, -16, -18, 32, 32); cx.restore(); } else heroAt(img, sx, sy);
+    if (P.dead && (P.dead >> 3) & 1) { cx.save(); cx.translate(snap(sx) + 8, sy + 12); cx.scale(1, -1); cx.drawImage(img, -16, -18, 32, 32); cx.restore(); } else if (hsq) { const qy = 1 + hsq * 0.15, qx = 1 - hsq * 0.11; cx.drawImage(img, snap(sx) + 8 - 16 * qx, sy + 24 - 30 * qy, 32 * qx, 32 * qy); } else heroAt(img, sx, sy);
   }
-  if (P.carry) spr(P.carry.heavy ? 'heavy' : 'crate', Math.round(P.carry.x) - cam, Math.round(P.carry.y));
+  if (P.carry) spr(P.carry.heavy ? 'heavy' : 'crate', Math.round(P.carry.x) - cam, Math.round(P.carry.y) - (P.hide ? 0 : Math.round(24 * hsq * 0.15 * Z) / Z));
   for (const e of G.ents) {
     if (e.dead) continue; const x = e.x - cam;
     if (e.kind === 'crate' && e.state === 'thrown') { const n = e.heavy ? 'heavy' : e.grav ? 'crate_r' + ((e.t >> 2) & 3) : 'crate'; if (!e.grav) { cx.globalAlpha = 0.18; spr(n, x - e.vx * 4, e.y); cx.globalAlpha = 0.38; spr(n, x - e.vx * 2, e.y); cx.globalAlpha = 1; } spr(n, x, e.y); }
@@ -159,6 +174,7 @@ function drawGame() {
       else if (e.type === 'spark') spr((e.t >> 2) & 1 ? 'fxspark1' : 'fxspark', x, e.y); else spr(e.type, x, e.y);
     }
   }
+  if (th.fg) { const o = -(((Math.floor(cam * 1.4 * Z) / Z) % 256 + 256) % 256); cx.drawImage(th.fg, o, VH - 20, 256, 22); cx.drawImage(th.fg, o + 256, VH - 20, 256, 22); }
   cx.restore();
   drawAmb(cam, time);
   if (G.flash > 0) { cx.fillStyle = 'rgba(252,252,252,' + Math.min(0.7, G.flash * 0.12).toFixed(2) + ')'; cx.fillRect(0, 0, VW, VH); }
@@ -171,8 +187,11 @@ function drawGame() {
   if (B && G.inBoss && B.hp > 0) { A.R(cx, '#3c1c08', 86, 17.5, 84, 7); A.R(cx, '#f4bc28', 86.5, 18, 83, 6); A.R(cx, '#fff0a0', 86.5, 18, 83, 0.5); A.R(cx, '#18101c', 87.5, 19, 81, 4); for (let i = 0; i < B.maxhp; i++) { const x = 88 + Math.floor(i * 80 / B.maxhp), w = Math.floor(80 / B.maxhp) - 1, on = i < B.hp; A.R(cx, on ? (B.white > 0 ? '#ffffff' : '#e83828') : '#3c3450', x, 19.5, w, 3); if (on && !(B.white > 0)) { A.R(cx, '#ff9c78', x, 19.5, w, 1); A.R(cx, '#981828', x, 22, w, 0.5); } } }
   if (G.mode === 'bossintro') { const k = Math.min(1, G.modeT / 16), bx = Math.round(-120 + 120 * k); A.R(cx, 'rgba(8,6,28,.82)', 0, 74, VW, 44); A.R(cx, '#f4bc28', 0, 74, VW, 1); A.R(cx, '#fff0a0', 0, 74, VW, 0.5); A.R(cx, '#f4bc28', 0, 117, VW, 1); A.R(cx, '#b06c10', 0, 117.5, VW, 0.5);
     if ((G.modeT >> 3) & 1) text(cx, 'ОСТОРОЖНО!', bx + 88, 82, '#d82800', '#101018'); text(cx, G.def.bossName, VW - bx - 128 - G.def.bossName.length * 4, 100, '#fcfcfc', '#101018'); }
-  if (G.mode === 'door') { cx.fillStyle = 'rgba(0,0,0,' + Math.min(1, G.modeT / 30).toFixed(2) + ')'; cx.fillRect(0, 0, VW, VH); }
   if (G.level === 0 && !G.inBoss && G.time < 480 && G.cam < 60) { const kbd = !usedTouch; A.R(cx, 'rgba(8,6,28,.82)', 4, 195, 248, 24); A.R(cx, '#f4bc28', 4, 195, 248, 0.5); A.R(cx, '#b06c10', 4, 218.5, 248, 0.5); ctext(kbd ? 'Z - ПРЫЖОК  X - ВЗЯТЬ/БРОСИТЬ' : 'A - ПРЫЖОК  B - ВЗЯТЬ/БРОСИТЬ', 198, '#fcfcfc'); ctext('ВНИЗ С СУНДУКОМ - СПРЯТАТЬСЯ', 208, '#f8b800'); }
+  const ez = u => u * u * (3 - 2 * u);
+  if (G.mode === 'door') hole(L.door.x + 8 - cam, L.door.y + 18, (1 - ez(Math.min(1, G.modeT / 34))) * 330);
+  else if (G.mode === 'dead' && G.modeT > 68) hole(clamp(P.x + 5 - cam, 24, VW - 24), 150, (1 - ez(Math.min(1, (G.modeT - 68) / 28))) * 330);
+  else if (iris) hole(iris.x, iris.y, ez(iris.t / iris.n) * 330);
 }
 
 /* ---------- Экраны: заставка, выбор героя, рассказ ---------- */
@@ -182,10 +201,12 @@ function go(s) { scr = s; scrT = 0; menuI = 0; fade = 14; }
 function wrap(str, n) { const out = []; let line = ''; for (const w of str.split(' ')) { if ((line + ' ' + w).trim().length > n) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); } if (line) out.push(line); return out; }
 /* крупная надпись: сглаженные буквы с переливом и обводкой; wave — буквы покачиваются волной, по ним пробегает блик */
 function big(str, y, col, sh, wave) { const px = Math.round((VW - str.length * 16) / 2); for (let i = 0; i < str.length; i++) { if (str[i] === ' ') continue; const dy = wave ? Math.sin(scrT / 9 + i * 0.7) * 1.6 : 0, hl = wave && ((scrT >> 2) % 40) === i, g = A.glyph(str[i], 2, hl ? '#fff8d0' : col, sh || '#101018'); if (g) cx.drawImage(g.c, px + i * 16 - g.pad / Z, snap(y + dy) - g.pad / Z, g.c.width / Z, g.c.height / Z); } }
-function sprS(n, x, y, s, fl) { const c = (fl ? F : S)[n], p = A.PAD[n] * s / Z; cx.drawImage(c, x - p, y - p, c.width * s / Z, c.height * s / Z); }
-function heroS(char, x, y, s, fl, pose, carry) { const c = A.hero(char, pose || (scrT % 150 < 6 ? 'blink' : 'idle' + ((scrT >> 5) & 1)), carry, fl); cx.drawImage(c, x - 8 * s, y - 6 * s, 32 * s, 32 * s); }
+function sprS(n, x, y, s, fl) { const c = (fl ? F : S)[n], p = A.PAD[n] * s / Z; cx.drawImage(s === 2 ? A.x2(c) : c, x - p, y - p, c.width * s / Z, c.height * s / Z); }
+function heroS(char, x, y, s, fl, pose, carry) { const c = A.hero(char, pose || (scrT % 150 < 6 ? 'blink' : 'idle' + ((scrT >> 5) & 1)), carry, fl); cx.drawImage(s === 2 ? A.x2(c) : c, x - 8 * s, y - 6 * s, 32 * s, 32 * s); }
 function frame(x, y, w, h) { A.R(cx, 'rgba(0,0,10,.35)', x - 3, y - 3, w + 10, h + 10); A.R(cx, '#6c3c08', x - 5, y - 5, w + 10, h + 10); A.R(cx, '#f4bc28', x - 4.5, y - 4.5, w + 9, h + 9); A.R(cx, '#fff0a0', x - 4.5, y - 4.5, w + 9, 1); A.R(cx, '#fad860', x - 4.5, y - 4.5, 1, h + 9); A.R(cx, '#b06c10', x + w + 3, y - 3.5, 1.5, h + 8); A.R(cx, '#b06c10', x - 3.5, y + h + 3, w + 8, 1.5); A.R(cx, '#6c3c08', x - 1, y - 1, w + 2, h + 2); A.R(cx, '#181428', x, y, w, h); }
 const morokF = () => 'b_morok' + ((scrT >> 4) & 1 ? 2 : 0), me = () => G ? G.char : SAVE.char;
+function fireworks() { for (let k = 0; k < 5; k++) { const q = scrT + k * 23, age = q % 115, n = Math.floor(q / 115), bx = 30 + ((n * 67 + k * 53) % 196), by = 22 + ((n * 41 + k * 29) % 40); if (age > 40) continue;
+    for (let i = 0; i < 8; i++) { const a = i * 0.785 + k, r = age * 0.9 + 2; if (age < 32 || (scrT & 1)) spr(age < 12 ? 'fxspark' : 'fxspark1', bx + Math.cos(a) * r - 4, by + Math.sin(a) * r + age * age * 0.008 - 4); } } }
 function twink(x, y, n) { for (let i = 0; i < n; i++) { const a = scrT / 11 + i * 2.1; spr(((scrT >> 3) + i) & 1 ? 'fxspark' : 'fxspark1', x + Math.cos(a) * (14 + i * 3), y + Math.sin(a * 1.3) * (12 + i * 2)); } }
 const PICS = {
   portrait() { drawBack('dungeon', 0, scrT); frame(100, 20, 56, 76); sprS(morokF(), 104, 28, 2); if (scrT % 120 > 100) { A.R(cx, '#f8b800', 122, 56, 4, 4); A.R(cx, '#f8b800', 132, 56, 4, 4); } },
@@ -223,12 +244,13 @@ function stepUI() {
   } else if (scr === 'story') {
     const pg = story.pages[story.i]; if (story.n < pg[1].length) { const b = Math.floor(story.n); story.n += 0.6; if (Math.floor(story.n) !== b && Math.floor(story.n) % 2 === 0 && pg[1][Math.floor(story.n)] !== ' ') SND.sfx('blip'); }
     if (okPressed() && scrT > 8) { if (story.n < pg[1].length) story.n = pg[1].length; else if (++story.i >= story.pages.length) { const d = story.done; story = null; d(); return; } else { story.n = 0; scrT = 0; fade = 8; SND.sfx('move'); } }
-  } else if (scr === 'card') { if (scrT > 172 || (okPressed() && scrT > 30)) { go('game'); fade = 20; SND.play(G.def.music); } }
+  } else if (scr === 'card') { if (scrT > 172 || (okPressed() && scrT > 30)) { go('game'); fade = 0; hsq = 0; prevMode = G.mode; openIris(); SND.play(G.def.music); } }
   else if (scr === 'game') {
     if (hit('start')) { paused = !paused; pauseI = 0; SND.sfx('pause'); }
     if (paused) { if (hit('down') || hit('up')) { pauseI = 1 - pauseI; SND.sfx('move'); } if (hit('a') || tap) { if (pauseI === 0 || tap) paused = false; else { paused = false; G = null; go('title'); return; } } return; }
     GM.tick(G, now); for (const s of G.sfx) SND.sfx(s); G.sfx.length = 0;
-    if (G.inBoss && !G.wasBoss) { G.wasBoss = true; levelCanvas = renderLevel(G.L, G.def.theme, G.ents); SND.play('boss'); }
+    if (G.inBoss && !G.wasBoss) { G.wasBoss = true; levelCanvas = renderLevel(G.L, G.def.theme, G.ents); SND.play('boss'); openIris(); }
+    juice();
     if (G.mode === 'bossdead' && G.modeT === 1) SND.stop();
     if (G.mode === 'clear') { SND.play('victory'); if (G.level + 1 < GM.LEVELS.length) SAVE.level = Math.max(SAVE.level, G.level + 1); SAVE.best = Math.max(SAVE.best, G.score); save(); scr = 'clear'; scrT = 0; }
     if (G.mode === 'gameover') { SND.play('gameover'); go('over'); }
@@ -250,12 +272,18 @@ function drawUI() {
   cx.setTransform(Z, 0, 0, Z, 0, 0);
   if (scr === 'title') {
     if (!skyTop) { const d = A.TH.yard.layers[0].getContext('2d').getImageData(0, 0, 1, 1).data; skyTop = 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')'; }
-    cx.save(); cx.translate(0, 26); drawBack('yard', scrT * 0.3, scrT); cx.restore(); A.R(cx, skyTop, 0, 0, VW, 26); A.R(cx, 'rgba(8,8,24,.3)', 0, 0, VW, VH);
-    const mx = (scrT * 0.7) % 520 - 60, my = 70 + Math.round(Math.sin(scrT / 16) * 6); if (mx < 300) { sprS('b_morok' + ((scrT >> 4) & 1 ? 2 : 0), mx, my, 1, true); sprS('cup', mx + 22, my + 6, 1); }
-    big('ГАРРИ ПОТТЕР', 18, '#f8b800', '#881400', true); ctext('И СБЕЖАВШИЙ ПОРТРЕТ', 44, '#fcfcfc', '#101018');
-    heroS(SAVE.char, 112, 90, 2, false, scrT % 150 < 6 ? 'blink' : 'idle' + ((scrT >> 5) & 1), true); sprS('crate', 112, 62 + ((scrT >> 5) & 1) * 2, 2);
-    const items = menuItems(); items.forEach((it, i) => { const y = 150 + i * 14; if (i === menuI) spr('star' + [0, 1, 0, 2][(scrT >> 3) & 3], Math.round((VW - it.t.length * 8) / 2) - 14 + Math.round(Math.sin(scrT / 6)), y); ctext(it.t, y, i === menuI ? '#f8b800' : '#fcfcfc', '#101018'); });
-    ctext('НЕОФИЦИАЛЬНАЯ ФАН-ИГРА', 200, '#c4c4cc', '#101018'); ctext('СВОЙ СЮЖЕТ, ГРАФИКА И МУЗЫКА', 211, '#7c7c8c', '#101018');
+    const cam = scrT * 0.7, ty = A.TH.yard, o = -(snap(cam) % 32);
+    cx.save(); cx.translate(0, 26); drawBack('yard', cam, scrT); cx.restore(); A.R(cx, skyTop, 0, 0, VW, 26); A.R(cx, 'rgba(8,8,24,.22)', 0, 0, VW, VH);
+    /* живая картинка: герои бегут по двору за Мороком */
+    [['d_bush', 30], ['d_lamp', 120], ['d_flower', 200], ['d_tuft', 262], ['d_bush', 330], ['d_flower', 410], ['d_lamp', 470], ['d_tuft', 540]].forEach(([n, dx]) => { const c = S[n], h = (c.height - A.PAD[n] * 2) / Z, x = ((dx - cam * 1) % 600 + 600) % 600 - 60; if (x < VW + 10) spr(n, x, 192 - h); });
+    for (let i = 0; i < 10; i++) for (let k = 0; k < 2; k++) { cx.drawImage(ty.top[k], o + i * 32 + k * 16, 192, 16, 16); cx.drawImage(ty.fill[k], o + i * 32 + k * 16, 208, 16, 16); } A.R(cx, 'rgba(4,2,16,.28)', 0, 208, VW, 16);
+    const look = scrT % 260 > 214, mx = 192 + Math.round(Math.sin(scrT / 47) * 14), my = 126 + Math.round(Math.sin(scrT / 16) * 6); cx.globalAlpha = 0.5; cx.drawImage(S.shadow, mx + 2, 190.5, 20, 3.5); cx.globalAlpha = 1;
+    sprS('b_morok' + (look ? 1 : (scrT >> 4) & 1 ? 2 : 0), mx, my, 1, !look); sprS('cup', mx + (look ? -14 : 24), my + 4, 1); twink(mx + (look ? -6 : 32), my + 10, 3);
+    const order = [SAVE.char].concat(CHARS.map(c => c[0]).filter(c => c !== SAVE.char)); order.forEach((id, i) => { const x = 108 - i * 30, f = ((scrT >> 2) + i * 2) % A.RUNN, by = [0, -1, -1, 0, -1, -1][f]; cx.drawImage(S.shadow, x + 1, 190.5, 14, 3.5); heroS(id, x, 168, 1, false, 'run' + f, i === 0); if (i === 0) spr('crate', x, 157 + by); if (f === 1 && i < 3) spr('dust' + ((scrT >> 2) & 1), x - 8, 184); });
+    big('ГАРРИ ПОТТЕР', 16, '#f8b800', '#881400', true); ctext('И СБЕЖАВШИЙ ПОРТРЕТ', 42, '#fcfcfc', '#101018');
+    A.R(cx, '#f4bc28', 72, 56.5, 46, 0.5); A.R(cx, '#f4bc28', 138, 56.5, 46, 0.5); A.R(cx, '#b06c10', 72, 57, 46, 0.5); A.R(cx, '#b06c10', 138, 57, 46, 0.5); spr('star' + [0, 1, 0, 2][(scrT >> 3) & 3], 124, 53);
+    const items = menuItems(); items.forEach((it, i) => { const y = 76 + i * 14; if (i === menuI) spr('star' + [0, 1, 0, 2][(scrT >> 3) & 3], Math.round((VW - it.t.length * 8) / 2) - 14 + Math.round(Math.sin(scrT / 6)), y); ctext(it.t, y, i === menuI ? '#f8b800' : '#fcfcfc', '#101018'); });
+    A.R(cx, 'rgba(8,6,28,.5)', 0, 198, VW, 26); ctext('НЕОФИЦИАЛЬНАЯ ФАН-ИГРА', 201, '#e4e4f0', '#101018'); ctext('СВОЙ СЮЖЕТ, ГРАФИКА И МУЗЫКА', 212, '#a4a4bc', '#101018');
   } else if (scr === 'select') {
     drawBack('gallery', scrT * 0.2, scrT); A.R(cx, 'rgba(8,8,24,.68)', 0, 0, VW, VH); ctext('КТО ПОЙДЁТ ЗА МОРОКОМ?', 24, '#f8b800', '#101018');
     CHARS.forEach(([id, name], i) => { const x = 44 + i * 84 - 16, sel = i === menuI; if (sel) frame(x - 6, 62, 44, 64); heroS(id, x, 70, 2, false, sel ? 'run' + ((scrT >> 3) % A.RUNN) : undefined); text(cx, name, x + 16 - name.length * 4, 140, sel ? '#f8b800' : '#c4c4cc', '#101018'); if (sel) spr('star' + [0, 1, 0, 2][(scrT >> 3) & 3], x + 12, 152); });
@@ -269,10 +297,12 @@ function drawUI() {
     drawBack(G.def.theme, scrT * 0.6, scrT); veil(0.66); const k = Math.min(1, scrT / 20); A.R(cx, 'rgba(8,6,28,.7)', 0, 76, VW, 41); A.R(cx, '#f4bc28', 128 - 128 * k, 76, 256 * k, 1); A.R(cx, '#fff0a0', 128 - 128 * k, 76, 256 * k, 0.5); A.R(cx, '#f4bc28', 128 - 128 * k, 116, 256 * k, 1); A.R(cx, '#b06c10', 128 - 128 * k, 116.5, 256 * k, 0.5);
     ctext('УРОВЕНЬ ' + (G.level + 1), 84, '#f8b800', '#101018'); if (scrT > 14) ctext(G.def.name, 100, '#fcfcfc', '#101018');
     const hx = Math.min(112, -30 + scrT * 1.6); heroS(G.char, hx, 134, 1, false, hx < 112 ? 'run' + ((scrT >> 2) % A.RUNN) : undefined); if (hx >= 112) text(cx, '×' + G.lives, 134, 146, '#fcfcfc', '#101018');
+    for (let i = 0; i < GM.LEVELS.length; i++) { const mx = 40 + i * 40, my = 172, cur = i === G.level, done = i < G.level; if (scrT < 24 + i * 6) continue; if (i < GM.LEVELS.length - 1) for (let d = 0; d < 4; d++) A.R(cx, done ? '#f4bc28' : '#585c7c', mx + 20 + d * 5, my + 7.5, 2, 1);
+      const by = cur ? -Math.round(Math.abs(Math.sin(scrT / 9)) * 3) : 0; cx.globalAlpha = 0.5; cx.drawImage(S.shadow, mx + 1, my + 16, 14, 3); cx.globalAlpha = 1; spr('medal' + (done ? 2 : cur ? 1 : 0), mx, my + by); if (done) spr('star0', mx + 4, my + 4); else text(cx, String(i + 1), mx + 4, my + 4 + by, cur ? '#fff8d0' : '#8c90ac', '#101018'); }
   } else if (scr === 'game') {
     drawGame(); if (paused) { A.R(cx, 'rgba(8,8,24,.6)', 0, 0, VW, VH); box(76, 72); ctext('ПАУЗА', 88, '#f8b800', '#101018'); ['ПРОДОЛЖИТЬ', 'В МЕНЮ'].forEach((t, i) => ctext((i === pauseI ? '» ' : '  ') + t, 108 + i * 14, i === pauseI ? '#fcfcfc' : '#9c9cb4', '#101018')); }
   } else if (scr === 'clear') {
-    drawGame(); const k = Math.min(1, scrT / 14), h = Math.round(100 * k); if (h > 8) box(110 - h / 2, h);
+    drawGame(); if (scrT > 14) fireworks(); const k = Math.min(1, scrT / 14), h = Math.round(100 * k); if (h > 8) box(110 - h / 2, h);
     if (scrT > 14) { big('ПОБЕДА!', 68, '#f8b800', '#881400', true); if (scrT > 30) ctext(G.def.bossName + ' ПОВЕРЖЕН', 96, '#fcfcfc', '#101018'); if (scrT > 50) { const n = Math.min(G.stars, Math.floor((scrT - 50) / 3)); spr('star' + ((scrT >> 3) & 1), 92, 113); text(cx, '× ' + n, 104, 114, '#fcfcfc', '#101018'); } if (scrT > 70) ctext('ОЧКИ ' + String(G.score).padStart(6, '0'), 132, (scrT >> 3) & 1 ? '#f8b800' : '#fcfcfc', '#101018'); }
   } else if (scr === 'over') {
     drawBack('dungeon', scrT * 0.15, scrT); veil(0.72); big('ИГРА ОКОНЧЕНА', 56, '#e83828', '#200818'); cx.save(); cx.translate(128, 104); cx.scale(1, -1); cx.drawImage(A.hero(SAVE.char, 'hurt', false, false), -16, -18, 32, 32); cx.restore();

@@ -114,5 +114,13 @@ A.buildWorld = function () {
       block: pix(p => { bevel(p, C.gold, 2); p.rect(5, 5, 22, 22, C.gold[0]); p.rect(7, 7, 18, 18, C.wine[2]); p.rect(7, 7, 18, 2, C.wine[1]); p.rect(7, 7, 2, 18, C.wine[1]); p.poly([[16, 10], [22, 16], [16, 22], [10, 16]], C.wine[3]); p.dot(16, 16, C.gold[4]); for (const [x, y] of [[3, 3], [28, 3], [3, 28], [28, 28]]) p.dot(x, y, C.gold[4]); }),
       plat: plat(C.gold, (p, part) => { p.rect(0, 3, 32, 5, C.red[2]); p.rect(0, 3, 32, 1, C.red[3]); p.rect(0, 7, 32, 1, C.red[1]); }), hazard: [spikes(C.steel), spikes(C.steel, 2)], layers: [sky, far, mid], sp: [0.14, 0.4, 0.65], twinkle: [], lights: [], flames, amb: 'glint', dim: 0.34, edge: css(M2[0]), deco: ['d_vase', 'd_candle', 'd_rope', 'd_vase'] }; }
 };
-A.build = function () { A.buildItems(); A.buildWorld(); A.buildChars(); };
+/* передний план: тёмные силуэты у нижнего края экрана, плывут быстрее уровня — от этого картинка глубже */
+function fgLayer(kind, base, rimc, sd) { const W = 512, H = 44, p = new Pix(W, H), B = A.col(base); seed(sd); const both = fn => { for (const o of [-W, 0, W]) fn(o); };
+  if (kind === 'rock') { for (let i = 0; i < 11; i++) { const x = rnd() * W, ww = 9 + rnd() * 16, h = 8 + rnd() * 24; both(o => p.poly([[x + o - ww, H], [x + o - ww * 0.35, H - h], [x + o + ww * 0.25, H - h * 0.78], [x + o + ww, H]], B)); } }
+  else { for (let x = 0; x < W; x += 3 + rnd() * 6) { const h = 8 + rnd() * (kind === 'fern' ? 22 : 15), lean = (rnd() - 0.5) * 12, ww = 2 + rnd() * 2.6, X = x; both(o => p.poly([[X + o - ww, H], [X + o + lean, H - h], [X + o + ww, H]], B)); }
+    for (let i = 0; i < 7; i++) { const x = rnd() * W, r = 9 + rnd() * 10; both(o => { p.ball(x + o, H + 3, r * 1.5, r, null, { flat: B }); p.ball(x + o + r, H + 4, r, r * 0.8, null, { flat: B }); p.ball(x + o - r * 0.8, H + 4, r * 0.8, r * 0.7, null, { flat: B }); }); } }
+  const rc = A.col(rimc); for (let y = 1; y < H; y++) for (let x = 0; x < W; x++) if (p.has(x, y) && !p.has(x, y - 1)) p.put(x, y, rc);
+  return p.canvas(); }
+A.buildFg = function () { TH.yard.fg = fgLayer('grass', '#0b0a20', '#232050', 11); TH.forest.fg = fgLayer('fern', '#031014', '#0c3038', 23); TH.dungeon.fg = fgLayer('rock', '#07070f', '#22264a', 37); };
+A.build = function () { A.buildItems(); A.buildWorld(); A.buildFg(); A.buildChars(); };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

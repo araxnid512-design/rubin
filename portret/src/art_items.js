@@ -33,6 +33,10 @@ A.buildItems = function () {
   reg('fxspark', 8, 8, p => { p.poly(burst(8, 8, 4, 7.6, 1.5, 0), '#ffffff'); p.ball(8, 8, 2, 2, null, { flat: '#ffe890' }); }, { raw: true }); reg('fxspark1', 8, 8, p => { p.poly(burst(8, 8, 4, 4.4, 1.2, 0), '#ffffff'); }, { raw: true });
   for (const [k, o] of [['o', C.orange], ['g', ramp('#40c838', '#0c4838', '#e8ff80')]]) for (const i of [0, 1]) reg('fl_' + k + i, 6, 8, p => { const cx = 6 + (i ? 0.6 : -0.4), h = 14 - i * 2; p.poly([[cx - 4, 11], [6 + (i ? 2 : -2), 16 - h], [cx + 4, 11]], o[2]); p.ball(cx, 11.4, 4.2, 4.4, o); p.ball(cx, 12, 2.4, 3, k === 'o' ? C.gold : C.lime, { k: 0.3 }); p.dot(cx, 13, '#fffbe0'); }, { raw: true });
   { const [c, x] = mk(64, 64); for (let r = 31, i = 0; r > 2; r -= 3, i++) { x.globalAlpha = 0.045 + i * 0.004; A.ell(x, '#ffd870', 32, 32, r, r); } add('glow', c, 0); }
+  /* мягкая тень под персонажами */
+  { const [c, x] = mk(48, 12); x.globalAlpha = 0.34; A.ell(x, '#04020c', 24, 6, 23, 5); x.globalAlpha = 0.5; A.ell(x, '#04020c', 24, 6, 18, 3); add('shadow', c, 0); }
+  /* медальоны карты уровней: впереди, текущий, пройденный */
+  [['medal0', A.ramp('#585c7c'), A.ramp('#22203c')], ['medal1', C.gold, A.ramp('#3048a8')], ['medal2', C.gold, A.ramp('#2c7c48')]].forEach(([n, rim, inr]) => reg(n, 16, 16, p => { p.ball(16, 16, 15, 15, rim); p.ball(16, 16, 11.4, 11.4, null, { flat: rim[0] }); p.ball(16, 16, 10.4, 10.4, inr, { k: -0.15 }); p.inside(q => q.ball(11.5, 10.5, 3.4, 1.8, null, { flat: '#ffffff', a: 0.22, rot: -0.6 })); }));
   { const [c, x] = mk(64, 64); for (let r = 31, i = 0; r > 2; r -= 3, i++) { x.globalAlpha = 0.04 + i * 0.004; A.ell(x, '#a0ffb0', 32, 32, r, r); } add('glowg', c, 0); }
   /* дверь и фонарь-чекпойнт */
   for (const open of [0, 1]) reg('door' + open, 16, 32, p => { const St = C.stone, W = C.wood, cut = (x, y) => y < 16 && Math.hypot((x + 0.5 - 16) / 16, (y + 0.5 - 16) / 16) > 1, cin = (x, y) => (y < 17 && Math.hypot((x + 0.5 - 16) / 12, (y + 0.5 - 17) / 12) > 1) || x < 4 || x > 27;
@@ -79,4 +83,11 @@ function glyph(ch, times, col, edge) { const key = ch + '|' + times + '|' + col 
 /* надпись: x, y — в игровых точках (буква 8×8), рисуется на холсте с двойным масштабом */
 A.text = function (ctx, str, x, y, col, shadow) { str = String(str).toUpperCase(); let cx = x; for (const ch of str) { if (ch !== ' ') { const g = glyph(ch, 1, col || '#fcfcfc', shadow); if (g) ctx.drawImage(g.c, cx - g.pad / 2, y - g.pad / 2, g.c.width / 2, g.c.height / 2); } cx += 8; } };
 A.glyph = glyph;
+/* картинка вдвое крупнее со сглаженными «лесенками» — для заставок, где герои показаны крупно */
+const X2 = new Map();
+A.x2 = function (c) { let o = X2.get(c); if (o) return o; const w = c.width, h = c.height, s = new Uint32Array(c.getContext('2d').getImageData(0, 0, w, h).data.buffer), g = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : s[y * w + x];
+  const [oc, ox] = mk(w * 2, h * 2), im = ox.createImageData(w * 2, h * 2), d = new Uint32Array(im.data.buffer);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const P = g(x, y), a = g(x, y - 1), b = g(x + 1, y), cc = g(x - 1, y), dd = g(x, y + 1), k = (y * 2) * (w * 2) + x * 2;
+    d[k] = cc === a && cc !== dd && a !== b ? a : P; d[k + 1] = a === b && a !== cc && b !== dd ? b : P; d[k + w * 2] = dd === cc && dd !== b && cc !== a ? cc : P; d[k + w * 2 + 1] = b === dd && b !== a && dd !== cc ? dd : P; }
+  ox.putImageData(im, 0, 0); X2.set(c, oc); return oc; };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
