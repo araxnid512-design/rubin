@@ -82,7 +82,7 @@ function moveY(L, e, drop) {
 
 /* ---------- Игра ---------- */
 function newGame(char) {
-  return { char: char || 'harry', lives: 3, stars: 0, score: 0, level: 0, mode: 'play', modeT: 0, time: 0, in: {}, sfx: [], ents: [], L: null, P: null, boss: null, cam: 0, shake: 0, cp: null, inBoss: false, arenaT: 0, noHurt: false };
+  return { char: char || 'harry', lives: 3, stars: 0, score: 0, level: 0, mode: 'play', modeT: 0, time: 0, in: {}, sfx: [], ents: [], L: null, P: null, boss: null, cam: 0, shake: 0, flash: 0, bump: 0, cp: null, inBoss: false, arenaT: 0, noHurt: false };
 }
 function mkPlayer(x, y) { return { x, y, w: 10, h: 20, vx: 0, vy: 0, dir: 1, onGround: false, onOneWay: false, carry: null, hide: false, duck: false, inv: 0, hurtT: 0, hp: 3, liftT: 0, throwT: 0, drop: 0, dead: 0, walk: 0 }; }
 function register(L, c) { const tx = Math.round(c.x / T), ty = Math.round(c.y / T); c.x = tx * T; c.y = ty * T; if (ty >= 0 && ty < L.h && tx >= 0 && tx < L.w) L.crateAt[ty * L.w + tx] = c; }
@@ -100,8 +100,11 @@ function enterBoss(G) {
   G.inBoss = true; G.boss = mkBoss(def.boss); G.mode = 'bossintro'; G.modeT = 0; G.arenaT = 0;
 }
 const sfx = (G, n) => G.sfx.push(n);
-function fx(G, type, x, y, vx, vy, life) { G.ents.push({ kind: 'fx', type, x, y, vx: vx || 0, vy: vy || 0, t: 0, life: life || 18, w: 0, h: 0 }); }
-function burst(G, x, y) { for (let i = 0; i < 5; i++) fx(G, 'chip', x + 8, y + 8, (rnd() * 2 - 1) * 1.8, -1 - rnd() * 2.4, 26); }
+function fx(G, type, x, y, vx, vy, life) { const e = { kind: 'fx', type, x, y, vx: vx || 0, vy: vy || 0, t: 0, life: life || 18, w: 0, h: 0, grav: 0 }; G.ents.push(e); return e; }
+function stepFx(G) { for (const e of G.ents) if (e.kind === 'fx' && !e.dead) { e.t++; e.x += e.vx; e.y += e.vy; e.vy += e.grav; if (e.t >= e.life) e.dead = true; } }
+function dust(G, x, y, n) { for (let i = 0; i < (n || 2); i++) fx(G, 'dust', x - 4 + (i ? 6 : -6), y - 6, i ? 0.5 : -0.5, -0.15, 15); }
+function popup(G, x, y, text) { const p = fx(G, 'pop', x, y, 0, -0.55, 44); p.text = String(text); }
+function burst(G, x, y) { for (let i = 0; i < 8; i++) fx(G, ['chip', 'chip2', 'chip', 'chip3'][i % 4], x + 3 + rnd() * 10, y + 3 + rnd() * 10, (rnd() * 2 - 1) * 2, -1 - rnd() * 2.8, 32).grav = 0.2; fx(G, 'pow', x, y, 0, 0, 8); }
 function addScore(G, n) { G.score += n; }
 function addStar(G) { G.stars++; addScore(G, 50); if (G.stars >= 50) { G.stars -= 50; G.lives++; sfx(G, 'life'); } }
 
@@ -109,12 +112,12 @@ function addStar(G) { G.stars++; addScore(G, 50); if (G.stars >= 50) { G.stars -
 function hurtPlayer(G, fromX) {
   const P = G.P; if (P.inv > 0 || P.dead || G.noHurt) return;
   if (P.carry) { burst(G, P.carry.x, P.carry.y); P.carry.dead = true; P.carry = null; }
-  P.hp--; P.inv = 110; P.hurtT = 20; P.vx = (fromX > P.x + P.w / 2 ? -1 : 1) * 1.5; P.vy = -2.8; P.onGround = false;
+  P.hp--; P.inv = 110; P.hurtT = 20; fx(G, 'pow', P.x + P.w / 2 - 8, P.y + 2, 0, 0, 8); P.vx = (fromX > P.x + P.w / 2 ? -1 : 1) * 1.5; P.vy = -2.8; P.onGround = false;
   if (P.hp <= 0) killPlayer(G); else sfx(G, 'hurt');
 }
 function killPlayer(G) {
   const P = G.P; if (P.dead) return; if (P.carry) { P.carry.dead = true; P.carry = null; }
-  P.dead = 1; P.hp = 0; P.vy = -4.6; P.vx = 0; G.mode = 'dead'; G.modeT = 0; sfx(G, 'die');
+  P.dead = 1; P.hp = 0; P.vy = -4.6; P.vx = 0; G.mode = 'dead'; G.modeT = 0; sfx(G, 'die'); if (G.boss && G.boss.type === 'morok') sfx(G, 'laugh');
 }
 function respawn(G) {
   G.lives--; if (G.lives < 0) { G.mode = 'gameover'; return; }
@@ -142,7 +145,7 @@ function throwObj(G) {
 function updatePlayer(G) {
   const P = G.P, I = G.in, L = G.L;
   if (P.inv > 0) P.inv--; if (P.liftT > 0) P.liftT--; if (P.throwT > 0) P.throwT--; if (P.drop > 0) P.drop--;
-  const heavy = !!(P.carry && P.carry.heavy), stunned = P.hurtT > 0;
+  const heavy = !!(P.carry && P.carry.heavy), stunned = P.hurtT > 0, wasGround = P.onGround, vy0 = P.vy;
   if (stunned) P.hurtT--;
   P.hide = !!(P.carry && !heavy && I.down && P.onGround && !stunned);
   P.duck = !P.carry && !!I.down && P.onGround && !stunned;
@@ -151,12 +154,13 @@ function updatePlayer(G) {
     else { const d = (I.right ? 1 : 0) - (I.left ? 1 : 0); P.vx = d * (heavy ? 0.85 : 1.4); if (d) { P.dir = d; P.walk++; } else P.walk = 0; }
     if (I.aP && P.onGround) {
       if (I.down && P.onOneWay) { P.drop = 10; P.onGround = false; }
-      else if (!P.hide) { P.vy = heavy ? -3.9 : -5.1; P.onGround = false; sfx(G, 'jump'); }
+      else if (!P.hide) { P.vy = heavy ? -3.9 : -5.1; P.onGround = false; sfx(G, 'jump'); dust(G, P.x + P.w / 2, P.y + P.h, 2); }
     }
     if (!I.a && P.vy < -1.6 && !P.onGround) P.vy = -1.6;
   }
   P.vy = Math.min(P.vy + GRAV, MAXFALL);
   moveX(L, P); moveY(L, P, P.drop > 0);
+  if (!wasGround && P.onGround && vy0 > 2.4) { dust(G, P.x + P.w / 2, P.y + P.h, 2); sfx(G, 'land'); }
   if (P.x < 0) P.x = 0; if (P.x > L.w * T - P.w) P.x = L.w * T - P.w;
   if (I.bP && !stunned) { if (P.carry) throwObj(G); else tryLift(G); }
   if (P.carry) { const c = P.carry; c.x = P.x + P.w / 2 - 8; c.y = P.hide ? P.y + P.h - 16 : P.y - c.h + 1 + P.liftT; }
@@ -165,7 +169,7 @@ function updatePlayer(G) {
   for (const px of [P.x + 2, P.x + P.w - 2]) { const tx = Math.floor(px / T); if (tx >= 0 && tx < L.w && fy >= 0 && fy < L.h && L.tiles[fy][tx] === '^') hurtPlayer(G, P.x + P.dir * 8); }
   if (P.y > VH + 24) killPlayer(G);
   /* фонари-сохранения, дверь */
-  for (const c of L.checkpoints) if (!c.on && P.x + P.w > c.x + 4) { c.on = true; G.cp = { x: c.x + 3, y: c.y + 32 - 20 }; sfx(G, 'check'); }
+  for (const c of L.checkpoints) if (!c.on && P.x + P.w > c.x + 4) { c.on = true; G.cp = { x: c.x + 3, y: c.y + 32 - 20 }; sfx(G, 'check'); for (let i = 0; i < 6; i++) fx(G, 'spark', c.x + 4, c.y + 4, Math.cos(i) * 1.2, Math.sin(i) * 1.2 - 0.4, 18); popup(G, c.x + 8, c.y - 8, 'СОХРАНЕНО'); }
   if (L.door && !G.inBoss && P.onGround && overlap(P, L.door) && G.mode === 'play') { G.mode = 'door'; G.modeT = 0; sfx(G, 'door'); }
 }
 
@@ -174,14 +178,16 @@ function breakCrate(G, c) { c.dead = true; burst(G, c.x, c.y); sfx(G, 'break'); 
 function hitEnemy(G, e, dmg, vx) {
   if (e.flash > 0 && e.hp > 0 && e.kind === 'boss') return false;
   e.hp -= dmg; e.flash = 10;
-  if (e.hp <= 0) { e.dead = true; fx(G, 'poof', e.x + e.w / 2 - 8, e.y + e.h / 2 - 8, 0, 0, 18); addScore(G, ENEMY[e.type].score); sfx(G, 'hit');
+  if (e.hp <= 0) { e.dead = true; const cx = e.x + e.w / 2, cy = e.y + e.h / 2; fx(G, 'pow', cx - 8, cy - 8, 0, 0, 10);
+    if (e.type === 'ghost') fx(G, 'poof', cx - 8, cy - 8, 0, 0, 18); else { const c = fx(G, 'corpse', e.x, e.y, (vx ? sign(vx) : (rnd() < 0.5 ? -1 : 1)) * 1.3, -3.4, 90); c.grav = 0.22; c.etype = e.type; c.dir = e.dir; c.w = e.w; c.h = e.h; }
+    popup(G, cx, e.y - 6, ENEMY[e.type].score); addScore(G, ENEMY[e.type].score); sfx(G, 'hit');
     if (rnd() < 0.3) G.ents.push({ kind: 'item', type: 'star', x: e.x + e.w / 2 - 4, y: e.y, w: 8, h: 8, vx: 0, vy: -2.6, float: false, t: 0 }); }
-  else sfx(G, 'clang');
+  else { e.white = 6; sfx(G, 'clang'); }
   return true;
 }
 function hitBoss(G, dmg) {
   const B = G.boss; if (!B || !B.vuln || B.flash > 0 || B.hp <= 0) return false;
-  B.hp -= 1; B.flash = 34; sfx(G, 'bosshit'); addScore(G, 200);
+  B.hp -= 1; B.flash = 34; B.white = 7; G.shake = 5; sfx(G, 'bosshit'); addScore(G, 200); popup(G, B.x + B.w / 2, B.y - 4, 200); fx(G, 'pow', B.x + B.w / 2 - 8, B.y + B.h / 2 - 8, 0, 0, 10);
   if (B.type === 'morok' && B.hp > 0) { B.st = 'vanish'; B.st_t = 0; B.vuln = false; }
   if (B.hp <= 0) { G.mode = 'bossdead'; G.modeT = 0; B.vuln = false; G.ents = G.ents.filter(e => e.kind !== 'shot' && e.kind !== 'enemy'); addScore(G, 5000); sfx(G, 'bossdie'); }
   return true;
@@ -202,7 +208,7 @@ function updateCrate(G, c) {
     c.vy = Math.min(c.vy + GRAV, MAXFALL); c.y += c.vy;
     const tx = Math.round(c.x / T), ty = Math.floor((c.y + 16) / T);
     if (overlap(c, P) && c.y < P.y) { breakCrate(G, c); return; }
-    if (c.y >= 0 && solid(L, tx, ty)) { c.y = (ty - 1) * T; c.vy = 0; c.state = 'rest'; register(L, c); sfx(G, 'thud'); }
+    if (c.y >= 0 && solid(L, tx, ty)) { c.y = (ty - 1) * T; c.vy = 0; c.state = 'rest'; register(L, c); sfx(G, 'thud'); dust(G, c.x + 8, c.y + 16, 2); }
     if (c.y > VH + 40) c.dead = true;
   } else if (c.state === 'thrown') {
     if (c.grav) c.vy = Math.min(c.vy + GRAV, 6);
@@ -225,7 +231,7 @@ function updateItem(G, it) {
   if (overlap(P, it) && !P.dead && (it.float || it.t > 12)) {
     it.dead = true;
     if (it.type === 'star') { addStar(G); sfx(G, 'star'); } else if (it.type === 'heart') { P.hp = Math.min(3, P.hp + 1); sfx(G, 'heart'); addScore(G, 100); } else { G.lives++; sfx(G, 'life'); }
-    fx(G, 'spark', it.x, it.y, 0, -0.5, 14);
+    for (const [vx, vy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) fx(G, 'spark', it.x, it.y, vx * 0.9, vy * 0.9, 12); G.bump = 12;
   }
 }
 function shot(G, x, y, vx, vy, o) { const s = Object.assign({ kind: 'shot', x, y, w: 6, h: 6, vx, vy, grav: false, sprite: 'fire', life: 320, t: 0 }, o || {}); G.ents.push(s); return s; }
@@ -238,7 +244,7 @@ function updateShot(G, s) {
 
 /* ---------- Враги ---------- */
 function updateEnemy(G, e) {
-  const L = G.L, P = G.P; e.t++; if (e.flash > 0) e.flash--;
+  const L = G.L, P = G.P; e.t++; if (e.flash > 0) e.flash--; if (e.white > 0) e.white--;
   const dx = (P.x + P.w / 2) - (e.x + e.w / 2), adx = Math.abs(dx);
   switch (e.type) {
     case 'armor': case 'mini': {
@@ -286,7 +292,7 @@ function mkBoss(type) {
 }
 const MOROK_SLOTS = [[38, 72], [119, 58], [200, 72], [22, FLOOR - 28], [216, FLOOR - 28]];
 function updateBoss(G) {
-  const B = G.boss, P = G.P; B.t++; if (B.flash > 0) B.flash--;
+  const B = G.boss, P = G.P; B.t++; if (B.flash > 0) B.flash--; if (B.white > 0) B.white--;
   const pcx = P.x + P.w / 2;
   switch (B.type) {
     case 'pumpkin': {
@@ -319,7 +325,9 @@ function updateBoss(G) {
       break; }
     case 'morok': {
       const p2 = B.hp <= 5; B.st_t++;
-      if (B.st === 'hidden') { B.vis = false; B.vuln = false; if (B.st_t > (p2 ? 34 : 50)) { let s; do { s = Math.floor(rnd() * (p2 ? 5 : 3)); } while (s === B.slot); B.slot = s; B.x = MOROK_SLOTS[s][0]; B.y = MOROK_SLOTS[s][1]; B.st = 'appear'; B.st_t = 0; B.dir = B.x < pcx ? 1 : -1; sfx(G, 'warp'); } }
+      if (B.st === 'hidden') { B.vis = false; B.vuln = false; B.wait = p2 ? 34 : 50;
+        if (B.next === undefined || B.next === B.slot) { let s; do { s = Math.floor(rnd() * (p2 ? 5 : 3)); } while (s === B.slot); B.next = s; }
+        if (B.st_t > B.wait) { const s = B.next; B.slot = s; B.x = MOROK_SLOTS[s][0]; B.y = MOROK_SLOTS[s][1]; B.st = 'appear'; B.st_t = 0; B.dir = B.x < pcx ? 1 : -1; sfx(G, 'warp'); if (B.n % 2 === 1) sfx(G, 'laugh'); } }
       else if (B.st === 'appear') { B.vis = true; if (B.st_t > 24) { B.st = 'cast'; B.st_t = 0; B.vuln = true; B.cast = (B.n++ % 3 === 2) ? 'wave' : 'sparks'; } }
       else if (B.st === 'cast') {
         let done = false;
@@ -344,7 +352,7 @@ function stepWorld(G) {
     else if (e.kind === 'enemy') { if (Math.abs(e.x - camC) < 210) updateEnemy(G, e); }
     else if (e.kind === 'item') updateItem(G, e);
     else if (e.kind === 'shot') updateShot(G, e);
-    else if (e.kind === 'fx') { e.t++; e.x += e.vx; e.y += e.vy; if (e.type === 'chip') e.vy += 0.2; if (e.t >= e.life) e.dead = true; }
+    else if (e.kind === 'fx') { e.t++; e.x += e.vx; e.y += e.vy; e.vy += e.grav; if (e.t >= e.life) e.dead = true; }
   }
   if (G.boss && G.mode === 'boss') updateBoss(G);
   /* столкновения героя */
@@ -376,13 +384,15 @@ function stepWorld(G) {
 const KEYS = ['left', 'right', 'up', 'down', 'a', 'b'];
 function tick(G, inp) {
   const I = G.in; for (const k of KEYS) { I[k + 'P'] = !!inp[k] && !I[k]; I[k] = !!inp[k]; }
-  G.time++; if (G.shake > 0) G.shake--;
+  G.time++; if (G.shake > 0) G.shake--; if (G.flash > 0) G.flash--; if (G.bump > 0) G.bump--;
   switch (G.mode) {
     case 'play': case 'boss': stepWorld(G); break;
     case 'bossintro': if (++G.modeT > 110) { G.mode = 'boss'; G.modeT = 0; } break;
-    case 'dead': { const P = G.P; P.vy = Math.min(P.vy + GRAV, 6); P.y += P.vy; P.dead++; for (const e of G.ents) if (e.kind === 'fx' && !e.dead) { e.t++; e.x += e.vx; e.y += e.vy; if (e.t >= e.life) e.dead = true; } if (++G.modeT > 100) respawn(G); break; }
-    case 'bossdead': { const B = G.boss; if (G.modeT % 8 === 0 && G.modeT < 110) { fx(G, 'poof', B.x + rnd() * B.w - 8, B.y + rnd() * B.h - 8, 0, 0, 18); sfx(G, 'boom'); G.shake = 4; }
-      for (const e of G.ents) if (e.kind === 'fx' && !e.dead) { e.t++; e.x += e.vx; e.y += e.vy; if (e.t >= e.life) e.dead = true; }
+    case 'dead': { const P = G.P; P.vy = Math.min(P.vy + GRAV, 6); P.y += P.vy; P.dead++; stepFx(G); if (++G.modeT > 100) respawn(G); break; }
+    case 'bossdead': { const B = G.boss, P = G.P; if (P.carry) { P.carry.dead = true; P.carry = null; } P.vx = 0; P.vy = Math.min(P.vy + GRAV, MAXFALL); moveY(G.L, P, false);
+      if (G.modeT % 8 === 0 && G.modeT < 110) { fx(G, G.modeT % 16 ? 'poof' : 'pow', B.x + rnd() * B.w - 8, B.y + rnd() * B.h - 8, 0, 0, 18); sfx(G, 'boom'); G.shake = 4; if (G.modeT % 24 === 0) G.flash = 3; }
+      if (G.modeT === 110) { G.flash = 8; for (let i = 0; i < 10; i++) fx(G, 'spark', B.x + B.w / 2, B.y + B.h / 2, Math.cos(i * 0.63) * 2.2, Math.sin(i * 0.63) * 2.2, 26); popup(G, B.x + B.w / 2, B.y, 5000); }
+      stepFx(G);
       if (G.modeT === 110) B.vis = false; if (++G.modeT > 170) { G.mode = 'clear'; G.modeT = 0; } break; }
     case 'door': if (++G.modeT > 40) enterBoss(G); break;
     default: G.modeT++;

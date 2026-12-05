@@ -34,8 +34,9 @@ h1{font-size:clamp(18px,3vw,30px);color:var(--gold);text-shadow:3px 3px 0 var(--
 ol,ul{margin:0;padding-left:22px}
 li{margin:5px 0}
 .keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0}
-.keys dt{font-family:"Press Start 2P",ui-monospace,monospace;font-size:10px;color:#101018;background:var(--cream);border-radius:4px;padding:5px 7px;align-self:start;white-space:nowrap}
+.keys dt{font-family:"Press Start 2P",ui-monospace,monospace;font-size:10px;color:#101018;background:var(--cream);border-radius:4px;padding:5px 7px;align-self:start;justify-self:start;white-space:nowrap}
 .keys dd{margin:0}
+.new{margin:0;font-size:16px}.card a{color:var(--gold)}
 .note{border-left:4px solid var(--gold2);padding:4px 0 4px 12px;margin:12px 0 0;font-size:15px;color:var(--muted)}
 .shots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
 .shots figure{margin:0}
@@ -53,7 +54,7 @@ footer a{color:inherit}
  <div class="head">
   <img src="{{ICON}}" alt="">
   <div><h1>Сбежавший портрет</h1><p class="lead">8-битный платформер про Гарри Поттера: бегай по Хогвартсу, поднимай сундуки и швыряй их в ожившие доспехи, книги и тыквы. Неофициальная фан-игра со своим сюжетом, графикой и музыкой.</p></div>
-  <div class="dl"><a class="btn" href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/portret.apk">СКАЧАТЬ APK</a><span class="meta">версия 1.0 · {{SIZE}} · Android 7 и новее</span></div>
+  <div class="dl"><a class="btn" href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/portret.apk">СКАЧАТЬ APK</a><span class="meta">версия 1.1 · {{SIZE}} · Android 7 и новее</span></div>
  </div>
 </div></header>
 
@@ -79,6 +80,10 @@ footer a{color:inherit}
     <dt>↓ с сундуком</dt><dd>спрятаться: враг разобьётся о сундук</dd>
    </dl>
    <p class="note">{{VERIFIED}}</p>
+  </article>
+  <article class="card">
+   <h2>Что нового в версии 1.1</h2>
+   <p class="new">Графика перерисована: у героев и врагов тёмный контур, два слоя фона с огнями, свечами и светлячками. Добавлены анимации бега, прыжка, броска и моргания, пыль, искры и очки над побеждённым врагом. Музыка стала длиннее — с припевом, подголоском, эхом и сбивками барабанов; звуков теперь тридцать. Послушать: <a href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/music-preview.mp3">музыка</a>, <a href="https://github.com/araxnid512-design/rubin/raw/ccr-abdf4b07-key8n6/portret/dist/sounds-preview.mp3">звуки</a>.</p>
   </article>
  </div>
 </div></section>

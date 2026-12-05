@@ -351,7 +351,7 @@ function moveY(L, e, drop) {
 
 /* ---------- Игра ---------- */
 function newGame(char) {
-  return { char: char || 'harry', lives: 3, stars: 0, score: 0, level: 0, mode: 'play', modeT: 0, time: 0, in: {}, sfx: [], ents: [], L: null, P: null, boss: null, cam: 0, shake: 0, cp: null, inBoss: false, arenaT: 0, noHurt: false };
+  return { char: char || 'harry', lives: 3, stars: 0, score: 0, level: 0, mode: 'play', modeT: 0, time: 0, in: {}, sfx: [], ents: [], L: null, P: null, boss: null, cam: 0, shake: 0, flash: 0, bump: 0, cp: null, inBoss: false, arenaT: 0, noHurt: false };
 }
 function mkPlayer(x, y) { return { x, y, w: 10, h: 20, vx: 0, vy: 0, dir: 1, onGround: false, onOneWay: false, carry: null, hide: false, duck: false, inv: 0, hurtT: 0, hp: 3, liftT: 0, throwT: 0, drop: 0, dead: 0, walk: 0 }; }
 function register(L, c) { const tx = Math.round(c.x / T), ty = Math.round(c.y / T); c.x = tx * T; c.y = ty * T; if (ty >= 0 && ty < L.h && tx >= 0 && tx < L.w) L.crateAt[ty * L.w + tx] = c; }
@@ -369,8 +369,11 @@ function enterBoss(G) {
   G.inBoss = true; G.boss = mkBoss(def.boss); G.mode = 'bossintro'; G.modeT = 0; G.arenaT = 0;
 }
 const sfx = (G, n) => G.sfx.push(n);
-function fx(G, type, x, y, vx, vy, life) { G.ents.push({ kind: 'fx', type, x, y, vx: vx || 0, vy: vy || 0, t: 0, life: life || 18, w: 0, h: 0 }); }
-function burst(G, x, y) { for (let i = 0; i < 5; i++) fx(G, 'chip', x + 8, y + 8, (rnd() * 2 - 1) * 1.8, -1 - rnd() * 2.4, 26); }
+function fx(G, type, x, y, vx, vy, life) { const e = { kind: 'fx', type, x, y, vx: vx || 0, vy: vy || 0, t: 0, life: life || 18, w: 0, h: 0, grav: 0 }; G.ents.push(e); return e; }
+function stepFx(G) { for (const e of G.ents) if (e.kind === 'fx' && !e.dead) { e.t++; e.x += e.vx; e.y += e.vy; e.vy += e.grav; if (e.t >= e.life) e.dead = true; } }
+function dust(G, x, y, n) { for (let i = 0; i < (n || 2); i++) fx(G, 'dust', x - 4 + (i ? 6 : -6), y - 6, i ? 0.5 : -0.5, -0.15, 15); }
+function popup(G, x, y, text) { const p = fx(G, 'pop', x, y, 0, -0.55, 44); p.text = String(text); }
+function burst(G, x, y) { for (let i = 0; i < 8; i++) fx(G, ['chip', 'chip2', 'chip', 'chip3'][i % 4], x + 3 + rnd() * 10, y + 3 + rnd() * 10, (rnd() * 2 - 1) * 2, -1 - rnd() * 2.8, 32).grav = 0.2; fx(G, 'pow', x, y, 0, 0, 8); }
 function addScore(G, n) { G.score += n; }
 function addStar(G) { G.stars++; addScore(G, 50); if (G.stars >= 50) { G.stars -= 50; G.lives++; sfx(G, 'life'); } }
 
@@ -378,12 +381,12 @@ function addStar(G) { G.stars++; addScore(G, 50); if (G.stars >= 50) { G.stars -
 function hurtPlayer(G, fromX) {
   const P = G.P; if (P.inv > 0 || P.dead || G.noHurt) return;
   if (P.carry) { burst(G, P.carry.x, P.carry.y); P.carry.dead = true; P.carry = null; }
-  P.hp--; P.inv = 110; P.hurtT = 20; P.vx = (fromX > P.x + P.w / 2 ? -1 : 1) * 1.5; P.vy = -2.8; P.onGround = false;
+  P.hp--; P.inv = 110; P.hurtT = 20; fx(G, 'pow', P.x + P.w / 2 - 8, P.y + 2, 0, 0, 8); P.vx = (fromX > P.x + P.w / 2 ? -1 : 1) * 1.5; P.vy = -2.8; P.onGround = false;
   if (P.hp <= 0) killPlayer(G); else sfx(G, 'hurt');
 }
 function killPlayer(G) {
   const P = G.P; if (P.dead) return; if (P.carry) { P.carry.dead = true; P.carry = null; }
-  P.dead = 1; P.hp = 0; P.vy = -4.6; P.vx = 0; G.mode = 'dead'; G.modeT = 0; sfx(G, 'die');
+  P.dead = 1; P.hp = 0; P.vy = -4.6; P.vx = 0; G.mode = 'dead'; G.modeT = 0; sfx(G, 'die'); if (G.boss && G.boss.type === 'morok') sfx(G, 'laugh');
 }
 function respawn(G) {
   G.lives--; if (G.lives < 0) { G.mode = 'gameover'; return; }
@@ -411,7 +414,7 @@ function throwObj(G) {
 function updatePlayer(G) {
   const P = G.P, I = G.in, L = G.L;
   if (P.inv > 0) P.inv--; if (P.liftT > 0) P.liftT--; if (P.throwT > 0) P.throwT--; if (P.drop > 0) P.drop--;
-  const heavy = !!(P.carry && P.carry.heavy), stunned = P.hurtT > 0;
+  const heavy = !!(P.carry && P.carry.heavy), stunned = P.hurtT > 0, wasGround = P.onGround, vy0 = P.vy;
   if (stunned) P.hurtT--;
   P.hide = !!(P.carry && !heavy && I.down && P.onGround && !stunned);
   P.duck = !P.carry && !!I.down && P.onGround && !stunned;
@@ -420,12 +423,13 @@ function updatePlayer(G) {
     else { const d = (I.right ? 1 : 0) - (I.left ? 1 : 0); P.vx = d * (heavy ? 0.85 : 1.4); if (d) { P.dir = d; P.walk++; } else P.walk = 0; }
     if (I.aP && P.onGround) {
       if (I.down && P.onOneWay) { P.drop = 10; P.onGround = false; }
-      else if (!P.hide) { P.vy = heavy ? -3.9 : -5.1; P.onGround = false; sfx(G, 'jump'); }
+      else if (!P.hide) { P.vy = heavy ? -3.9 : -5.1; P.onGround = false; sfx(G, 'jump'); dust(G, P.x + P.w / 2, P.y + P.h, 2); }
     }
     if (!I.a && P.vy < -1.6 && !P.onGround) P.vy = -1.6;
   }
   P.vy = Math.min(P.vy + GRAV, MAXFALL);
   moveX(L, P); moveY(L, P, P.drop > 0);
+  if (!wasGround && P.onGround && vy0 > 2.4) { dust(G, P.x + P.w / 2, P.y + P.h, 2); sfx(G, 'land'); }
   if (P.x < 0) P.x = 0; if (P.x > L.w * T - P.w) P.x = L.w * T - P.w;
   if (I.bP && !stunned) { if (P.carry) throwObj(G); else tryLift(G); }
   if (P.carry) { const c = P.carry; c.x = P.x + P.w / 2 - 8; c.y = P.hide ? P.y + P.h - 16 : P.y - c.h + 1 + P.liftT; }
@@ -434,7 +438,7 @@ function updatePlayer(G) {
   for (const px of [P.x + 2, P.x + P.w - 2]) { const tx = Math.floor(px / T); if (tx >= 0 && tx < L.w && fy >= 0 && fy < L.h && L.tiles[fy][tx] === '^') hurtPlayer(G, P.x + P.dir * 8); }
   if (P.y > VH + 24) killPlayer(G);
   /* фонари-сохранения, дверь */
-  for (const c of L.checkpoints) if (!c.on && P.x + P.w > c.x + 4) { c.on = true; G.cp = { x: c.x + 3, y: c.y + 32 - 20 }; sfx(G, 'check'); }
+  for (const c of L.checkpoints) if (!c.on && P.x + P.w > c.x + 4) { c.on = true; G.cp = { x: c.x + 3, y: c.y + 32 - 20 }; sfx(G, 'check'); for (let i = 0; i < 6; i++) fx(G, 'spark', c.x + 4, c.y + 4, Math.cos(i) * 1.2, Math.sin(i) * 1.2 - 0.4, 18); popup(G, c.x + 8, c.y - 8, 'СОХРАНЕНО'); }
   if (L.door && !G.inBoss && P.onGround && overlap(P, L.door) && G.mode === 'play') { G.mode = 'door'; G.modeT = 0; sfx(G, 'door'); }
 }
 
@@ -443,14 +447,16 @@ function breakCrate(G, c) { c.dead = true; burst(G, c.x, c.y); sfx(G, 'break'); 
 function hitEnemy(G, e, dmg, vx) {
   if (e.flash > 0 && e.hp > 0 && e.kind === 'boss') return false;
   e.hp -= dmg; e.flash = 10;
-  if (e.hp <= 0) { e.dead = true; fx(G, 'poof', e.x + e.w / 2 - 8, e.y + e.h / 2 - 8, 0, 0, 18); addScore(G, ENEMY[e.type].score); sfx(G, 'hit');
+  if (e.hp <= 0) { e.dead = true; const cx = e.x + e.w / 2, cy = e.y + e.h / 2; fx(G, 'pow', cx - 8, cy - 8, 0, 0, 10);
+    if (e.type === 'ghost') fx(G, 'poof', cx - 8, cy - 8, 0, 0, 18); else { const c = fx(G, 'corpse', e.x, e.y, (vx ? sign(vx) : (rnd() < 0.5 ? -1 : 1)) * 1.3, -3.4, 90); c.grav = 0.22; c.etype = e.type; c.dir = e.dir; c.w = e.w; c.h = e.h; }
+    popup(G, cx, e.y - 6, ENEMY[e.type].score); addScore(G, ENEMY[e.type].score); sfx(G, 'hit');
     if (rnd() < 0.3) G.ents.push({ kind: 'item', type: 'star', x: e.x + e.w / 2 - 4, y: e.y, w: 8, h: 8, vx: 0, vy: -2.6, float: false, t: 0 }); }
-  else sfx(G, 'clang');
+  else { e.white = 6; sfx(G, 'clang'); }
   return true;
 }
 function hitBoss(G, dmg) {
   const B = G.boss; if (!B || !B.vuln || B.flash > 0 || B.hp <= 0) return false;
-  B.hp -= 1; B.flash = 34; sfx(G, 'bosshit'); addScore(G, 200);
+  B.hp -= 1; B.flash = 34; B.white = 7; G.shake = 5; sfx(G, 'bosshit'); addScore(G, 200); popup(G, B.x + B.w / 2, B.y - 4, 200); fx(G, 'pow', B.x + B.w / 2 - 8, B.y + B.h / 2 - 8, 0, 0, 10);
   if (B.type === 'morok' && B.hp > 0) { B.st = 'vanish'; B.st_t = 0; B.vuln = false; }
   if (B.hp <= 0) { G.mode = 'bossdead'; G.modeT = 0; B.vuln = false; G.ents = G.ents.filter(e => e.kind !== 'shot' && e.kind !== 'enemy'); addScore(G, 5000); sfx(G, 'bossdie'); }
   return true;
@@ -471,7 +477,7 @@ function updateCrate(G, c) {
     c.vy = Math.min(c.vy + GRAV, MAXFALL); c.y += c.vy;
     const tx = Math.round(c.x / T), ty = Math.floor((c.y + 16) / T);
     if (overlap(c, P) && c.y < P.y) { breakCrate(G, c); return; }
-    if (c.y >= 0 && solid(L, tx, ty)) { c.y = (ty - 1) * T; c.vy = 0; c.state = 'rest'; register(L, c); sfx(G, 'thud'); }
+    if (c.y >= 0 && solid(L, tx, ty)) { c.y = (ty - 1) * T; c.vy = 0; c.state = 'rest'; register(L, c); sfx(G, 'thud'); dust(G, c.x + 8, c.y + 16, 2); }
     if (c.y > VH + 40) c.dead = true;
   } else if (c.state === 'thrown') {
     if (c.grav) c.vy = Math.min(c.vy + GRAV, 6);
@@ -494,7 +500,7 @@ function updateItem(G, it) {
   if (overlap(P, it) && !P.dead && (it.float || it.t > 12)) {
     it.dead = true;
     if (it.type === 'star') { addStar(G); sfx(G, 'star'); } else if (it.type === 'heart') { P.hp = Math.min(3, P.hp + 1); sfx(G, 'heart'); addScore(G, 100); } else { G.lives++; sfx(G, 'life'); }
-    fx(G, 'spark', it.x, it.y, 0, -0.5, 14);
+    for (const [vx, vy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) fx(G, 'spark', it.x, it.y, vx * 0.9, vy * 0.9, 12); G.bump = 12;
   }
 }
 function shot(G, x, y, vx, vy, o) { const s = Object.assign({ kind: 'shot', x, y, w: 6, h: 6, vx, vy, grav: false, sprite: 'fire', life: 320, t: 0 }, o || {}); G.ents.push(s); return s; }
@@ -507,7 +513,7 @@ function updateShot(G, s) {
 
 /* ---------- Враги ---------- */
 function updateEnemy(G, e) {
-  const L = G.L, P = G.P; e.t++; if (e.flash > 0) e.flash--;
+  const L = G.L, P = G.P; e.t++; if (e.flash > 0) e.flash--; if (e.white > 0) e.white--;
   const dx = (P.x + P.w / 2) - (e.x + e.w / 2), adx = Math.abs(dx);
   switch (e.type) {
     case 'armor': case 'mini': {
@@ -555,7 +561,7 @@ function mkBoss(type) {
 }
 const MOROK_SLOTS = [[38, 72], [119, 58], [200, 72], [22, FLOOR - 28], [216, FLOOR - 28]];
 function updateBoss(G) {
-  const B = G.boss, P = G.P; B.t++; if (B.flash > 0) B.flash--;
+  const B = G.boss, P = G.P; B.t++; if (B.flash > 0) B.flash--; if (B.white > 0) B.white--;
   const pcx = P.x + P.w / 2;
   switch (B.type) {
     case 'pumpkin': {
@@ -588,7 +594,9 @@ function updateBoss(G) {
       break; }
     case 'morok': {
       const p2 = B.hp <= 5; B.st_t++;
-      if (B.st === 'hidden') { B.vis = false; B.vuln = false; if (B.st_t > (p2 ? 34 : 50)) { let s; do { s = Math.floor(rnd() * (p2 ? 5 : 3)); } while (s === B.slot); B.slot = s; B.x = MOROK_SLOTS[s][0]; B.y = MOROK_SLOTS[s][1]; B.st = 'appear'; B.st_t = 0; B.dir = B.x < pcx ? 1 : -1; sfx(G, 'warp'); } }
+      if (B.st === 'hidden') { B.vis = false; B.vuln = false; B.wait = p2 ? 34 : 50;
+        if (B.next === undefined || B.next === B.slot) { let s; do { s = Math.floor(rnd() * (p2 ? 5 : 3)); } while (s === B.slot); B.next = s; }
+        if (B.st_t > B.wait) { const s = B.next; B.slot = s; B.x = MOROK_SLOTS[s][0]; B.y = MOROK_SLOTS[s][1]; B.st = 'appear'; B.st_t = 0; B.dir = B.x < pcx ? 1 : -1; sfx(G, 'warp'); if (B.n % 2 === 1) sfx(G, 'laugh'); } }
       else if (B.st === 'appear') { B.vis = true; if (B.st_t > 24) { B.st = 'cast'; B.st_t = 0; B.vuln = true; B.cast = (B.n++ % 3 === 2) ? 'wave' : 'sparks'; } }
       else if (B.st === 'cast') {
         let done = false;
@@ -613,7 +621,7 @@ function stepWorld(G) {
     else if (e.kind === 'enemy') { if (Math.abs(e.x - camC) < 210) updateEnemy(G, e); }
     else if (e.kind === 'item') updateItem(G, e);
     else if (e.kind === 'shot') updateShot(G, e);
-    else if (e.kind === 'fx') { e.t++; e.x += e.vx; e.y += e.vy; if (e.type === 'chip') e.vy += 0.2; if (e.t >= e.life) e.dead = true; }
+    else if (e.kind === 'fx') { e.t++; e.x += e.vx; e.y += e.vy; e.vy += e.grav; if (e.t >= e.life) e.dead = true; }
   }
   if (G.boss && G.mode === 'boss') updateBoss(G);
   /* столкновения героя */
@@ -645,13 +653,15 @@ function stepWorld(G) {
 const KEYS = ['left', 'right', 'up', 'down', 'a', 'b'];
 function tick(G, inp) {
   const I = G.in; for (const k of KEYS) { I[k + 'P'] = !!inp[k] && !I[k]; I[k] = !!inp[k]; }
-  G.time++; if (G.shake > 0) G.shake--;
+  G.time++; if (G.shake > 0) G.shake--; if (G.flash > 0) G.flash--; if (G.bump > 0) G.bump--;
   switch (G.mode) {
     case 'play': case 'boss': stepWorld(G); break;
     case 'bossintro': if (++G.modeT > 110) { G.mode = 'boss'; G.modeT = 0; } break;
-    case 'dead': { const P = G.P; P.vy = Math.min(P.vy + GRAV, 6); P.y += P.vy; P.dead++; for (const e of G.ents) if (e.kind === 'fx' && !e.dead) { e.t++; e.x += e.vx; e.y += e.vy; if (e.t >= e.life) e.dead = true; } if (++G.modeT > 100) respawn(G); break; }
-    case 'bossdead': { const B = G.boss; if (G.modeT % 8 === 0 && G.modeT < 110) { fx(G, 'poof', B.x + rnd() * B.w - 8, B.y + rnd() * B.h - 8, 0, 0, 18); sfx(G, 'boom'); G.shake = 4; }
-      for (const e of G.ents) if (e.kind === 'fx' && !e.dead) { e.t++; e.x += e.vx; e.y += e.vy; if (e.t >= e.life) e.dead = true; }
+    case 'dead': { const P = G.P; P.vy = Math.min(P.vy + GRAV, 6); P.y += P.vy; P.dead++; stepFx(G); if (++G.modeT > 100) respawn(G); break; }
+    case 'bossdead': { const B = G.boss, P = G.P; if (P.carry) { P.carry.dead = true; P.carry = null; } P.vx = 0; P.vy = Math.min(P.vy + GRAV, MAXFALL); moveY(G.L, P, false);
+      if (G.modeT % 8 === 0 && G.modeT < 110) { fx(G, G.modeT % 16 ? 'poof' : 'pow', B.x + rnd() * B.w - 8, B.y + rnd() * B.h - 8, 0, 0, 18); sfx(G, 'boom'); G.shake = 4; if (G.modeT % 24 === 0) G.flash = 3; }
+      if (G.modeT === 110) { G.flash = 8; for (let i = 0; i < 10; i++) fx(G, 'spark', B.x + B.w / 2, B.y + B.h / 2, Math.cos(i * 0.63) * 2.2, Math.sin(i * 0.63) * 2.2, 26); popup(G, B.x + B.w / 2, B.y, 5000); }
+      stepFx(G);
       if (G.modeT === 110) B.vis = false; if (++G.modeT > 170) { G.mode = 'clear'; G.modeT = 0; } break; }
     case 'door': if (++G.modeT > 40) enterBoss(G); break;
     default: G.modeT++;
@@ -662,71 +672,115 @@ root.GAME = { T, VW, VH, ROWS, FLOOR, ENEMY, LEVELS: D.LEVELS, newGame, startLev
 })(typeof globalThis !== 'undefined' ? globalThis : window);
 
 /* Пиксельная графика «Сбежавшего портрета». Всё нарисовано здесь же: мелкие спрайты — «буквенными» картинками,
-   крупные (боссы, плитки, фоны) — кодом. Чужих картинок нет. */
+   крупные (боссы, плитки, фоны) — кодом. У героев, врагов и предметов тёмный контур, фоны — в два слоя. Чужих картинок нет. */
 (function (root) {
 'use strict';
 const PAL = { k: '#101018', w: '#fcfcfc', s: '#fcc8a0', S: '#d08858', r: '#d82800', R: '#881400', y: '#f8b800', Y: '#ac7c00', g: '#38b028', G: '#0c5c0c', l: '#b8f818',
   b: '#3cbcfc', B: '#0058f8', n: '#1c2050', N: '#4450a0', p: '#9878f8', P: '#4428bc', o: '#e45c10', O: '#7c3c00', e: '#c4c4cc', E: '#7c7c8c', d: '#3c3c50', t: '#fca044', T: '#ac5c1c', m: '#f878f8', c: '#58f8d8', v: '#5c1c34' };
-const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
 function ascii(rows) { const w = Math.max.apply(null, rows.map(r => r.length)), [c, x] = mk(w, rows.length); rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const col = PAL[r[i]]; if (col) { x.fillStyle = col; x.fillRect(i, j, 1, 1); } } }); return c; }
 function flip(c) { const [f, x] = mk(c.width, c.height); x.translate(c.width, 0); x.scale(-1, 1); x.drawImage(c, 0, 0); return f; }
+function rot(c) { const [f, x] = mk(c.height, c.width); x.translate(c.height, 0); x.rotate(Math.PI / 2); x.drawImage(c, 0, 0); return f; }
+/* тёмный контур в 1 пиксель вокруг спрайта: фигурка читается на любом фоне */
+function outline(c, col) {
+  const w = c.width + 2, h = c.height + 2, [o, x] = mk(w, h); x.drawImage(c, 1, 1); const im = x.getImageData(0, 0, w, h), d = im.data, src = new Uint8ClampedArray(d);
+  const a = (i, j) => i < 0 || j < 0 || i >= w || j >= h ? 0 : src[(j * w + i) * 4 + 3], rgb = [parseInt(col.substr(1, 2), 16), parseInt(col.substr(3, 2), 16), parseInt(col.substr(5, 2), 16)];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (a(i, j) < 128 && (a(i - 1, j) > 127 || a(i + 1, j) > 127 || a(i, j - 1) > 127 || a(i, j + 1) > 127)) { const k = (j * w + i) * 4; d[k] = rgb[0]; d[k + 1] = rgb[1]; d[k + 2] = rgb[2]; d[k + 3] = 255; }
+  x.putImageData(im, 0, 0); return o;
+}
+function whiten(c) { const [o, x] = mk(c.width, c.height); x.drawImage(c, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fcfcfc'; x.fillRect(0, 0, c.width, c.height); return o; }
 const R = (x, col, a, b, w, h) => { x.fillStyle = col; x.fillRect(a, b, w, h); };
-function ell(x, col, cx, cy, rx, ry) { x.fillStyle = col; for (let j = -ry; j <= ry; j++) { const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (j * j) / (ry * ry + 0.01)))); x.fillRect(cx - hw, cy + j, hw * 2 + 1, 1); } }
+function ell(x, col, cx, cy, rx, ry) { x.fillStyle = col; for (let j = -ry; j <= ry; j++) { const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (j * j) / (ry * ry + 0.01)))); x.fillRect(Math.round(cx - hw), Math.round(cy + j), hw * 2 + 1, 1); } }
 function line(x, col, x0, y0, x1, y1) { x.fillStyle = col; const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1; for (let i = 0; i <= n; i++) x.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), 1, 1); }
 let sd = 99; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
-const S = {}, F = {};
-function add(name, c) { S[name] = c; F[name] = flip(c); return c; }
+const sign = v => v < 0 ? -1 : v > 0 ? 1 : 0;
+const S = {}, F = {}, PAD = {}, W = {};
+function add(name, c, lined) { if (lined) { c = outline(c, PAL.k); PAD[name] = 1; } S[name] = c; F[name] = flip(c); return c; }
+const white = (name, fl) => { const k = name + (fl ? '|f' : ''); return W[k] || (W[k] = whiten((fl ? F : S)[name])); };
 const E16 = '................';
 
-/* ---------- Герои: голова (16×12) + тело (16×12) ---------- */
+/* ---------- Герои: голова (16×12) + тело (16×12) + шарф; кадры собираются в готовые картинки с контуром ---------- */
 const HEADS = {
   harry: ['....kk.kkk.k....', '...kkkkkkkkkk...', '..kkkkkkkkkkkk..', '.kkkkkkkkkkkkk..', '.kkkkkskksyskk..', '.kkkssssssssss..', '.kkseeeeseeees..', '.kkSewkesewkes..', '..kSeeeeseeees..', '..kSsssssssss...', '...SssssrrsS....', '....SSsssSS.....'],
   ron: ['....oooooo......', '..oooooooooo....', '.oooooooooooo...', '.ooooooooooooo..', '.ooooosoossooo..', '.oossssssssss...', '.oosswksswkss...', '.oOsswksswkss...', '..OsSsssssSss...', '..Osssssssss....', '...SsssrrsS.....', '....SSsssSS.....'],
   hermione: ['...OOOOOOOO.....', '.OOOTOOOOTOOO...', 'OOOOOOOOOOOOOO..', 'OOTOOOOOOOOOTOO.', 'OOOOOOsOOssOOOO.', 'OOOOssssssssOOO.', 'OTOsswksswkssOO.', 'OOOsswksswkssOO.', 'OOOSsssssssssO..', 'OTOOssssssssOO..', '.OOOSssrrssOOO..', '.OO.OSSsssSO.O..'],
 };
+/* лица: моргание, испуг, радость — заменой отдельных строк головы */
+const FACES = {
+  harry: { blink: { 7: '.kkSeSSeseSSes..' }, hurt: { 7: '.kkSekwesekwes..', 10: '...SssskkksS....' }, happy: { 9: '..kSssrsssrss...', 10: '...SsssrrrsS....' } },
+  ron: { blink: { 6: '.oossssssssss...', 7: '.oOssSSssSSss...' }, hurt: { 6: '.ooskwssskwss...', 10: '...SsskkksS.....' }, happy: { 9: '..Ossrsssrss....', 10: '...SsssrrsS.....' } },
+  hermione: { blink: { 6: 'OTOssssssssssOO.', 7: 'OOOssSSssSSssOO.' }, hurt: { 6: 'OTOskwssskwssOO.', 10: '.OOOSsskkssOOO..' }, happy: { 9: 'OTOOsrssssrsOO..', 10: '.OOOSssrrssOOO..' } },
+};
 const BODY = {
   idle: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnn...', '..nNnnnnrnnNn...', '..nNnnnnnnnNn...', '..sNnnnnnnnNs...', '...NnnnnnnnN....', '...nnnnnnnnn....', '...nnnnnnnnn....', '..nnnnnnnnnnn...', '...OO....OO.....', '...OOO...OOO....'],
-  run1: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnn...', '.snNnnnnrnnNn...', '..nNnnnnnnnNns..', '...NnnnnnnnN....', '...NnnnnnnnN....', '...nnnnnnnnnn...', '..nnnnnnnnnnn...', '..nnnn...nnnn...', '.OOn......nOO...', '.OO........OOO..'],
-  run2: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnn...', '..nNnnnnrnnNn...', '..sNnnnnnnnNs...', '...NnnnnnnnN....', '...NnnnnnnnN....', '...nnnnnnnnn....', '...nnnnnnnnn....', '....nnnnnnn.....', '....nOOOOn......', '.....OOOOO......'],
+  run0: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnn...', '.snNnnnnrnnNn...', '..nNnnnnnnnNns..', '...NnnnnnnnN....', '...NnnnnnnnN....', '...nnnnnnnnnn...', '..nnnnnnnnnnn...', '..nnnn...nnnn...', '.OOn......nOO...', '.OO........OOO..'],
+  run1: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnn...', '..nNnnnnrnnNn...', '..sNnnnnnnnNs...', '...NnnnnnnnN....', '...NnnnnnnnN....', '...nnnnnnnnn....', '...nnnnnnnnn....', '....nnnnnnn.....', '....nOOOOn......', '.....OOOOO......'],
+  run2: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnn...', '..nNnnnnrnnNns..', '.snNnnnnnnnNn...', '...NnnnnnnnN....', '...NnnnnnnnN....', '..nnnnnnnnnn....', '..nnnnnnnnnnn...', '...nnnn..nnnn...', '..nOO.....nOO...', '..OOO......OO...'],
+  run3: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnn...', '..nNnnnnrnnNn...', '..sNnnnnnnnNs...', '...NnnnnnnnN....', '...NnnnnnnnN....', '...nnnnnnnnn....', '...nnnnnnnnnn...', '....nnnnnnn.....', '.....nOOOOn.....', '.....OOOOO......'],
   jump: ['....ryryryr.....', '.s.nnnnrynnn.s..', '.nnnnnnrynnnnn..', '..nNnnnnrnnNn...', '...NnnnnnnnN....', '...NnnnnnnnN....', '..nnnnnnnnnnn...', '.nnnnnnnnnnnnn..', '.nnnnnn..nnnnn..', '.OOn......nOO...', '.OO.......OO....', E16],
+  fall: ['....ryryryr.....', '.s.nnnnrynnn.s..', '..nnnnnrynnnn...', '..nNnnnnrnnNn...', '.nnNnnnnnnnNnn..', 'nnnNnnnnnnnNnnn.', 'nn.nnnnnnnnn.nn.', '...nnnnnnnnn....', '...nnn...nnn....', '...OO....OO.....', '...OO....OOO....', E16],
+  throw: ['....ryryryr.....', '...nnnnrynnn....', '..nnnnnrynnnnNns', '..nNnnnnrnnNNn..', '..nNnnnnnnnN....', '..sNnnnnnnnN....', '...NnnnnnnnN....', '...nnnnnnnnnn...', '..nnnnnnnnnnn...', '..nnnn...nnnn...', '.OOn......nOO...', '.OO........OOO..'],
   duck: ['...nryryryrn....', '..nnnnnnnnnnn...', '.snnnnnnnnnnns..', '.nnnnnnnnnnnnn..', '..OOO....OOO....', '..OOO....OOO....'],
   arms: ['ss...........ss.', 'nN...........Nn.', 'nN...........Nn.', 'nN...........Nn.', 'nN...........Nn.', 'nN...........Nn.', 'nN...........Nn.', '.n...........n..', '.n...........n..'],
 };
+const TAIL = { down: ['......', '....ry', '....yr', '....ry', '....y.'], a: ['ry....', '.ryr..', '..ryry', '......', '......'], b: ['......', 'ryryry', '......', '......', '......'], up: ['.y....', '.ry...', '..ry..', '...ryr', '......'] };
+const POSES = {
+  idle0: ['idle', '', 0, 'down'], idle1: ['idle', '', 1, 'down'], blink: ['idle', 'blink', 0, 'down'],
+  run0: ['run0', '', 1, 'a'], run1: ['run1', '', 0, 'b'], run2: ['run2', '', 1, 'a'], run3: ['run3', '', 0, 'b'],
+  jump: ['jump', '', 0, 'a'], fall: ['fall', '', 0, 'up'], throw: ['throw', '', 0, 'b'], hurt: ['jump', 'hurt', 0, 'up'], duck: ['duck', '', 0, 'down'], win: ['idle', 'happy', 0, 'a'],
+};
+const HERO = {};
 function buildHeroes() {
-  for (const h in HEADS) add('head_' + h, ascii(HEADS[h]));
-  for (const b in BODY) { add('body_' + b, ascii(BODY[b])); if (b !== 'duck' && b !== 'arms') add('body_' + b + '_c', ascii(BODY[b].map(r => r.replace(/s/g, 'n')))); }
+  const parts = {}; for (const b in BODY) { parts[b] = ascii(BODY[b]); parts[b + '_c'] = ascii(BODY[b].map(r => r.replace(/s/g, 'n'))); } for (const t in TAIL) parts['t_' + t] = ascii(TAIL[t]);
+  for (const ch in HEADS) {
+    const heads = { '': ascii(HEADS[ch]) }; for (const f in FACES[ch]) heads[f] = ascii(HEADS[ch].map((r, i) => FACES[ch][f][i] || r));
+    for (const p in POSES) for (const carry of [0, 1]) {
+      const [body, face, bob, tail] = POSES[p], arms = carry || p === 'win', [c, x] = mk(26, 26);
+      if (body === 'duck') { x.drawImage(parts.t_down, 3, 19); x.drawImage(parts.duck, 5, 19); x.drawImage(heads[face], 5, 8); }
+      else { x.drawImage(parts['t_' + tail], 3, 12 + bob); x.drawImage(parts[body + (arms ? '_c' : '')], 5, 13); x.drawImage(heads[face], 5, 1 + bob); if (arms) x.drawImage(parts.arms, 5, 4 + bob); }
+      const o = outline(c, PAL.k); HERO[ch + '|' + p + '|' + carry] = [o, flip(o)];
+    }
+  }
 }
+/* готовый кадр героя: картинка 28×28, фигурка 16×24 начинается с (6, 2) */
+const hero = (ch, pose, carry, fl) => (HERO[ch + '|' + pose + '|' + (carry ? 1 : 0)] || HERO[ch + '|idle0|0'])[fl ? 1 : 0];
 
 /* ---------- Предметы ---------- */
 const SMALL = {
   crate: ['OOOOOOOOOOOOOOOO', 'OtttttttttttttTO', 'OtTTTTTTTTTTTTTO', 'OYYYYYYYYYYYYYYO', 'OtttttttttttttTO', 'OttttttyytttttTO', 'OtttttyYYyttttTO', 'OtttttyYYyttttTO', 'OTTTTTTyyTTTTTTO', 'OtttttttttttttTO', 'OtttttttttttttTO', 'OYYYYYYYYYYYYYYO', 'OtttttttttttttTO', 'OtTTTTTTTTTTTTTO', 'OTTTTTTTTTTTTTTO', 'OOOOOOOOOOOOOOOO'],
+  chip: ['tT.', 'TO.', '...'], chip2: ['tttt', 'TTTO'], chip3: ['yY', 'Y.'],
+};
+const LINED = {
   heavy: ['...EEEEEEEEEE...', '..EeeeeeeeeeeE..', '..EEgglgggglEE..', '.EEEEEEEEEEEEE..', 'EEEeEEEEEEEEEEE.', 'EEeeEEEEEEEEEEEd', 'EEeEEEEEEEEEEEEd', 'EEEEEEEEEEEEEEdd', 'EEEEEEEEEEEEEEdd', 'dEEEEEEEEEEEEddd', '.dEEEEEEEEEEddd.', '..dddddddddddd..', '..dd........dd..', '.ddd........ddd.'],
   star0: ['...yy...', '...yy...', 'yyyyyyyy', '.yyyyyy.', '..yyyy..', '.yyyyyy.', '.yy..yy.', 'yy....yy'],
   star1: ['...ww...', '...yy...', 'yywyywyy', '.yywwyy.', '..ywwy..', '.yyyyyy.', '.yy..yy.', 'wy....yw'],
+  star2: ['........', '...yy...', '..yyyy..', 'yyywwyyy', '.yywwyy.', '..yyyy..', '.yy..yy.', '........'],
   heart: ['.rr..rr.', 'rrrrrrrr', 'rwrrrrrr', 'rrrrrrrr', '.rrrrrr.', '..rrrr..', '...rr...', '........'],
   heart0: ['.dd..dd.', 'dddddddd', 'dddddddd', 'dddddddd', '.dddddd.', '..dddd..', '...dd...', '........'],
   life: ['...pp...', '..ppp...', '..pPp...', '.pppPp..', '.pypyp..', 'pppppppp', '.PPPPPP.', '........'],
   cup: [E16, '..yyyyyyyyyyyy..', '.yYyyyyyyyyyyYy.', 'y.yywyyyyyyyy.y.', 'y.yywyyyyyyyy.y.', 'y.yyyyyyyyyyy.y.', '.yyyyyyyyyyyyy..', '...yyyyyyyyy....', '....yyyyyyy.....', '.....yyyyy......', '......yyy.......', '......yYy.......', '......yYy.......', '....yyyyyyy.....', '...YYYYYYYYY....', '...YYYYYYYYY....'],
-  fire: ['..oo....', '.oyyo...', 'oyywyo..', 'oywwyo..', '.oyyo...', '..oo....', '........', '........'],
-  seed: ['.lll....', 'lglll...', 'lllll...', 'lllgl...', '.lll....', '........', '........', '........'],
-  letter: ['.wwww...', 'wkkkkw..', 'wkwwkw..', 'wkkkkw..', 'wkwwkw..', '.wwww...', '........', '........'],
-  bubble: ['.lll....', 'lwlgl...', 'lllgl...', 'lgggl...', '.lll....', '........', '........', '........'],
-  spark: ['..mm....', '.mwwm...', 'mwwwwm..', 'mwwwwm..', '.mwwm...', '..mm....', '........', '........'],
+  fire: ['..oo....', '.oyyo...', 'oyywyo..', 'oywwyo..', '.oyyo...', '..oo....'], fire1: ['.oo.....', 'oyyoo...', 'oywwyo..', 'oyywyo..', '.oyyo...', '..oo....'],
+  seed: ['.lll.', 'lglll', 'lllll', 'lllgl', '.lll.'],
+  letter: ['.wwww.', 'wkkkkw', 'wkwwkw', 'wkkkkw', 'wkwwkw', '.wwww.'],
+  bubble: ['.lll.', 'lwlgl', 'lllgl', 'lgggl', '.lll.'],
+  spark: ['..mm..', '.mwwm.', 'mwwwwm', 'mwwwwm', '.mwwm.', '..mm..'], spark1: ['m....m', '..ww..', '.wmmw.', '.wmmw.', '..ww..', 'm....m'],
   slime: ['....gg......', '..gglggg....', '.gglllgggg..', 'gggglggggggg', 'gGggggggGggg', 'gggggggggggg', 'GgggGgggggGg', '.GGGGGGGGGG.'],
   flame: ['.....oo.....', '....oyo.....', '...oyyo.o...', '..oyyyooyo..', '..oywyyyyo..', '.oyywwyyyo..', '.oywwwwyyo..', 'oyywwwwwyyo.', 'oyywwwwwyyo.', 'oyyywwwyyyo.', '.oyyyyyyyo..', '..ooooooo...'],
-  chip: ['tT.', 'TO.', '...'],
+  flame1: ['......o.....', '..o..oyo....', '..oo.oyyo...', '.oyyooyyo...', '.oyyyyywyo..', '.oyywwywyo..', 'oyywwwwwyo..', 'oyywwwwwyyo.', 'oyywwwwwyyo.', 'oyyywwwyyyo.', '.oyyyyyyyo..', '..ooooooo...'],
 };
 
 /* ---------- Враги (16×16, два кадра) ---------- */
 const E6 = [E16, E16, E16, E16, E16, E16];
 const EN = {
   armor0: ['......rr........', '.....rrr........', '....eeeeee......', '...eeEEEEee.....', '...eEkkkkEe.....', '...eEEEEEEe.....', '....eeeeee......', '..EeeeeeeeeE....', '.EEeewwweeeEE...', '.Ee.eeeeee.eE...', '.ee.eeEEee.ee...', '....eeeeee......', '....ee..ee......', '....ee..ee......', '...EEe..EEe.....', '...EEE..EEE.....'],
-  armor1: ['......rr........', '.....rrr........', '....eeeeee......', '...eeEEEEee.....', '...eEkkkkEe.....', '...eEEEEEEe.....', '....eeeeee......', '..EeeeeeeeeE....', '.EEeewwweeeEE...', '.Ee.eeeeee.eE...', '.ee.eeEEee.ee...', '....eeeeee......', '....ee..ee......', '...ee....ee.....', '..EEe....EEe....', '..EEE....EEE....'],
+  armor1: ['......rr........', '....rrrr........', '....eeeeee......', '...eeEEEEee.....', '...eEkkkkEe.....', '...eEEEEEEe.....', '....eeeeee......', '..EeeeeeeeeE....', '.EEeewwweeeEE...', '.ee.eeeeee.Ee...', '.eE.eeEEee.ee...', '....eeeeee......', '....ee..ee......', '...ee....ee.....', '..EEe....EEe....', '..EEE....EEE....'],
   pumpkin0: [E16, E16, E16, E16, E16, '.......GG.......', '......GG........', '...ooooOooooo...', '..oooooOoooooo..', '.ooyyooOooyyooo.', '.oyyyyoOoyyyyoo.', '.ooooooOooooooo.', '.oyoyoyOyoyoyoo.', '.ooyyyyyyyyyooo.', '..ooyoyoyoyooo..', '...oooooooooo...'],
   toad0: E6.concat(['..gg......gg....', '.gwkg....gwkg...', '.ggggggggggggg..', 'gggggggggggggg..', 'gGgggggggggGgg..', 'gGGgllllllgGGg..', '.ggglllllllggg..', '..ggg.....ggg...', '.ggg.......ggg..', '.gg.........gg..']),
   toad1: [E16, E16, E16, E16, E16, '..gg......gg....', '.gwkg....gwkg...', '.ggggggggggggg..', 'gggggggggggggg..', 'gGgggggggggGgg..', '.GGgllllllgGG...', '..gglllllllgg...', '..gg.......gg...', '.gg.........gg..', 'gg...........gg.', 'g.............g.'],
+  toad2: E6.concat([E16, E16, '..gg......gg....', '.gwkg....gwkg...', 'gggggggggggggg..', 'gGgggggggggGgg..', 'gGGgllllllgGGg..', 'gggglllllllgggg.', '.gggg.....gggg..', '.ggg.......ggg..']),
   bat0: ['pp............pp', 'ppp..........ppp', 'pppp..P..P..pppp', 'pppppPPPPPPppppp', '.ppppPwPPwPpppp.', '..pppPPPPPPppp..', '...pp.PPPP.pp...', '......PwwP......', '.......PP.......', E16, E16, E16, E16, E16, E16, E16],
   bat1: [E16, '......P..P......', '..ppppPPPPpppp..', '.ppppPwPPwPpppp.', 'pppppPPPPPPppppp', 'ppp.ppPPPPpp.ppp', 'pp...pPwwPp...pp', 'p.....PPPP.....p', E16, E16, E16, E16, E16, E16, E16, E16],
+  bat2: ['......P..P......', '.....PPPPPP.....', '....pPwPPwPp....', '....pPPPPPPp....', '....ppPPPPpp....', '....pp.PP.pp....', '.....p....p.....', E16, E16, E16, E16, E16, E16, E16, E16, E16],
   book0: [E16, E16, E16, 'RRRRRRR..RRRRRRR', 'RwwwwwwRRwwwwwwR', 'RwkkwwwwwwwwkkwR', 'RwkkwwwwwwwwkkwR', 'RwwwwwwwwwwwwwwR', 'RwEEEEwwwwEEEEwR', 'RRwwwwwwwwwwwwRR', '.RRRRRRwwRRRRRR.', '.......RR.......', E16, E16, E16, E16],
   book1: [E16, 'R..............R', 'RR............RR', 'RwR..........RwR', 'RwwRR......RRwwR', 'RwkkwRR..RRwkkwR', 'RwkkwwwRRwwwkkwR', 'RwwwwwwwwwwwwwwR', '.RRwwwwwwwwwwRR.', '...RRRwwwwRRR...', '......RRRR......', E16, E16, E16, E16, E16],
   ghost0: [E16, '....wwwwwww.....', '...wwwwwwwww....', '..wwwwwwwwwww...', '..wwkkwwwkkww...', '..wwkkwwwkkww...', '.wwwwwwwwwwwww..', '.wwwwwwkkwwwww..', '.wwwwwwkkwwwww..', '.wwwwwwwwwwwww..', '.wwwwwwwwwwwww..', '.wwcwwwwcwwwww..', '.wwcwwwcwwwcww..', '.wc.cwc.cwc.cw..', E16, E16],
@@ -743,121 +797,128 @@ const EN = {
 
 /* ---------- Эффекты, дверь, фонарь ---------- */
 function buildMisc() {
-  for (const k in SMALL) add(k, ascii(SMALL[k]));
-  for (const k in EN) add(k, ascii(EN[k]));
-  add('pumpkin1', flip(S.pumpkin0));
+  for (const k in SMALL) add(k, ascii(SMALL[k])); for (const k in LINED) add(k, ascii(LINED[k]), true); for (const k in EN) add(k, ascii(EN[k]), true);
+  /* сундук в полёте крутится; тыква катится — четыре поворота */
+  let c = S.crate; for (let i = 0; i < 4; i++) { add('crate_r' + i, c); c = rot(c); }
+  { const [p, x] = mk(14, 14); x.drawImage(ascii(EN.pumpkin0), -1, -2); let q = p; for (let i = 0; i < 4; i++) { add('pumpkinR' + i, q, true); q = rot(q); } }
   for (let i = 0; i < 3; i++) { const [c, x] = mk(16, 16), r = 3 + i * 2; for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283 + i; ell(x, i < 2 ? '#fcfcfc' : '#c4c4cc', Math.round(8 + Math.cos(a) * r), Math.round(8 + Math.sin(a) * r), 3 - i, 3 - i); } add('poof' + i, c); }
-  { const [c, x] = mk(8, 8); R(x, '#fcfcfc', 3, 0, 2, 8); R(x, '#fcfcfc', 0, 3, 8, 2); R(x, '#f8b800', 3, 3, 2, 2); add('fxspark', c); }
-  { const [c, x] = mk(16, 32); R(x, '#7c3c00', 0, 4, 16, 28); ell(x, '#7c3c00', 7, 7, 8, 7); R(x, '#ac5c1c', 2, 6, 12, 26); ell(x, '#ac5c1c', 7, 8, 6, 5); R(x, '#7c3c00', 7, 4, 2, 28); R(x, '#f8b800', 2, 12, 12, 1); R(x, '#f8b800', 2, 24, 12, 1); R(x, '#f8b800', 10, 18, 2, 2); R(x, '#101018', 0, 31, 16, 1); add('door', c); }
-  for (const on of [0, 1]) { const [c, x] = mk(16, 32); R(x, '#3c3c50', 7, 12, 2, 20); R(x, '#3c3c50', 4, 30, 8, 2); R(x, '#7c7c8c', 4, 2, 8, 2); R(x, '#3c3c50', 3, 4, 10, 9); R(x, on ? '#f8b800' : '#1c2050', 5, 5, 6, 7); if (on) { R(x, '#fcfcfc', 7, 7, 2, 3); } R(x, '#7c7c8c', 6, 0, 4, 2); add('lamp' + on, c); }
+  for (let i = 0; i < 3; i++) { const [c, x] = mk(8, 8); if (i === 0) { ell(x, '#e0e0e8', 2, 5, 2, 2); ell(x, '#c4c4cc', 5, 4, 2, 2); } else if (i === 1) { ell(x, '#c4c4cc', 1, 4, 1, 1); ell(x, '#c4c4cc', 6, 3, 1, 1); R(x, '#e0e0e8', 3, 2, 2, 2); } else { R(x, '#c4c4cc', 0, 3, 1, 1); R(x, '#c4c4cc', 7, 2, 1, 1); R(x, '#c4c4cc', 4, 0, 1, 1); } add('dust' + i, c); }
+  for (let i = 0; i < 2; i++) { const [c, x] = mk(16, 16); for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283 + i * 0.39, r0 = i ? 4 : 2, r1 = i ? 7 : 5; line(x, k % 2 ? '#fcfcfc' : '#f8b800', Math.round(8 + Math.cos(a) * r0), Math.round(8 + Math.sin(a) * r0), Math.round(8 + Math.cos(a) * r1), Math.round(8 + Math.sin(a) * r1)); } if (!i) ell(x, '#fcfcfc', 8, 8, 2, 2); add('pow' + i, c); }
+  { const [c, x] = mk(8, 8); R(x, '#fcfcfc', 3, 0, 2, 8); R(x, '#fcfcfc', 0, 3, 8, 2); R(x, '#f8b800', 3, 3, 2, 2); add('fxspark', c); } { const [c, x] = mk(8, 8); R(x, '#fcfcfc', 3, 2, 2, 4); R(x, '#fcfcfc', 2, 3, 4, 2); add('fxspark1', c); }
+  for (const [k, c0, c1] of [['o', '#e45c10', '#f8b800'], ['g', '#38b028', '#b8f818']]) for (let i = 0; i < 2; i++) { const [c, x] = mk(6, 8); ell(x, c0, 2 + i, 5, 2, 2); R(x, c0, 2 + i, 1 + i, 2 - i, 3); R(x, c0, 1 + i * 2, 2, 1, 2); R(x, c1, 2 + i, 4, 2, 3); R(x, '#fcfcfc', 2 + i, 6, 1, 1); add('fl_' + k + i, c); }
+  for (const open of [0, 1]) { const [c, x] = mk(16, 32); R(x, '#7c3c00', 0, 4, 16, 28); ell(x, '#7c3c00', 7, 7, 8, 7); if (open) { R(x, '#101018', 2, 6, 12, 26); ell(x, '#101018', 7, 8, 6, 5); R(x, '#ac5c1c', 2, 6, 3, 26); R(x, '#f8b800', 3, 18, 1, 2); } else { R(x, '#ac5c1c', 2, 6, 12, 26); ell(x, '#ac5c1c', 7, 8, 6, 5); R(x, '#7c3c00', 7, 4, 2, 28); R(x, '#f8b800', 2, 12, 12, 1); R(x, '#f8b800', 2, 24, 12, 1); R(x, '#f8b800', 10, 18, 2, 2); } R(x, '#101018', 0, 31, 16, 1); add('door' + open, c); }
+  for (const on of [0, 1]) { const [c, x] = mk(16, 32); R(x, '#3c3c50', 7, 12, 2, 20); R(x, '#3c3c50', 4, 30, 8, 2); R(x, '#7c7c8c', 4, 2, 8, 2); R(x, '#3c3c50', 3, 4, 10, 9); R(x, on ? '#f8b800' : '#1c2050', 5, 5, 6, 7); if (on) R(x, '#fcfcfc', 7, 7, 2, 3); R(x, '#7c7c8c', 6, 0, 4, 2); add('lamp' + on, c); }
+  { const [c, x] = mk(32, 32); for (let r = 15; r > 0; r -= 3) { x.globalAlpha = 0.07; ell(x, '#f8d870', 16, 16, r, r); } add('glow', c); }
 }
 
 /* ---------- Боссы ---------- */
 function buildBosses() {
-  for (const sq of [0, 1]) { const [c, x] = mk(32, 32), cy = sq ? 21 : 18, ry = sq ? 10 : 13, rx = sq ? 15 : 14;
+  for (const sq of [0, 1, 2]) { const [c, x] = mk(32, 32), cy = sq === 1 ? 21 : sq === 2 ? 16 : 18, ry = sq === 1 ? 10 : sq === 2 ? 14 : 13, rx = sq === 1 ? 15 : sq === 2 ? 13 : 14;
     R(x, '#0c5c0c', 15, cy - ry - 4, 3, 5); R(x, '#38b028', 17, cy - ry - 5, 4, 2);
     ell(x, '#7c3c00', 16, cy, rx, ry); ell(x, '#e45c10', 16, cy, rx - 1, ry - 1); ell(x, '#fca044', 12, cy - 3, rx - 6, ry - 5);
     for (const dx of [-8, 0, 8]) for (let j = -ry + 2; j < ry - 1; j++) R(x, '#ac5c1c', 16 + dx + Math.round(Math.abs(j) / ry * (dx ? sign(dx) * 2 : 0)), cy + j, 1, 1);
-    for (const s of [-1, 1]) for (let j = 0; j < 5; j++) R(x, '#f8b800', 16 + s * 6 - j + (s < 0 ? 0 : 0), cy - 5 + j, j * 2 + 1, 1);
+    for (const s of [-1, 1]) for (let j = 0; j < 5; j++) R(x, '#f8b800', 16 + s * 6 - j, cy - 5 + j, j * 2 + 1, 1);
     for (const s of [-1, 1]) R(x, '#101018', 16 + s * 6 - 1, cy - 2, 3, 2);
     R(x, '#f8b800', 6, cy + 4, 21, 4); for (let i = 0; i < 7; i++) { R(x, '#e45c10', 6 + i * 3 + 1, cy + 4, 1, 2); R(x, '#e45c10', 6 + i * 3 + 2, cy + 6, 1, 2); }
-    add('b_pumpkin' + sq, c); }
-  for (const f of [0, 1]) { const [c, x] = mk(32, 24), lift = f * 3;
-    R(x, '#881400', 0, 3 - lift + 3, 15, 18); R(x, '#881400', 17, 3 - lift + 3, 15, 18); R(x, '#5c1c34', 14, 8, 4, 16);
-    R(x, '#fcfcfc', 2, 5 - lift + 3, 12, 14); R(x, '#fcfcfc', 18, 5 - lift + 3, 12, 14); R(x, '#c4c4cc', 2, 17 - lift + 3, 12, 2); R(x, '#c4c4cc', 18, 17 - lift + 3, 12, 2);
-    for (const ox of [4, 20]) { R(x, '#101018', ox, 8 - lift + 3, 8, 5); R(x, '#f8b800', ox + 1, 9 - lift + 3, 6, 3); R(x, '#d82800', ox + 3, 9 - lift + 3, 2, 3); line(x, '#101018', ox, 6 - lift + 3 + (ox < 16 ? 0 : 2), ox + 7, 6 - lift + 3 + (ox < 16 ? 2 : 0)); }
+    add('b_pumpkin' + sq, c, true); }
+  for (const f of [0, 1, 2]) { const [c, x] = mk(32, 24), lift = f === 2 ? -2 : f * 3;
+    R(x, '#881400', 0, 6 - lift, 15, 18); R(x, '#881400', 17, 6 - lift, 15, 18); R(x, '#5c1c34', 14, 8, 4, 16);
+    R(x, '#fcfcfc', 2, 8 - lift, 12, 14); R(x, '#fcfcfc', 18, 8 - lift, 12, 14); R(x, '#c4c4cc', 2, 20 - lift, 12, 2); R(x, '#c4c4cc', 18, 20 - lift, 12, 2);
+    for (const ox of [4, 20]) { R(x, '#101018', ox, 11 - lift, 8, 5); R(x, '#f8b800', ox + 1, 12 - lift, 6, 3); R(x, '#d82800', ox + 3, 12 - lift, 2, 3); line(x, '#101018', ox, 9 - lift + (ox < 16 ? 0 : 2), ox + 7, 9 - lift + (ox < 16 ? 2 : 0)); }
     for (let i = 0; i < 5; i++) R(x, '#fcfcfc', 9 + i * 3, 21, 2, 3); R(x, '#f8b800', 0, 6 - lift, 2, 2); R(x, '#f8b800', 30, 6 - lift, 2, 2);
-    add('b_grimoire' + f, c); }
+    add('b_grimoire' + f, c, true); }
   for (const f of [0, 1]) { const [c, x] = mk(32, 32);
     ell(x, '#101018', 16, 20, 15, 11); ell(x, '#3c3c50', 16, 20, 14, 10); ell(x, '#7c7c8c', 10, 17, 4, 5); R(x, '#101018', 1, 9, 30, 4); R(x, '#7c7c8c', 2, 9, 28, 2);
     ell(x, '#38b028', 16, 8, 12, 4 + f); ell(x, '#b8f818', 12 + f * 4, 6, 3, 2); R(x, '#38b028', 4 + f * 2, 11, 3, 5 + f * 2); R(x, '#38b028', 24 - f * 3, 11, 3, 4 + (1 - f) * 3);
     for (const ox of [10, 19]) { R(x, '#fcfcfc', ox, 5, 4, 4); R(x, '#101018', ox + 1 + f, 6, 2, 2); }
     R(x, '#101018', 5, 29, 5, 3); R(x, '#101018', 22, 29, 5, 3);
-    add('b_cauldron' + f, c); }
+    add('b_cauldron' + f, c, true); }
   for (const f of [0, 1]) { const [c, x] = mk(32, 24);
     for (const s of [-1, 1]) for (let k = 0; k < 4; k++) { const bx = 16 + s * 6, by = 10 + k * 2, kx = 16 + s * (11 + k), ky = 4 + k * 4 - (f ? (k % 2 ? 2 : -1) : 0), fx = 16 + s * (15 - (k === 3 ? 3 : 0)), fy = 14 + k * 3 + (f ? (k % 2 ? -2 : 1) : 0); line(x, '#4428bc', bx, by, kx, ky); line(x, '#4428bc', kx, ky, fx, Math.min(23, fy)); }
     ell(x, '#101018', 16, 11, 10, 8); ell(x, '#4428bc', 16, 11, 9, 7); ell(x, '#9878f8', 13, 8, 4, 3); R(x, '#f8b800', 14, 12, 4, 1); R(x, '#f8b800', 15, 14, 2, 3);
     ell(x, '#4428bc', 16, 19, 5, 4); for (const ox of [12, 15, 17, 20]) R(x, '#d82800', ox, 18 + (ox % 2), 1, 2); R(x, '#fcfcfc', 14, 22, 1, 2); R(x, '#fcfcfc', 17, 22, 1, 2);
-    add('b_spiderq' + f, c); }
-  for (const f of [0, 1]) { const [c, x] = mk(24, 32);
-    for (let j = 0; j < 11; j++) R(x, '#4428bc', 12 - Math.floor(j / 2) - 1 + (j < 4 ? 1 : 0), j, j + 1, 1); R(x, '#f8b800', 6, 9, 13, 1); R(x, '#4428bc', 3, 10, 18, 2);
+    add('b_spiderq' + f, c, true); }
+  for (const f of [0, 1, 2]) { const [c, x] = mk(24, 32), bob = f === 2 ? 1 : 0;
+    for (let j = 0; j < 11; j++) R(x, '#4428bc', 12 - Math.floor(j / 2) - 1 + (j < 4 ? 1 : 0), j + bob, j + 1, 1); R(x, '#f8b800', 6, 9 + bob, 13, 1); R(x, '#4428bc', 3, 10 + bob, 18, 2);
     for (let j = 0; j < 14; j++) { const hw = 6 + Math.floor(j * 0.45); R(x, '#5c1c34', 12 - hw, 18 + j, hw * 2, 1); R(x, '#9878f8', 12 - hw, 18 + j, 1, 1); R(x, '#4428bc', 12 + hw - 2, 18 + j, 2, 1); }
     R(x, '#f8b800', 1, 30, 22, 1);
-    R(x, '#b8d8a0', 8, 12, 9, 7); R(x, '#f8b800', 9, 14, 2, 2); R(x, '#f8b800', 14, 14, 2, 2); R(x, '#101018', 10, 14, 1, 1); R(x, '#101018', 15, 14, 1, 1); R(x, '#101018', 8, 13, 3, 1); R(x, '#101018', 14, 13, 3, 1);
+    R(x, '#b8d8a0', 8, 12 + bob, 9, 7 - bob); R(x, '#f8b800', 9, 14 + bob, 2, 2); R(x, '#f8b800', 14, 14 + bob, 2, 2); R(x, '#101018', 10, 14 + bob, 1, 1); R(x, '#101018', 15, 14 + bob, 1, 1); R(x, '#101018', 8, 13 + bob, 3, 1); R(x, '#101018', 14, 13 + bob, 3, 1);
     for (let j = 0; j < 10; j++) { const hw = 5 - Math.floor(j / 2); R(x, '#fcfcfc', 12 - hw, 18 + j, hw * 2 + 1, 1); } R(x, '#c4c4cc', 12, 19, 1, 8);
-    if (f) { for (const s of [-1, 1]) { line(x, '#5c1c34', 12 + s * 6, 20, 12 + s * 11, 13); line(x, '#5c1c34', 12 + s * 6, 21, 12 + s * 11, 14); R(x, '#b8d8a0', 12 + s * 11 - (s > 0 ? 0 : 1), 11, 2, 2); } R(x, '#f878f8', 22, 8, 2, 2); R(x, '#fcfcfc', 0, 8, 2, 2); }
+    if (f === 1) { for (const s of [-1, 1]) { line(x, '#5c1c34', 12 + s * 6, 20, 12 + s * 11, 13); line(x, '#5c1c34', 12 + s * 6, 21, 12 + s * 11, 14); R(x, '#b8d8a0', 12 + s * 11 - (s > 0 ? 0 : 1), 11, 2, 2); } R(x, '#f878f8', 22, 8, 2, 2); R(x, '#fcfcfc', 0, 8, 2, 2); }
     else { for (const s of [-1, 1]) { R(x, '#5c1c34', 12 + s * 8 - 1, 20, 3, 7); R(x, '#b8d8a0', 12 + s * 8 - 1, 27, 2, 2); } }
-    add('b_morok' + f, c); }
+    add('b_morok' + f, c, true); }
 }
-const sign = v => v < 0 ? -1 : v > 0 ? 1 : 0;
 
-/* ---------- Плитки и фоны пяти мест ---------- */
+/* ---------- Плитки и фоны пяти мест: дальний слой, средний слой, огни ---------- */
 const TH = {};
 function brick(x, base, mortar, hi, ox, oy) { R(x, base, ox, oy, 16, 16); R(x, mortar, ox, oy + 7, 16, 1); R(x, mortar, ox, oy + 15, 16, 1); R(x, mortar, ox + 7, oy, 1, 7); R(x, mortar, ox + 15, oy + 8, 1, 7); R(x, mortar, ox + 3, oy + 8, 1, 7); R(x, hi, ox, oy, 7, 1); R(x, hi, ox + 8, oy, 7, 1); R(x, hi, ox + 4, oy + 8, 11, 1); }
-function spikes(col, dark) { const [c, x] = mk(16, 16); for (let i = 0; i < 4; i++) for (let j = 0; j < 8; j++) { const hw = Math.floor(j / 4); R(x, j < 2 ? '#fcfcfc' : col, i * 4 + 1 - hw + (hw ? 0 : 0), 8 + j, 1 + hw * 2 + (j > 5 ? 1 : 0), 1); } R(x, dark, 0, 15, 16, 1); return c; }
+function spikes(col, dark, glint) { const [c, x] = mk(16, 16); for (let i = 0; i < 4; i++) for (let j = 0; j < 8; j++) { const hw = Math.floor(j / 4); R(x, j < 2 ? '#fcfcfc' : col, i * 4 + 1 - hw, 8 + j, 1 + hw * 2 + (j > 5 ? 1 : 0), 1); } R(x, dark, 0, 15, 16, 1); if (glint) { R(x, '#fcfcfc', 5, 7, 1, 1); R(x, '#fcfcfc', 13, 7, 1, 1); R(x, '#fcfcfc', 4, 8, 3, 1); R(x, '#fcfcfc', 12, 8, 3, 1); } return c; }
 function plat(top, body, under) { const out = {}; for (const part of ['L', 'M', 'R']) { const [c, x] = mk(16, 16); R(x, body, 0, 0, 16, 6); R(x, top, 0, 0, 16, 2); R(x, under, 0, 5, 16, 1); if (part === 'L') { R(x, under, 0, 0, 1, 6); x.clearRect(0, 4, 2, 2); } if (part === 'R') { R(x, under, 15, 0, 1, 6); x.clearRect(14, 4, 2, 2); } if (part === 'M') R(x, under, 7, 6, 2, 3); out[part] = c; } return out; }
 function speckle(x, cols, n, w, h) { for (let i = 0; i < n; i++) R(x, cols[Math.floor(rnd() * cols.length)], Math.floor(rnd() * w), Math.floor(rnd() * h), 1 + Math.floor(rnd() * 2), 1); }
+const two = fn => [0, 1].map(v => { const [c, x] = mk(16, 16); fn(x, v); return c; });
 function buildThemes() {
-  /* двор */
-  { sd = 11; const [top, a] = mk(16, 16), [fill, b] = mk(16, 16), [blk, c] = mk(16, 16);
-    R(a, '#6c5040', 0, 0, 16, 16); speckle(a, ['#40302c', '#7c5c48'], 14, 16, 16); R(a, '#38b028', 0, 0, 16, 4); R(a, '#0c5c0c', 0, 4, 16, 1); for (let i = 0; i < 16; i += 3) { R(a, '#b8f818', i, 0, 1, 1); R(a, '#0c5c0c', i + 1, 5, 1, 1); }
-    R(b, '#5c4438', 0, 0, 16, 16); speckle(b, ['#40302c', '#7c5c48'], 18, 16, 16);
-    brick(c, '#8c8c9c', '#50506c', '#c4c4cc', 0, 0);
-    const [bg, g] = mk(256, 224); const bands = [[0, '#181848'], [56, '#282868'], [96, '#483888'], [128, '#784890'], [150, '#b86080'], [164, '#e89868']]; bands.forEach(([y, col], i) => R(g, col, 0, y, 256, (bands[i + 1] ? bands[i + 1][0] : 180) - y));
-    sd = 5; for (let i = 0; i < 46; i++) R(g, rnd() < 0.3 ? '#f8b800' : '#fcfcfc', Math.floor(rnd() * 256), Math.floor(rnd() * 110), 1, 1);
-    ell(g, '#fcfcd8', 208, 38, 13, 13); ell(g, '#d8d8a8', 204, 34, 3, 3); ell(g, '#d8d8a8', 213, 43, 2, 2);
-    const K = '#101030'; R(g, K, 44, 120, 96, 60); for (const [tx, tw, th] of [[36, 16, 86], [72, 22, 110], [112, 14, 78], [134, 18, 96]]) { R(g, K, tx, 180 - th, tw, th); for (let j = 0; j < tw / 2 + 4; j++) R(g, K, tx + tw / 2 - j / 2 - 1, 180 - th - tw / 2 - 4 + j, j + 2, 1); for (let wy = 180 - th + 8; wy < 170; wy += 18) R(g, '#f8b800', tx + Math.floor(tw / 2) - 1, wy, 2, 4); }
-    for (let wx = 50; wx < 136; wx += 12) R(g, '#f8b800', wx, 140 + (wx % 24 ? 0 : 14), 2, 3);
-    for (let i = 0; i < 256; i++) { const h = Math.round(10 + 7 * Math.sin(i / 256 * 6.283 * 2) + 4 * Math.sin(i / 256 * 6.283 * 5 + 1)); R(g, '#142030', i, 180 - h, 1, 44 + h); }
-    R(g, '#0c1420', 0, 200, 256, 24);
-    TH.yard = { top, fill, block: blk, plat: plat('#c4c4cc', '#8c8c9c', '#50506c'), hazard: spikes('#c4c4cc', '#50506c'), bg, deco: ['d_bush', 'd_lamp', 'd_tuft'] }; }
+  /* двор замка */
+  { sd = 11; const top = two((a, v) => { R(a, '#6c5040', 0, 0, 16, 16); speckle(a, ['#40302c', '#7c5c48'], 14, 16, 16); R(a, '#38b028', 0, 0, 16, 4); R(a, '#0c5c0c', 0, 4, 16, 1); for (let i = v; i < 16; i += 3) { R(a, '#b8f818', i, 0, 1, 1); R(a, '#0c5c0c', i + 1, 5, 1, 1 + (i % 2)); } }), fill = two(b => { R(b, '#5c4438', 0, 0, 16, 16); speckle(b, ['#40302c', '#7c5c48'], 18, 16, 16); });
+    const [blk, c] = mk(16, 16); brick(c, '#8c8c9c', '#50506c', '#c4c4cc', 0, 0);
+    const [far, g] = mk(256, 224); const bands = [[0, '#181848'], [56, '#282868'], [96, '#483888'], [128, '#784890'], [150, '#b86080'], [164, '#e89868']]; bands.forEach(([y, col], i) => R(g, col, 0, y, 256, (bands[i + 1] ? bands[i + 1][0] : 224) - y));
+    ell(g, '#fcfcd8', 208, 38, 13, 13); ell(g, '#d8d8a8', 204, 34, 3, 3); ell(g, '#d8d8a8', 213, 43, 2, 2); ell(g, '#e8e8c0', 211, 32, 2, 1);
+    for (let i = 0; i < 256; i++) { const h = Math.round(16 + 10 * Math.sin(i / 256 * 6.283) + 6 * Math.sin(i / 256 * 6.283 * 3 + 1)); R(g, '#5c3c80', i, 176 - h, 1, 60); }
+    for (const [cx, cy, w] of [[40, 30, 22], [120, 58, 30], [176, 84, 20]]) { ell(g, '#3c3878', cx, cy, w, 4); ell(g, '#3c3878', cx + 8, cy - 3, w - 8, 4); }
+    sd = 5; const twinkle = []; for (let i = 0; i < 44; i++) { const x = Math.floor(rnd() * 256), y = Math.floor(rnd() * 108); if (Math.hypot(x - 208, y - 38) > 18) twinkle.push({ x, y, c: rnd() < 0.3 ? '#f8b800' : '#fcfcfc' }); }
+    const [mid, m] = mk(256, 224), K = '#101030'; R(m, K, 44, 120, 96, 60); const lights = [];
+    for (const [tx, tw, th] of [[36, 16, 86], [72, 22, 110], [112, 14, 78], [134, 18, 96]]) { R(m, K, tx, 180 - th, tw, th); for (let j = 0; j < tw / 2 + 4; j++) R(m, K, tx + tw / 2 - j / 2 - 1, 180 - th - tw / 2 - 4 + j, j + 2, 1); for (let wy = 180 - th + 8; wy < 170; wy += 18) lights.push([tx + Math.floor(tw / 2) - 1, wy, 2, 4]); R(m, '#d82800', tx + tw / 2 - 1, 180 - th - tw / 2 - 9, 1, 5); R(m, '#d82800', tx + tw / 2, 180 - th - tw / 2 - 9, 3, 2); }
+    for (let wx = 50; wx < 136; wx += 12) lights.push([wx, 140 + (wx % 24 ? 0 : 14), 2, 3]); for (const l of lights) R(m, '#f8b800', l[0], l[1], l[2], l[3]);
+    for (let i = 0; i < 256; i++) { const h = Math.round(10 + 7 * Math.sin(i / 256 * 6.283 * 2) + 4 * Math.sin(i / 256 * 6.283 * 5 + 1)); R(m, '#142030', i, 180 - h, 1, 44 + h); if (i % 37 === 5) { R(m, '#0c1420', i, 172 - h, 3, 8); ell(m, '#0c1420', i + 1, 170 - h, 4, 5); } }
+    R(m, '#0c1420', 0, 200, 256, 24);
+    TH.yard = { top, fill, block: blk, plat: plat('#c4c4cc', '#8c8c9c', '#50506c'), hazard: [spikes('#c4c4cc', '#50506c'), spikes('#c4c4cc', '#50506c', 1)], far, mid, sp: [0.2, 0.5], twinkle, lights, flames: [], amb: 'leaf', edge: '#40302c', deco: ['d_bush', 'd_lamp', 'd_tuft', 'd_tuft'] }; }
   /* библиотека */
-  { sd = 21; const [top, a] = mk(16, 16), [fill, b] = mk(16, 16), [blk, c] = mk(16, 16);
-    R(a, '#a05020', 0, 0, 16, 16); R(a, '#fca044', 0, 0, 16, 2); R(a, '#7c3c00', 0, 7, 16, 1); R(a, '#7c3c00', 0, 15, 16, 1); R(a, '#7c3c00', 5, 2, 1, 5); R(a, '#7c3c00', 12, 8, 1, 7);
-    R(b, '#6c3410', 0, 0, 16, 16); R(b, '#4c2408', 0, 0, 1, 16); R(b, '#4c2408', 8, 0, 1, 16); R(b, '#8c4818', 1, 0, 1, 16); R(b, '#8c4818', 9, 0, 1, 16);
-    const cols = ['#d82800', '#38b028', '#0058f8', '#f8b800']; for (let r = 0; r < 4; r++) { R(c, cols[r], 0, r * 4, 16, 4); R(c, '#101018', 0, r * 4 + 3, 16, 1); R(c, '#fcfcfc', 2 + r * 2, r * 4 + 1, 3, 1); R(c, '#101018', 0, r * 4, 1, 4); R(c, '#101018', 15, r * 4, 1, 4); }
-    const [bg, g] = mk(256, 224); R(g, '#3c2414', 0, 0, 256, 224); const bc = ['#6c2828', '#285838', '#28386c', '#6c5c28', '#4c2c5c', '#6c3c1c', '#385058'];
-    for (let sy = 18; sy < 200; sy += 34) { R(g, '#5c3410', 0, sy + 28, 256, 4); R(g, '#281808', 0, sy + 32, 256, 2); for (let bx = 2; bx < 254;) { const bw = 3 + Math.floor(rnd() * 4), bh = 14 + Math.floor(rnd() * 12); if (rnd() < 0.9) { R(g, bc[Math.floor(rnd() * bc.length)], bx, sy + 28 - bh, bw, bh); R(g, '#281808', bx + bw - 1, sy + 28 - bh, 1, bh); } bx += bw; } }
-    for (const wx of [100]) { R(g, '#5c3410', wx - 4, 36, 64, 120); ell(g, '#5c3410', wx + 27, 40, 32, 22); R(g, '#283c7c', wx, 40, 56, 112); ell(g, '#283c7c', wx + 27, 42, 28, 18); ell(g, '#5068b0', wx + 34, 52, 8, 8); R(g, '#5c3410', wx + 26, 22, 3, 130); R(g, '#5c3410', wx, 90, 56, 3); }
-    for (const px of [0, 80, 176]) R(g, '#281808', px, 0, 6, 224);
-    R(g, '#201008', 0, 204, 256, 20); R(g, 'rgba(16,8,4,.38)', 0, 0, 256, 224);
-    TH.library = { top, fill, block: blk, plat: plat('#fca044', '#a05020', '#5c2c08'), hazard: spikes('#3cbcfc', '#0058f8'), bg, deco: ['d_books', 'd_candle', 'd_globe'] }; }
+  { sd = 21; const top = two((a, v) => { R(a, '#a05020', 0, 0, 16, 16); R(a, '#fca044', 0, 0, 16, 2); R(a, '#7c3c00', 0, 7, 16, 1); R(a, '#7c3c00', 0, 15, 16, 1); R(a, '#7c3c00', v ? 9 : 5, 2, 1, 5); R(a, '#7c3c00', v ? 3 : 12, 8, 1, 7); R(a, '#c06830', 2, 4, 3, 1); }), fill = two((b, v) => { R(b, '#6c3410', 0, 0, 16, 16); R(b, '#4c2408', 0, 0, 1, 16); R(b, '#4c2408', 8, 0, 1, 16); R(b, '#8c4818', 1, 0, 1, 16); R(b, '#8c4818', 9, 0, 1, 16); if (v) R(b, '#4c2408', 3, 6, 3, 1); });
+    const [blk, c] = mk(16, 16), cols = ['#d82800', '#38b028', '#0058f8', '#f8b800']; for (let r = 0; r < 4; r++) { R(c, cols[r], 0, r * 4, 16, 4); R(c, '#101018', 0, r * 4 + 3, 16, 1); R(c, '#fcfcfc', 2 + r * 2, r * 4 + 1, 3, 1); R(c, '#101018', 0, r * 4, 1, 4); R(c, '#101018', 15, r * 4, 1, 4); }
+    const [far, g] = mk(256, 224); R(g, '#2c1a10', 0, 0, 256, 224); for (let i = 0; i < 256; i += 32) { R(g, '#24140c', i, 0, 2, 224); R(g, '#38220f', i + 2, 0, 1, 224); } R(g, '#3c2414', 0, 150, 256, 4);
+    for (const wx of [36, 164]) { R(g, '#5c3410', wx - 4, 30, 64, 124); ell(g, '#5c3410', wx + 27, 34, 32, 22); R(g, '#283c7c', wx, 34, 56, 116); ell(g, '#283c7c', wx + 27, 36, 28, 18); ell(g, '#5068b0', wx + 36, 48, 9, 9); ell(g, '#c8d8f8', wx + 38, 46, 4, 4); R(g, '#5c3410', wx + 26, 16, 3, 134); R(g, '#5c3410', wx, 86, 56, 3); for (let k = 0; k < 6; k++) R(g, '#fcfcfc', wx + 4 + ((k * 23) % 50), 40 + ((k * 37) % 40), 1, 1); }
+    R(g, '#1c1008', 0, 204, 256, 20);
+    const [mid, m] = mk(256, 224), bc = ['#5c2020', '#204830', '#202c5c', '#5c4c20', '#40204c', '#5c3014', '#2c4048'], flames = [];
+    for (const ux of [0, 128]) { R(m, '#4c2a0c', ux, 0, 88, 224); R(m, '#201006', ux + 4, 4, 80, 216); for (let sy = 6; sy < 200; sy += 34) { R(m, '#5c3410', ux + 4, sy + 28, 80, 4); for (let bx = ux + 6; bx < ux + 82;) { const bw = 3 + Math.floor(rnd() * 4), bh = 14 + Math.floor(rnd() * 12); if (rnd() < 0.9 && bx + bw < ux + 84) { R(m, bc[Math.floor(rnd() * bc.length)], bx, sy + 28 - bh, bw, bh); R(m, '#180c04', bx + bw - 1, sy + 28 - bh, 1, bh); if (rnd() < 0.4) R(m, '#a08040', bx + 1, sy + 28 - bh + 3, bw - 2, 1); } bx += bw; } } R(m, '#6c3c14', ux, 0, 88, 4); R(m, '#6c3c14', ux, 0, 2, 224); R(m, '#6c3c14', ux + 86, 0, 2, 224); R(m, '#7c7c8c', ux + 90, 100, 5, 2); R(m, '#fcfcfc', ux + 91, 94, 2, 6); flames.push({ l: 1, x: ux + 89, y: 86, k: 'o' }); }
+    R(m, '#1c1008', 0, 206, 256, 18);
+    TH.library = { top, fill, block: blk, plat: plat('#fca044', '#a05020', '#5c2c08'), hazard: [spikes('#3cbcfc', '#0058f8'), spikes('#3cbcfc', '#0058f8', 1)], far, mid, sp: [0.3, 0.55], twinkle: [], lights: [], flames, amb: 'mote', edge: '#4c2408', deco: ['d_books', 'd_candle', 'd_globe'] }; }
   /* подземелья */
-  { sd = 31; const [top, a] = mk(16, 16), [fill, b] = mk(16, 16), [blk, c] = mk(16, 16);
-    brick(a, '#5c6c8c', '#2c3450', '#8c9cbc', 0, 0); R(a, '#8c9cbc', 0, 0, 16, 2); R(a, '#38b028', 2, 0, 3, 1); R(a, '#38b028', 10, 0, 4, 1); R(a, '#38b028', 11, 1, 1, 2);
-    brick(b, '#3c4868', '#1c2238', '#4c5878', 0, 0); brick(c, '#4c5878', '#101018', '#7c7c8c', 0, 0); R(c, '#7c7c8c', 0, 3, 16, 1); R(c, '#7c7c8c', 0, 11, 16, 1);
-    const [bg, g] = mk(256, 224); R(g, '#242c44', 0, 0, 256, 224); for (let y = 0; y < 224; y += 16) for (let bx = (y / 16 % 2) * 16 - 16; bx < 256; bx += 32) { R(g, '#1c2238', bx, y, 32, 1); R(g, '#1c2238', bx, y, 1, 16); R(g, '#2c3650', bx + 1, y + 1, 30, 1); }
+  { sd = 31; const top = two((a, v) => { brick(a, '#5c6c8c', '#2c3450', '#8c9cbc', 0, 0); R(a, '#8c9cbc', 0, 0, 16, 2); R(a, '#38b028', v ? 6 : 2, 0, 3, 1); R(a, '#38b028', v ? 1 : 10, 0, 4, 1); R(a, '#38b028', v ? 7 : 11, 1, 1, 2); }), fill = two((b, v) => { brick(b, '#3c4868', '#1c2238', '#4c5878', 0, 0); if (v) { R(b, '#1c2238', 10, 2, 2, 1); R(b, '#1c2238', 11, 3, 1, 2); } });
+    const [blk, c] = mk(16, 16); brick(c, '#4c5878', '#101018', '#7c7c8c', 0, 0); R(c, '#7c7c8c', 0, 3, 16, 1); R(c, '#7c7c8c', 0, 11, 16, 1); for (const bx of [2, 13]) for (const by of [3, 11]) R(c, '#c4c4cc', bx, by, 1, 1);
+    const [far, g] = mk(256, 224); R(g, '#242c44', 0, 0, 256, 224); for (let y = 0; y < 224; y += 16) for (let bx = (y / 16 % 2) * 16 - 16; bx < 256; bx += 32) { R(g, '#1c2238', bx, y, 32, 1); R(g, '#1c2238', bx, y, 1, 16); R(g, '#2c3650', bx + 1, y + 1, 30, 1); }
     for (const ax of [64, 192]) { ell(g, '#141828', ax, 110, 30, 34); R(g, '#141828', ax - 30, 110, 61, 80); for (let i = -24; i <= 24; i += 8) R(g, '#3c4868', ax + i, 84, 2, 106); R(g, '#3c4868', ax - 30, 130, 61, 2); }
-    for (const tx of [22, 128, 234]) { R(g, '#7c7c8c', tx - 1, 96, 3, 10); R(g, '#3c3c50', tx - 3, 92, 7, 4); ell(g, '#38b028', tx, 86, 3, 5); ell(g, '#b8f818', tx, 88, 1, 3); }
-    for (const cx of [100, 160]) for (let y = 0; y < 60; y += 4) R(g, '#3c4868', cx + (y / 4 % 2), y, 2, 3);
     R(g, '#101420', 0, 200, 256, 24);
-    const [hz, h] = mk(16, 16); R(h, '#38b028', 0, 10, 16, 6); R(h, '#0c5c0c', 0, 15, 16, 1); for (const [bx, by] of [[2, 8], [7, 6], [12, 9]]) { ell(h, '#38b028', bx, by + 2, 2, 2); R(h, '#b8f818', bx - 1, by + 1, 1, 1); } R(h, '#b8f818', 0, 10, 16, 1);
-    TH.dungeon = { top, fill, block: blk, plat: plat('#c4c4cc', '#7c7c8c', '#3c3c50'), hazard: hz, bg, deco: ['d_bones', 'd_barrel', 'd_shroom'] }; }
-  /* лес */
-  { sd = 41; const [top, a] = mk(16, 16), [fill, b] = mk(16, 16), [blk, c] = mk(16, 16);
-    R(a, '#5c3c28', 0, 0, 16, 16); speckle(a, ['#40281c', '#7c5438'], 14, 16, 16); R(a, '#1c8048', 0, 0, 16, 4); R(a, '#0c4c2c', 0, 4, 16, 1); for (let i = 1; i < 16; i += 4) { R(a, '#58d878', i, 0, 1, 1); R(a, '#0c4c2c', i + 2, 5, 1, 2); }
-    R(b, '#40281c', 0, 0, 16, 16); speckle(b, ['#2c1c14', '#5c3c28'], 16, 16, 16); line(b, '#2c1c14', 2, 0, 8, 15); line(b, '#2c1c14', 12, 3, 9, 15);
-    R(c, '#7c4c28', 0, 0, 16, 16); R(c, '#40281c', 0, 0, 16, 1); R(c, '#40281c', 0, 15, 16, 1); R(c, '#40281c', 0, 0, 1, 16); R(c, '#40281c', 15, 0, 1, 16); ell(c, '#ac7040', 8, 8, 5, 5); ell(c, '#7c4c28', 8, 8, 3, 3); ell(c, '#ac7040', 8, 8, 1, 1);
-    const [bg, g] = mk(256, 224); const bands = [[0, '#0c2430'], [70, '#103038'], [120, '#143c40'], [160, '#1c4c48']]; bands.forEach(([y, col], i) => R(g, col, 0, y, 256, (bands[i + 1] ? bands[i + 1][0] : 224) - y));
+    const [mid, m] = mk(256, 224), flames = [];
+    for (const px of [20, 148]) { R(m, '#1c2238', px - 2, 0, 28, 224); R(m, '#3c4868', px, 0, 24, 224); R(m, '#4c5c80', px + 2, 0, 3, 224); R(m, '#2c3450', px + 18, 0, 6, 224); R(m, '#4c5878', px - 4, 0, 32, 10); R(m, '#4c5878', px - 4, 196, 32, 10); for (let y = 30; y < 190; y += 40) R(m, '#2c3450', px, y, 24, 1); R(m, '#7c7c8c', px + 10, 100, 4, 10); R(m, '#3c3c50', px + 8, 96, 8, 4); flames.push({ l: 1, x: px + 9, y: 87, k: 'g' }); }
+    for (const cx of [96, 224]) for (let y = 0; y < 70 + (cx % 3) * 10; y += 4) R(m, '#5c6c8c', cx + (y / 4 % 2), y, 2, 3);
+    R(m, '#101420', 0, 208, 256, 16);
+    const hz = [0, 1].map(v => { const [c2, h] = mk(16, 16); R(h, '#38b028', 0, 10, 16, 6); R(h, '#0c5c0c', 0, 15, 16, 1); for (const [bx, by] of v ? [[4, 7], [10, 9], [14, 6]] : [[2, 8], [7, 6], [12, 9]]) { ell(h, '#38b028', bx, by + 2, 2, 2); R(h, '#b8f818', bx - 1, by + 1, 1, 1); } R(h, '#b8f818', 0, 10, 16, 1); return c2; });
+    TH.dungeon = { top, fill, block: blk, plat: plat('#c4c4cc', '#7c7c8c', '#3c3c50'), hazard: hz, far, mid, sp: [0.35, 0.6], twinkle: [], lights: [], flames, amb: 'drip', edge: '#1c2238', deco: ['d_bones', 'd_barrel', 'd_shroom'] }; }
+  /* Запретный лес */
+  { sd = 41; const top = two((a, v) => { R(a, '#5c3c28', 0, 0, 16, 16); speckle(a, ['#40281c', '#7c5438'], 14, 16, 16); R(a, '#1c8048', 0, 0, 16, 4); R(a, '#0c4c2c', 0, 4, 16, 1); for (let i = 1 + v; i < 16; i += 4) { R(a, '#58d878', i, 0, 1, 1); R(a, '#0c4c2c', i + 2, 5, 1, 2); } }), fill = two((b, v) => { R(b, '#40281c', 0, 0, 16, 16); speckle(b, ['#2c1c14', '#5c3c28'], 16, 16, 16); line(b, '#2c1c14', v ? 12 : 2, 0, 8, 15); line(b, '#2c1c14', v ? 3 : 12, 3, 9, 15); });
+    const [blk, c] = mk(16, 16); R(c, '#7c4c28', 0, 0, 16, 16); R(c, '#40281c', 0, 0, 16, 1); R(c, '#40281c', 0, 15, 16, 1); R(c, '#40281c', 0, 0, 1, 16); R(c, '#40281c', 15, 0, 1, 16); ell(c, '#ac7040', 8, 8, 5, 5); ell(c, '#7c4c28', 8, 8, 3, 3); ell(c, '#ac7040', 8, 8, 1, 1);
+    const [far, g] = mk(256, 224); const bands = [[0, '#0c2430'], [70, '#103038'], [120, '#143c40'], [160, '#1c4c48']]; bands.forEach(([y, col], i) => R(g, col, 0, y, 256, (bands[i + 1] ? bands[i + 1][0] : 224) - y));
     ell(g, '#1c4850', 190, 46, 26, 26); ell(g, '#2c6c64', 190, 46, 14, 14); ell(g, '#c8f0d8', 190, 46, 8, 8);
-    for (const [tx, tw] of [[10, 14], [58, 22], [100, 10], [150, 18], [214, 24]]) { R(g, '#0c2c2c', tx, 20, tw, 190); ell(g, '#103830', tx + tw / 2, 24, tw + 12, 20); ell(g, '#0c2c2c', tx + tw / 2 - 8, 34, tw, 12); line(g, '#0c2c2c', tx + tw, 90, tx + tw + 14, 76); }
-    for (const [tx, tw] of [[34, 16], [124, 20], [180, 12]]) { R(g, '#082020', tx, 0, tw, 224); line(g, '#082020', tx, 120, tx - 12, 104); R(g, '#0c2c2c', tx + 2, 0, 2, 224); }
-    for (let i = 0; i < 256; i += 2) { R(g, '#2c5c58', i, 168 + Math.round(3 * Math.sin(i / 256 * 6.283 * 3)), 2, 1); R(g, '#2c5c58', i + 1, 176 + Math.round(2 * Math.sin(i / 256 * 6.283 * 4 + 2)), 1, 1); }
-    for (const [ex, ey] of [[70, 130], [160, 100], [236, 144]]) { R(g, '#f8b800', ex, ey, 2, 1); R(g, '#f8b800', ex + 4, ey, 2, 1); }
-    R(g, '#06181c', 0, 196, 256, 28);
+    for (const [tx, tw] of [[10, 14], [58, 22], [100, 10], [150, 18], [214, 24]]) { R(g, '#0c2c2c', tx, 20, tw, 204); ell(g, '#103830', tx + tw / 2, 24, tw + 12, 20); ell(g, '#0c2c2c', tx + tw / 2 - 8, 34, tw, 12); line(g, '#0c2c2c', tx + tw, 90, tx + tw + 14, 76); }
+    const [mid, m] = mk(256, 224), lights = [];
+    for (const [tx, tw] of [[34, 16], [124, 20], [180, 12]]) { R(m, '#082020', tx, 0, tw, 224); line(m, '#082020', tx, 120, tx - 12, 104); line(m, '#082020', tx + tw, 70, tx + tw + 10, 58); R(m, '#0c2c2c', tx + 2, 0, 2, 224); for (let y = 20; y < 200; y += 46) R(m, '#041414', tx + tw - 5, y, 3, 8); }
+    for (let i = 0; i < 256; i += 2) { R(m, '#2c5c58', i, 168 + Math.round(3 * Math.sin(i / 256 * 6.283 * 3)), 2, 1); R(m, '#2c5c58', i + 1, 176 + Math.round(2 * Math.sin(i / 256 * 6.283 * 4 + 2)), 1, 1); }
+    for (let i = 0; i < 256; i++) { const h = Math.round(6 + 5 * Math.sin(i / 256 * 6.283 * 4) + 3 * Math.sin(i / 256 * 6.283 * 9)); R(m, '#06181c', i, 200 - h, 1, 30 + h); }
+    for (const [ex, ey] of [[70, 130], [160, 100], [236, 144]]) lights.push([ex, ey, 2, 1], [ex + 4, ey, 2, 1]);
     const [hz, h] = mk(16, 16); for (let i = 0; i < 5; i++) { line(h, '#0c4c2c', i * 3 + 1, 15, i * 3 + (i % 2 ? 3 : 0), 7 + (i % 3)); line(h, '#1c8048', i * 3 + 2, 15, i * 3 + 2, 9 + (i % 2) * 2); R(h, '#b8f818', i * 3 + (i % 2 ? 3 : 0), 7 + (i % 3), 1, 1); }
-    TH.forest = { top, fill, block: blk, plat: plat('#58d878', '#7c4c28', '#40281c'), hazard: hz, bg, deco: ['d_shroom', 'd_fern', 'd_tuft'] }; }
-  /* галерея */
-  { sd = 51; const [top, a] = mk(16, 16), [fill, b] = mk(16, 16), [blk, c] = mk(16, 16);
-    R(a, '#e0d8d0', 0, 0, 16, 16); R(a, '#a8a0b0', 0, 2, 8, 7); R(a, '#a8a0b0', 8, 9, 8, 7); R(a, '#f8b800', 0, 0, 16, 2); R(a, '#ac7c00', 0, 2, 16, 1);
-    R(b, '#70687c', 0, 0, 16, 16); R(b, '#585068', 0, 0, 8, 8); R(b, '#585068', 8, 8, 8, 8);
-    R(c, '#c8a040', 0, 0, 16, 16); R(c, '#7c5c10', 0, 0, 16, 1); R(c, '#7c5c10', 0, 15, 16, 1); R(c, '#7c5c10', 0, 0, 1, 16); R(c, '#7c5c10', 15, 0, 1, 16); R(c, '#f8e088', 2, 2, 12, 1); R(c, '#f8e088', 2, 2, 1, 12); R(c, '#5c1c34', 4, 4, 8, 8); R(c, '#881400', 5, 5, 6, 6);
-    const [bg, g] = mk(256, 224); R(g, '#4c1830', 0, 0, 256, 224); for (let i = 0; i < 256; i += 16) { R(g, '#5c2038', i, 0, 6, 150); R(g, '#641c3c', i + 2, 0, 1, 150); } for (let y = 12; y < 150; y += 24) for (let i = 11; i < 256; i += 16) R(g, '#7c3048', i, y + (i % 32 ? 0 : 12), 2, 2);
+    TH.forest = { top, fill, block: blk, plat: plat('#58d878', '#7c4c28', '#40281c'), hazard: [hz, hz], far, mid, sp: [0.25, 0.55], twinkle: [], lights, flames: [], amb: 'fly', edge: '#2c1c14', deco: ['d_shroom', 'd_fern', 'd_tuft', 'd_fern'] }; }
+  /* картинная галерея */
+  { sd = 51; const top = two((a, v) => { R(a, '#e0d8d0', 0, 0, 16, 16); R(a, '#a8a0b0', v ? 8 : 0, 2, 8, 7); R(a, '#a8a0b0', v ? 0 : 8, 9, 8, 7); R(a, '#f8b800', 0, 0, 16, 2); R(a, '#ac7c00', 0, 2, 16, 1); }), fill = two((b, v) => { R(b, '#70687c', 0, 0, 16, 16); R(b, '#585068', v ? 8 : 0, 0, 8, 8); R(b, '#585068', v ? 0 : 8, 8, 8, 8); });
+    const [blk, c] = mk(16, 16); R(c, '#c8a040', 0, 0, 16, 16); R(c, '#7c5c10', 0, 0, 16, 1); R(c, '#7c5c10', 0, 15, 16, 1); R(c, '#7c5c10', 0, 0, 1, 16); R(c, '#7c5c10', 15, 0, 1, 16); R(c, '#f8e088', 2, 2, 12, 1); R(c, '#f8e088', 2, 2, 1, 12); R(c, '#5c1c34', 4, 4, 8, 8); R(c, '#881400', 5, 5, 6, 6);
+    const [far, g] = mk(256, 224); R(g, '#4c1830', 0, 0, 256, 224); for (let i = 0; i < 256; i += 16) { R(g, '#5c2038', i, 0, 6, 150); R(g, '#641c3c', i + 2, 0, 1, 150); } for (let y = 12; y < 150; y += 24) for (let i = 11; i < 256; i += 16) R(g, '#7c3048', i, y + (i % 32 ? 0 : 12), 2, 2);
     R(g, '#3c2414', 0, 150, 256, 74); R(g, '#c8a040', 0, 150, 256, 2); for (let i = 4; i < 256; i += 32) { R(g, '#281808', i, 160, 24, 34); R(g, '#4c2c18', i + 1, 161, 22, 1); }
     const pc = ['#283048', '#1c3c2c', '#3c2848', '#48301c'], fc = ['#fcc8a0', '#d08858', '#b8d8a0', '#fcc8a0'];
-    [[14, 30, 44, 56], [86, 50, 36, 44], [150, 24, 54, 70], [222, 54, 26, 34]].forEach(([fx, fy, fw, fh], i) => { R(g, '#7c5c10', fx - 3, fy - 3, fw + 6, fh + 6); R(g, '#c8a040', fx - 2, fy - 2, fw + 4, fh + 4); R(g, '#f8e088', fx - 2, fy - 2, fw + 4, 1); R(g, pc[i], fx, fy, fw, fh); ell(g, ['#5c1c34', '#1c2050', '#0c5c0c', '#4428bc'][i], fx + fw / 2, fy + fh - 6, fw / 3, fh / 3); ell(g, fc[i], fx + fw / 2, fy + fh / 2 - 4, Math.max(3, fw / 7), Math.max(4, fh / 8)); });
+    [[30, 30, 44, 56], [98, 50, 36, 44], [158, 24, 54, 70], [226, 54, 26, 34]].forEach(([fx, fy, fw, fh], i) => { R(g, '#7c5c10', fx - 3, fy - 3, fw + 6, fh + 6); R(g, '#c8a040', fx - 2, fy - 2, fw + 4, fh + 4); R(g, '#f8e088', fx - 2, fy - 2, fw + 4, 1); R(g, pc[i], fx, fy, fw, fh); ell(g, ['#5c1c34', '#1c2050', '#0c5c0c', '#4428bc'][i], fx + fw / 2, fy + fh - 6, fw / 3, fh / 3); ell(g, fc[i], fx + fw / 2, fy + fh / 2 - 4, Math.max(3, fw / 7), Math.max(4, fh / 8)); });
     R(g, '#1c1008', 0, 204, 256, 20);
-    TH.gallery = { top, fill, block: blk, plat: plat('#d82800', '#c8a040', '#7c5c10'), hazard: spikes('#c4c4cc', '#3c3c50'), bg, deco: ['d_vase', 'd_candle', 'd_rope'] }; }
+    const [mid, m] = mk(256, 224), flames = [];
+    for (const dx of [0, 128]) { for (let i = 0; i < 20; i++) { const col = i % 5 < 2 ? '#881400' : i % 5 < 4 ? '#a81c0c' : '#5c0c10'; R(m, col, dx + i, 0, 1, 96); const sq = Math.round(Math.abs(i - 10) * 0.6); R(m, col, dx + 4 + Math.round(i * 0.6), 96, 1, 60 - sq); } R(m, '#f8b800', dx + 3, 94, 14, 3); R(m, '#ac7c00', dx + 8, 97, 3, 8); R(m, '#c8a040', dx, 0, 22, 5);
+      const sx = dx + 72; R(m, '#ac7c00', sx + 5, 120, 2, 76); R(m, '#ac7c00', sx + 1, 194, 10, 3); R(m, '#c8a040', sx - 3, 118, 18, 2); for (const cxp of [-3, 4, 11]) { R(m, '#fcfcfc', sx + cxp, 110, 3, 8); flames.push({ l: 1, x: sx + cxp - 1, y: 102, k: 'o' }); } }
+    R(m, '#1c1008', 0, 208, 256, 16);
+    TH.gallery = { top, fill, block: blk, plat: plat('#d82800', '#c8a040', '#7c5c10'), hazard: [spikes('#c4c4cc', '#3c3c50'), spikes('#c4c4cc', '#3c3c50', 1)], far, mid, sp: [0.4, 0.65], twinkle: [], lights: [], flames, amb: 'glint', edge: '#585068', deco: ['d_vase', 'd_candle', 'd_rope'] }; }
 }
 const DECO = {
   d_bush: ['....gggg........', '..gggGgggg......', '.ggGgggGggg.....', 'gggggGgggGgg....', 'gGggggggggggg...', 'ggggGgggGgggg...'],
@@ -887,46 +948,67 @@ function text(ctx, str, x, y, col, shadow) {
   const A = fontAtlas(col || '#fcfcfc'); let cx = x;
   for (const ch of str) { const i = A.idx[ch]; if (i !== undefined && ch !== ' ') ctx.drawImage(A.c, i * 8, 0, 8, 8, cx, y, 8, 8); cx += 8; }
 }
-const textW = s => String(s).length * 8;
 
 function build() { buildHeroes(); buildMisc(); buildBosses(); buildThemes(); for (const k in DECO) add(k, ascii(DECO[k])); }
-root.ART = { S, F, TH, PAL, build, text, textW, mk, R, ell, line, ascii, flip };
+root.ART = { S, F, PAD, TH, PAL, build, text, mk, R, ell, line, ascii, flip, hero, white };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
 
-/* Звук «Сбежавшего портрета»: своя 8-битная музыка (два «квадрата», треугольник и шум, как у старых приставок) и звуки игры.
-   Мелодии записаны нотами (o — октава, цифра — длительность, > и < — октава вверх/вниз), аккомпанемент строится по аккордам. */
+/* Звук «Сбежавшего портрета»: своя 8-битная музыка на четырёх «каналах» старой приставки (два квадрата, треугольник, шум) и звуки игры.
+   У каждой пьесы есть части: мелодия записана нотами (o — октава, цифра — длительность, > и < — октава вверх/вниз),
+   аккомпанемент, бас, барабаны и сбивки строятся по аккордам. «A+» в форме — та же часть, но вместо переборов играет подголосок. */
 (function (root) {
 'use strict';
 const SONGS = {
-  title: { bpm: 132, loop: true, arp: 'arp16', bass: 'oct', drums: 'rock', chords: 'Am F C G Am F E E Am F C G Dm E Am Am',
-    mel: 'o5 e4 a4 >c4 <b8 a8 | >c4 <a4 f4 a4 | g4 >c4 e4 d8 c8 | d2 <b4 g4 | a4 >c4 e4 d8 c8 | <a4 f4 a4 >c4 | <b4 g+4 b4 >e4 | e2. r4 |' +
-         '<e4 a4 >c4 <b8 a8 | >c4 <a4 f4 a4 | g4 >c4 e4 g4 | f8 e8 d4 <b4 >d4 | f4 e8 d8 <a4 >d4 | e4 d8 <b8 g+4 b4 | a2 >c8 <b8 a8 e8 | a2. r4' },
-  yard: { bpm: 152, loop: true, arp: 'stab', bass: 'walk', drums: 'rock', chords: 'C C F G C Am F G C C F G Am F G C',
-    mel: 'o5 c8 e8 g8 e8 >c4 <g4 | a8 g8 e8 g8 a8 g8 e4 | f8 a8 >c8 <a8 >d4 c4 | <b8 >d8 <b8 g8 a4 b4 | >c8 <g8 e8 g8 >c8 e8 d8 c8 | <a4 >c8 <a8 e4 a4 | f8 g8 a8 >c8 <a4 f4 | g4 b4 >d2 |' +
-         'o5 c8 e8 g8 e8 >c4 <g4 | a8 g8 e8 g8 a8 >c8 <a4 | f8 a8 >c8 <a8 >d4 f4 | e8 d8 <b8 g8 >d4 <b4 | >c4 <a8 >c8 e4 c4 | d8 c8 <a8 f8 a4 >c4 | <b8 >d8 g8 d8 <b8 >d8 f4 | e4 c4 c4 r4' },
-  library: { bpm: 118, loop: true, arp: 'arp8', bass: 'root', drums: 'half', chords: 'Dm Dm Gm A Dm Bb A A Dm Dm Gm A Bb A Dm Dm',
-    mel: 'o5 d8 r8 f8 r8 a8 g8 f8 e8 | d8 r8 a8 r8 >d4 r4 | <b-8 r8 >d8 r8 g8 f8 d8 <b-8 | a8 r8 >c+8 r8 e4 r4 | f8 e8 d8 <a8 >d8 <a8 f8 a8 | b-4 >d8 f8 d4 <b-4 | a8 >c+8 e8 c+8 <a8 >c+8 e8 g8 | f8 e8 c+8 <a8 a4 r4 |' +
-         'o5 d8 r8 f8 r8 a8 g8 f8 e8 | d8 r8 a8 r8 >d8 e8 f4 | g8 r8 d8 r8 <b-8 >d8 g4 | e8 r8 c+8 r8 <a8 >c+8 e4 | d8 <b-8 f8 b-8 >d8 f8 d8 <b-8 | a8 >c+8 e8 c+8 <a4 >e4 | d8 <a8 f8 a8 >d8 <a8 f8 a8 | >d4 r4 <d4 r4' },
-  dungeon: { bpm: 108, loop: true, arp: 'arp8', bass: 'oct', drums: 'half', chords: 'Em Em C B Em Em Am B Em G Am B C B Em Em',
-    mel: 'o4 e4 g4 b4 a8 g8 | e4 b4 >e2 | <g4 >c4 e4 d8 c8 | <b4 >d+4 f+2 | g4 f+8 e8 <b4 >e4 | g4 b4 a8 g8 f+8 e8 | a4 >c4 <a4 e4 | f+4 d+4 <b2 |' +
-         '>e8 g8 b8 g8 e8 g8 b8 >e8 | d8 <b8 g8 b8 >d4 <b4 | >c8 <a8 e8 a8 >c4 e4 | d+4 <b4 f+4 b4 | >c4 e8 d8 c4 <g4 | f+4 a8 g8 f+4 d+4 | e2 g8 f+8 e8 <b8 | >e2. r4' },
-  forest: { bpm: 140, loop: true, arp: 'arp16', bass: 'root', drums: 'four', chords: 'Am Am G G F F E E Am Am C G F E Am Am',
-    mel: 'o5 a8 e8 >c8 <e8 a8 e8 >c8 <b8 | a4 e4 >e4 c4 | <b8 g8 >d8 <g8 b8 g8 >d8 c8 | <b4 g4 >d2 | c8 <a8 f8 a8 >c8 <a8 >f8 e8 | d4 c4 <a2 | g+8 e8 b8 e8 g+8 b8 >e8 d8 | <b2 g+4 e4 |' +
-         'a8 e8 >c8 <e8 a8 >c8 e8 c8 | <a4 >e4 a4 e4 | g8 e8 c8 e8 g4 e4 | d8 <b8 g8 b8 >d8 g8 f8 d8 | c8 <a8 >c8 f8 e8 c8 <a4 | b8 g+8 e8 g+8 b4 >d4 | c8 <b8 a8 e8 a4 >c4 | <a2. r4' },
-  gallery: { bpm: 160, loop: true, arp: 'arp16', bass: 'oct', drums: 'rock', chords: 'Gm Gm Eb F Gm Gm Cm D Gm Bb Eb F Cm D Gm Gm',
-    mel: 'o5 g8 g8 b-8 >d8 <g8 g8 b-8 >d8 | g4 f8 d8 <b-4 g4 | e-8 e-8 g8 b-8 e-8 e-8 g8 b-8 | >c4 <a8 f8 a4 >c4 | d8 d8 <b-8 >d8 g4 d4 | <b-8 >d8 g8 b-8 a8 g8 d4 | e-8 c8 <g8 >c8 e-8 g8 e-8 c8 | d4 f+4 a2 |' +
-         'g8 d8 <b-8 >d8 g8 d8 b-8 a8 | f8 d8 <b-8 >d8 f4 d4 | e-8 g8 b-8 g8 e-8 g8 b-4 | a8 f8 c8 f8 a4 f4 | g8 e-8 c8 e-8 g8 e-8 c8 <g8 | a8 >d8 f+8 d8 <a8 >d8 f+4 | g4 d8 <b-8 g4 b-4 | >g2. r4' },
-  boss: { bpm: 178, loop: true, arp: 'stab', bass: 'oct', drums: 'four', chords: 'Em Em F F Em Em G F#',
-    mel: 'o5 e8 e8 >e8 <e8 e8 >d8 <e8 b8 | e8 e8 >e8 <e8 g8 f+8 e8 d8 | f8 f8 >f8 <f8 f8 >e8 <f8 >c8 | <f8 f8 >f8 <f8 a8 g8 f8 e8 | e8 e8 >e8 <e8 e8 >d8 <e8 b8 | >e8 d8 <b8 g8 >e8 d8 <b8 g8 | >g4 d8 <b8 >g4 d8 <b8 | >f+4 c+8 <a+8 >f+8 e8 d8 <b8' },
-  story: { bpm: 92, loop: true, arp: 'arp8', bass: 'pedal', drums: 'none', chords: 'Am Em F C Dm Am E Am',
-    mel: 'o5 e2 a2 | g2 e2 | f2 a4 >c4 | <g2 e2 | f4 a4 >d2 | c4 <a4 e2 | g+4 b4 >e2 | <a1' },
-  victory: { bpm: 160, loop: false, arp: 'arp16', bass: 'oct', drums: 'rock', chords: 'C F G C',
-    mel: 'o5 c8 e8 g8 >c8 <g8 >c8 e4 | f8 e8 d8 c8 <a8 >c8 f4 | g8 f8 e8 d8 <b8 >d8 g4 | <g8 >c8 e8 g8 c2' },
-  gameover: { bpm: 100, loop: false, arp: 'none', bass: 'pedal', drums: 'none', chords: 'Am E/Am',
-    mel: 'o5 a4 e4 c4 <a4 | b4 g+4 a2' },
-  ending: { bpm: 120, loop: true, arp: 'arp8', bass: 'walk', drums: 'half', chords: 'C G Am F C G F G C G Am F F G C C',
-    mel: 'o5 e4 g4 >c4 <b8 a8 | b4 g4 d4 g4 | a4 >c4 e4 d8 c8 | c2 <a4 f4 | g4 >c4 e4 d8 c8 | <b4 >d4 g4 d4 | c4 <a4 >c4 f4 | d2. r4 |' +
-         '<e4 g4 >c4 <b8 a8 | b4 g4 >d4 <b4 | >c4 e4 a4 e4 | f4 e8 d8 c4 <a4 | >c4 <a8 >c8 f4 a4 | g4 f8 d8 <b4 >d4 | e4 c4 <g4 >c4 | c2. r4' },
+  title: { bpm: 132, echo: 0.75, form: ['A', 'B', 'A+'],
+    A: { arp: 'arp16', bass: 'oct', drums: 'rock', chords: 'Am F C G Am F E E Am F C G Dm E Am Am',
+      mel: 'o5 e4 a4 >c4 <b8 a8 | >c4 <a4 f4 a4 | g4 >c4 e4 d8 c8 | d2 <b4 g4 | a4 >c4 e4 d8 c8 | <a4 f4 a4 >c4 | <b4 g+4 b4 >e4 | e2. r4 |' +
+           '<e4 a4 >c4 <b8 a8 | >c4 <a4 f4 a4 | g4 >c4 e4 g4 | f8 e8 d4 <b4 >d4 | f4 e8 d8 <a4 >d4 | e4 d8 <b8 g+4 b4 | a2 >c8 <b8 a8 e8 | a2. r4' },
+    B: { arp: 'arp8', bass: 'root', drums: 'half', duty: 0.25, chords: 'F G C Am F G E E',
+      mel: 'o5 a4 >c4 f4 e8 d8 | d4 <b4 g4 >d4 | e4 g4 e4 d8 c8 | <a2 >c4 e4 | f4 e8 d8 c4 <a4 | b4 >d4 g4 f8 d8 | e4 <b4 g+4 b4 | >e2 <b4 g+4' } },
+  yard: { bpm: 152, echo: 0.5, form: ['A', 'B', 'A+'],
+    A: { arp: 'stab', bass: 'walk', drums: 'rock', chords: 'C C F G C Am F G C C F G Am F G C',
+      mel: 'o5 c8 e8 g8 e8 >c4 <g4 | a8 g8 e8 g8 a8 g8 e4 | f8 a8 >c8 <a8 >d4 c4 | <b8 >d8 <b8 g8 a4 b4 | >c8 <g8 e8 g8 >c8 e8 d8 c8 | <a4 >c8 <a8 e4 a4 | f8 g8 a8 >c8 <a4 f4 | g4 b4 >d2 |' +
+           'o5 c8 e8 g8 e8 >c4 <g4 | a8 g8 e8 g8 a8 >c8 <a4 | f8 a8 >c8 <a8 >d4 f4 | e8 d8 <b8 g8 >d4 <b4 | >c4 <a8 >c8 e4 c4 | d8 c8 <a8 f8 a4 >c4 | <b8 >d8 g8 d8 <b8 >d8 f4 | e4 c4 c4 r4' },
+    B: { arp: 'arp16', bass: 'oct', drums: 'rock2', duty: 0.25, chords: 'F G Em Am F G C G',
+      mel: 'o5 a8 >c8 f8 c8 <a8 >c8 f4 | g8 d8 <b8 >d8 g4 d4 | e8 <b8 g8 b8 >e4 <b4 | >c8 <a8 e8 a8 >c4 e4 | f4 e8 d8 c8 <a8 f4 | g8 b8 >d8 <b8 g8 b8 >d4 | e8 c8 <g8 >c8 e8 g8 e4 | d4 <b4 g4 r4' } },
+  library: { bpm: 118, echo: 0.75, swing: 0.14, form: ['A', 'B', 'A+'],
+    A: { arp: 'arp8', bass: 'root', drums: 'half', duty: 0.25, chords: 'Dm Dm Gm A Dm Bb A A Dm Dm Gm A Bb A Dm Dm',
+      mel: 'o5 d8 r8 f8 r8 a8 g8 f8 e8 | d8 r8 a8 r8 >d4 r4 | <b-8 r8 >d8 r8 g8 f8 d8 <b-8 | a8 r8 >c+8 r8 e4 r4 | f8 e8 d8 <a8 >d8 <a8 f8 a8 | b-4 >d8 f8 d4 <b-4 | a8 >c+8 e8 c+8 <a8 >c+8 e8 g8 | f8 e8 c+8 <a8 a4 r4 |' +
+           'o5 d8 r8 f8 r8 a8 g8 f8 e8 | d8 r8 a8 r8 >d8 e8 f4 | g8 r8 d8 r8 <b-8 >d8 g4 | e8 r8 c+8 r8 <a8 >c+8 e4 | d8 <b-8 f8 b-8 >d8 f8 d8 <b-8 | a8 >c+8 e8 c+8 <a4 >e4 | d8 <a8 f8 a8 >d8 <a8 f8 a8 | >d4 r4 <d4 r4' },
+    B: { arp: 'stab', bass: 'walk', drums: 'half', chords: 'Gm Gm Dm Dm Bb A Dm A',
+      mel: 'o5 g4 b-8 >d8 g4 f8 d8 | <b-4 >d4 <g2 | a4 >d8 f8 a4 g8 f8 | e4 d4 <a2 | b-8 >d8 f8 d8 <b-8 >d8 f4 | e8 c+8 <a8 >c+8 e4 g4 | f8 e8 d8 <a8 >d4 <a4 | >c+4 <a4 e4 r4' } },
+  dungeon: { bpm: 108, echo: 0.75, form: ['A', 'B', 'A+'],
+    A: { arp: 'arp8', bass: 'oct', drums: 'half', chords: 'Em Em C B Em Em Am B Em G Am B C B Em Em',
+      mel: 'o4 e4 g4 b4 a8 g8 | e4 b4 >e2 | <g4 >c4 e4 d8 c8 | <b4 >d+4 f+2 | g4 f+8 e8 <b4 >e4 | g4 b4 a8 g8 f+8 e8 | a4 >c4 <a4 e4 | f+4 d+4 <b2 |' +
+           '>e8 g8 b8 g8 e8 g8 b8 >e8 | d8 <b8 g8 b8 >d4 <b4 | >c8 <a8 e8 a8 >c4 e4 | d+4 <b4 f+4 b4 | >c4 e8 d8 c4 <g4 | f+4 a8 g8 f+4 d+4 | e2 g8 f+8 e8 <b8 | >e2. r4' },
+    B: { arp: 'arp16', bass: 'root', drums: 'tom', duty: 0.25, chords: 'Am Am Em Em C D B B',
+      mel: 'o5 a4 e4 >c4 <b8 a8 | e4 a4 >e2 | <b4 g4 >e4 d8 <b8 | g4 e4 <b2 | >c8 e8 g8 e8 >c4 <g4 | f+8 a8 >d8 <a8 f+4 a4 | b4 >d+4 f+4 d+4 | <b2 f+4 b4' } },
+  forest: { bpm: 140, echo: 0.75, form: ['A', 'B', 'A+'],
+    A: { arp: 'arp16', bass: 'root', drums: 'four', chords: 'Am Am G G F F E E Am Am C G F E Am Am',
+      mel: 'o5 a8 e8 >c8 <e8 a8 e8 >c8 <b8 | a4 e4 >e4 c4 | <b8 g8 >d8 <g8 b8 g8 >d8 c8 | <b4 g4 >d2 | c8 <a8 f8 a8 >c8 <a8 >f8 e8 | d4 c4 <a2 | g+8 e8 b8 e8 g+8 b8 >e8 d8 | <b2 g+4 e4 |' +
+           'a8 e8 >c8 <e8 a8 >c8 e8 c8 | <a4 >e4 a4 e4 | g8 e8 c8 e8 g4 e4 | d8 <b8 g8 b8 >d8 g8 f8 d8 | c8 <a8 >c8 f8 e8 c8 <a4 | b8 g+8 e8 g+8 b4 >d4 | c8 <b8 a8 e8 a4 >c4 | <a2. r4' },
+    B: { arp: 'arp8', bass: 'pedal', drums: 'tom', duty: 0.125, chords: 'Dm Dm Am Am Bb Bb E E',
+      mel: 'o5 d8 f8 a8 f8 >d8 <a8 f8 a8 | >d4 c8 <a8 f4 d4 | e8 a8 >c8 <a8 >e8 c8 <a8 >c8 | e4 c4 <a2 | b-8 >d8 f8 d8 <b-8 >d8 f8 a8 | g4 f8 d8 <b-4 >d4 | e8 <b8 g+8 b8 >e8 <b8 >g+4 | e2 <b4 g+4' } },
+  gallery: { bpm: 160, echo: 0.5, form: ['A', 'B', 'A+'],
+    A: { arp: 'arp16', bass: 'oct', drums: 'gallop', chords: 'Gm Gm Eb F Gm Gm Cm D Gm Bb Eb F Cm D Gm Gm',
+      mel: 'o5 g8 g8 b-8 >d8 <g8 g8 b-8 >d8 | g4 f8 d8 <b-4 g4 | e-8 e-8 g8 b-8 e-8 e-8 g8 b-8 | >c4 <a8 f8 a4 >c4 | d8 d8 <b-8 >d8 g4 d4 | <b-8 >d8 g8 b-8 a8 g8 d4 | e-8 c8 <g8 >c8 e-8 g8 e-8 c8 | d4 f+4 a2 |' +
+           'g8 d8 <b-8 >d8 g8 d8 b-8 a8 | f8 d8 <b-8 >d8 f4 d4 | e-8 g8 b-8 g8 e-8 g8 b-4 | a8 f8 c8 f8 a4 f4 | g8 e-8 c8 e-8 g8 e-8 c8 <g8 | a8 >d8 f+8 d8 <a8 >d8 f+4 | g4 d8 <b-8 g4 b-4 | >g2. r4' },
+    B: { arp: 'stab', bass: 'walk', drums: 'rock2', duty: 0.25, chords: 'Eb F Gm Gm Eb F D D',
+      mel: 'o5 g4 b-4 >e-4 d8 <b-8 | a4 >c4 f4 e-8 c8 | d8 <b-8 g8 b-8 >d8 g8 f8 d8 | <b-4 g4 >d2 | e-8 g8 b-8 g8 e-4 g4 | <f8 a8 >c8 <a8 f4 a4 | >d8 <a8 f+8 a8 >d4 f+4 | a2 f+4 d4' } },
+  boss: { bpm: 178, echo: 0.5, form: ['A', 'B'],
+    A: { arp: 'stab', bass: 'oct', drums: 'four', chords: 'Em Em F F Em Em G F#',
+      mel: 'o5 e8 e8 >e8 <e8 e8 >d8 <e8 b8 | e8 e8 >e8 <e8 g8 f+8 e8 d8 | f8 f8 >f8 <f8 f8 >e8 <f8 >c8 | <f8 f8 >f8 <f8 a8 g8 f8 e8 | e8 e8 >e8 <e8 e8 >d8 <e8 b8 | >e8 d8 <b8 g8 >e8 d8 <b8 g8 | >g4 d8 <b8 >g4 d8 <b8 | >f+4 c+8 <a+8 >f+8 e8 d8 <b8' },
+    B: { arp: 'arp16', bass: 'oct', drums: 'gallop', duty: 0.25, chords: 'Am Am Em Em C D B B',
+      mel: 'o5 a8 a8 >a8 <a8 >c8 <a8 >e8 <a8 | a8 a8 >a8 <a8 >g8 e8 c8 <a8 | e8 e8 >e8 <e8 g8 e8 b8 e8 | e8 e8 >e8 <e8 >d8 <b8 g8 e8 | g4 >c8 e8 g4 e8 c8 | <a4 >d8 f+8 a4 f+8 d8 | <b8 >d+8 f+8 b8 f+8 d+8 <b8 >d+8 | f+4 d+4 <b4 >b4' } },
+  story: { bpm: 92, echo: 0.75, form: ['A', 'A+'],
+    A: { arp: 'arp8', bass: 'pedal', drums: 'none', duty: 0.25, chords: 'Am Em F C Dm Am E Am', mel: 'o5 e2 a2 | g2 e2 | f2 a4 >c4 | <g2 e2 | f4 a4 >d2 | c4 <a4 e2 | g+4 b4 >e2 | <a1' } },
+  ending: { bpm: 120, echo: 0.75, form: ['A', 'A+'],
+    A: { arp: 'arp8', bass: 'walk', drums: 'half', chords: 'C G Am F C G F G C G Am F F G C C',
+      mel: 'o5 e4 g4 >c4 <b8 a8 | b4 g4 d4 g4 | a4 >c4 e4 d8 c8 | c2 <a4 f4 | g4 >c4 e4 d8 c8 | <b4 >d4 g4 d4 | c4 <a4 >c4 f4 | d2. r4 |' +
+           '<e4 g4 >c4 <b8 a8 | b4 g4 >d4 <b4 | >c4 e4 a4 e4 | f4 e8 d8 c4 <a4 | >c4 <a8 >c8 f4 a4 | g4 f8 d8 <b4 >d4 | e4 c4 <g4 >c4 | c2. r4' } },
+  victory: { bpm: 160, loop: false, echo: 0.5, form: ['A'], A: { arp: 'arp16', bass: 'oct', drums: 'rock', chords: 'C F G C', mel: 'o5 c8 e8 g8 >c8 <g8 >c8 e4 | f8 e8 d8 c8 <a8 >c8 f4 | g8 f8 e8 d8 <b8 >d8 g4 | <g8 >c8 e8 g8 c2' } },
+  start: { bpm: 170, loop: false, echo: 0.5, form: ['A'], A: { arp: 'stab', bass: 'oct', drums: 'rock', chords: 'C G', mel: 'o5 c8 e8 g8 >c8 <g8 >c8 e4 | d8 <b8 g8 b8 >d2' } },
+  gameover: { bpm: 100, loop: false, echo: 0.75, form: ['A'], A: { arp: 'none', bass: 'pedal', drums: 'none', duty: 0.25, chords: 'Am E/Am', mel: 'o5 a4 e4 c4 <a4 | b4 g+4 a2' } },
 };
 const SEMI = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
 function parseMel(mml) {
@@ -943,89 +1025,156 @@ function chordOf(name) {
   const r = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0), q = m[3] || '';
   return { root: (r + 12) % 12, iv: q === 'm' ? [0, 3, 7] : q === 'm7' ? [0, 3, 7, 10] : q === '7' ? [0, 4, 7, 10] : q === 'dim' ? [0, 3, 6] : [0, 4, 7] };
 }
-function compile(song) {
-  const ev = [], mel = parseMel(song.mel); let t = 0;
-  for (const n of mel.notes) ev.push({ t: n.t, d: n.d * 0.92, m: n.m, ch: 'p1', v: 0.5 });
-  const bars = song.chords.split(/\s+/);
-  for (const bar of bars) {
-    const parts = bar.split('/'), span = 4 / parts.length;
-    parts.forEach((cn, pi) => {
-      const c = chordOf(cn), t0 = t + pi * span, base = 60 + c.root - (c.root > 6 ? 12 : 0), tones = c.iv.slice(0, 3).map(i => base + i).concat([base + 12]), low = 36 + c.root - (c.root > 8 ? 12 : 0);
-      if (song.arp === 'arp16') { const pat = [0, 1, 2, 3, 2, 1, 0, 1]; for (let k = 0; k < span * 4; k++) ev.push({ t: t0 + k / 4, d: 0.2, m: tones[pat[k % 8]], ch: 'p2', v: 0.2 }); }
-      else if (song.arp === 'arp8') { const pat = [0, 2, 1, 3]; for (let k = 0; k < span * 2; k++) ev.push({ t: t0 + k / 2, d: 0.42, m: tones[pat[k % 4]], ch: 'p2', v: 0.2 }); }
-      else if (song.arp === 'stab') { for (let k = 0; k < span; k++) for (const m of tones.slice(0, 3)) ev.push({ t: t0 + k + 0.5, d: 0.22, m, ch: 'p2', v: 0.13 }); }
-      if (song.bass === 'oct') for (let k = 0; k < span * 2; k++) ev.push({ t: t0 + k / 2, d: 0.42, m: low + (k % 2 ? 12 : 0), ch: 'tri', v: 0.6 });
-      else if (song.bass === 'root') for (let k = 0; k < span; k++) ev.push({ t: t0 + k, d: 0.8, m: low + (k % 4 === 3 ? 7 : 0), ch: 'tri', v: 0.6 });
-      else if (song.bass === 'walk') { const w = [0, c.iv[2], 12, c.iv[2]]; for (let k = 0; k < span; k++) ev.push({ t: t0 + k, d: 0.8, m: low + w[k % 4], ch: 'tri', v: 0.6 }); }
-      else if (song.bass === 'pedal') ev.push({ t: t0, d: span * 0.95, m: low + 12, ch: 'tri', v: 0.5 });
-      for (let k = 0; k < span * 2; k++) { const b = (pi * span * 2 + k) % 8;
-        if (song.drums === 'rock') { if (b === 0 || b === 4 || b === 5) ev.push({ t: t0 + k / 2, ch: 'kick' }); if (b === 2 || b === 6) ev.push({ t: t0 + k / 2, ch: 'snare' }); ev.push({ t: t0 + k / 2, ch: 'hat' }); }
-        else if (song.drums === 'four') { if (b % 2 === 0) ev.push({ t: t0 + k / 2, ch: 'kick' }); else ev.push({ t: t0 + k / 2, ch: 'hat' }); if (b === 2 || b === 6) ev.push({ t: t0 + k / 2, ch: 'snare' }); }
-        else if (song.drums === 'half') { if (b === 0) ev.push({ t: t0 + k / 2, ch: 'kick' }); if (b === 4) ev.push({ t: t0 + k / 2, ch: 'snare' }); if (b % 2 === 0) ev.push({ t: t0 + k / 2, ch: 'hat' }); }
-      }
-    });
-    t += 4;
+/* одна часть → события; harm — вместо переборов играет подголосок (ближайший звук аккорда под мелодией) */
+function compilePart(part, t0, harm, ev, first) {
+  const mel = parseMel(part.mel), bars = part.chords.split(/\s+/), slots = [];
+  bars.forEach((bar, bi) => { const ps = bar.split('/'), span = 4 / ps.length; ps.forEach((cn, pi) => slots.push({ c: chordOf(cn), t: bi * 4 + pi * span, span, bar: bi, last: bi === bars.length - 1 })); });
+  const chordAt = t => { let s = slots[0]; for (const x of slots) if (x.t <= t + 1e-6) s = x; return s.c; };
+  for (const n of mel.notes) {
+    ev.push({ t: t0 + n.t, d: n.d * 0.92, m: n.m, ch: 'p1', v: 0.5, duty: part.duty || 0.5 });
+    if (harm && n.d >= 0.5) { const c = chordAt(n.t), pcs = c.iv.slice(0, 3).map(i => (c.root + i) % 12); let h = n.m - 3; while (h > n.m - 10 && !pcs.includes(((h % 12) + 12) % 12)) h--; if (h > n.m - 10) ev.push({ t: t0 + n.t, d: n.d * 0.9, m: h, ch: 'p2', v: 0.26, duty: 0.25 }); }
   }
-  ev.sort((a, b) => a.t - b.t);
-  return { ev, len: t, melLen: mel.len, melBars: mel.bars };
+  slots.forEach((s, si) => {
+    const c = s.c, T = t0 + s.t, span = s.span, base = 60 + c.root - (c.root > 6 ? 12 : 0), tones = c.iv.slice(0, 3).map(i => base + i).concat([base + 12]), low = 36 + c.root - (c.root > 8 ? 12 : 0);
+    const next = slots[si + 1] || slots[0], nlow = 36 + next.c.root - (next.c.root > 8 ? 12 : 0), fill = s.last && part.drums !== 'none' && span === 4;
+    if (!harm) {
+      if (part.arp === 'arp16') { const pat = [0, 1, 2, 3, 2, 1, 0, 1]; for (let k = 0; k < span * 4; k++) ev.push({ t: T + k / 4, d: 0.2, m: tones[pat[k % 8]], ch: 'p2', v: 0.2, duty: 0.125 }); }
+      else if (part.arp === 'arp8') { const pat = [0, 2, 1, 3]; for (let k = 0; k < span * 2; k++) ev.push({ t: T + k / 2, d: 0.42, m: tones[pat[k % 4]], ch: 'p2', v: 0.2, duty: 0.125 }); }
+      else if (part.arp === 'stab') for (let k = 0; k < span; k++) for (const m of tones.slice(0, 3)) ev.push({ t: T + k + 0.5, d: 0.22, m, ch: 'p2', v: 0.13, duty: 0.25 });
+    }
+    /* бас: рисунок по стилю, последняя восьмая — подход к следующему аккорду */
+    const bass = (t, d, m) => ev.push({ t: T + t, d, m, ch: 'tri', v: 0.6 }), appr = nlow !== low ? nlow + (nlow > low ? -1 : 1) : low + 7;
+    if (part.bass === 'oct') for (let k = 0; k < span * 2; k++) bass(k / 2, 0.42, k === span * 2 - 1 ? appr : low + (k % 2 ? 12 : 0));
+    else if (part.bass === 'root') for (let k = 0; k < span; k++) { bass(k, 0.7, low + (k % 4 === 2 ? 7 : 0)); if (k === span - 1) bass(k + 0.5, 0.4, appr); }
+    else if (part.bass === 'walk') { const w = [0, c.iv[1], c.iv[2], c.iv[1]]; for (let k = 0; k < span; k++) bass(k, 0.8, k === span - 1 && span === 4 ? appr : low + w[k % 4]); }
+    else if (part.bass === 'pedal') bass(0, span * 0.95, low + 12);
+    /* барабаны; в последнем такте части — сбивка */
+    const dr = (t, ch, v) => ev.push({ t: T + t, ch, v: v || 1 });
+    if (si === 0 && !first && part.drums !== 'none') dr(0, 'crash');
+    for (let k = 0; k < span * 2; k++) { const b = (Math.round((s.t % 4) * 2) + k) % 8, t = k / 2; if (fill && b >= 4) continue;
+      if (part.drums === 'rock') { if (b === 0 || b === 4 || b === 5) dr(t, 'kick'); if (b === 2 || b === 6) dr(t, 'snare'); dr(t, b === 7 ? 'ohat' : 'hat'); }
+      else if (part.drums === 'rock2') { if (b === 0 || b === 3 || b === 4) dr(t, 'kick'); if (b === 2 || b === 6) dr(t, 'snare'); dr(t, 'hat'); dr(t + 0.25, 'hat', 0.5); }
+      else if (part.drums === 'four') { if (b % 2 === 0) dr(t, 'kick'); else dr(t, 'ohat', 0.8); if (b === 2 || b === 6) dr(t, 'snare'); }
+      else if (part.drums === 'gallop') { if (b % 2 === 0) { dr(t, 'kick'); dr(t + 0.5, 'hat'); dr(t + 0.75, 'hat', 0.6); } if (b === 2 || b === 6) dr(t, 'snare'); }
+      else if (part.drums === 'half') { if (b === 0) dr(t, 'kick'); if (b === 4) dr(t, 'snare'); if (b % 2 === 0) dr(t, 'hat'); else dr(t, 'hat', 0.4); }
+      else if (part.drums === 'tom') { if (b === 0 || b === 3) dr(t, 'kick'); if (b === 4) dr(t, 'snare'); if (b === 6) dr(t, 'tom'); if (b === 7) dr(t, 'tom', 0.7); dr(t, 'hat', 0.5); }
+    }
+    if (fill) { for (let k = 0; k < 8; k++) dr(2 + k / 4, k < 6 ? 'snare' : 'tom', 0.45 + k * 0.07); }
+  });
+  return { len: bars.length * 4, mel };
 }
-function check() { const bad = []; for (const k in SONGS) { const c = compile(SONGS[k]); c.melBars.forEach((b, i) => { if (Math.abs(b - 4) > 1e-6) bad.push(k + ': такт ' + (i + 1) + ' = ' + b + ' долей'); }); if (Math.abs(c.melLen - c.len) > 1e-6) bad.push(k + ': мелодия ' + c.melLen + ' долей, аккорды ' + c.len); } return bad; }
+function compile(song) {
+  const ev = []; let t = 0; const melBars = [];
+  song.form.forEach((f, i) => { const harm = f.endsWith('+'), part = song[harm ? f.slice(0, -1) : f]; const r = compilePart(part, t, harm, ev, i === 0 && song.loop === false ? true : i === 0); r.mel.bars.forEach(b => melBars.push(b)); if (Math.abs(r.mel.len - r.len) > 1e-6) melBars.push(-1); t += r.len; });
+  if (song.swing) for (const e of ev) { const fr = e.t - Math.floor(e.t); if (Math.abs(fr - 0.5) < 0.01) e.t += song.swing; }
+  ev.sort((a, b) => a.t - b.t); return { ev, len: t, melBars };
+}
+function check() { const bad = []; for (const k in SONGS) { const c = compile(SONGS[k]); c.melBars.forEach((b, i) => { if (Math.abs(b - 4) > 1e-6) bad.push(k + ': такт ' + (i + 1) + ' = ' + b + ' долей'); }); } return bad; }
 
-/* ---------- Воспроизведение ---------- */
-let ctx = null, master, mus, fxg, waves = {}, noise = null, cur = null, timer = null, muted = false, curName = null;
-function init() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-  const C = root.AudioContext || root.webkitAudioContext; if (!C) return; ctx = new C();
-  master = ctx.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ctx.destination);
-  mus = ctx.createGain(); mus.gain.value = 0.55; mus.connect(master); fxg = ctx.createGain(); fxg.gain.value = 0.8; fxg.connect(master);
-  for (const d of [0.125, 0.25, 0.5]) { const n = 32, re = new Float32Array(n), im = new Float32Array(n); for (let k = 1; k < n; k++) re[k] = 2 / (k * Math.PI) * Math.sin(k * Math.PI * d); waves[d] = ctx.createPeriodicWave(re, im); }
-  noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-  if (curName) { const n = curName; curName = null; play(n); }
+/* ---------- Синтез: общая схема для живого звука и записи в файл ---------- */
+function makeBus(ac, vol) {
+  const B = { ac, waves: {} };
+  B.master = ac.createGain(); B.master.gain.value = vol; B.master.connect(ac.destination);
+  B.mus = ac.createGain(); B.mus.gain.value = 0.55; B.mus.connect(B.master); B.fx = ac.createGain(); B.fx.gain.value = 0.85; B.fx.connect(B.master);
+  /* эхо для мелодии: тихий повтор через 3/8 или 1/4 доли */
+  B.lead = ac.createGain(); B.lead.connect(B.mus); B.delay = ac.createDelay(1.5); B.echo = ac.createGain(); B.echo.gain.value = 0.26; B.fb = ac.createGain(); B.fb.gain.value = 0.22;
+  B.lead.connect(B.delay); B.delay.connect(B.echo); B.echo.connect(B.mus); B.delay.connect(B.fb); B.fb.connect(B.delay);
+  for (const d of [0.125, 0.25, 0.5]) { const n = 32, re = new Float32Array(n), im = new Float32Array(n); for (let k = 1; k < n; k++) re[k] = 2 / (k * Math.PI) * Math.sin(k * Math.PI * d); B.waves[d] = ac.createPeriodicWave(re, im); }
+  B.noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const nd = B.noise.getChannelData(0); let s = 22222; for (let i = 0; i < nd.length; i++) { s = (s * 16807) % 2147483647; nd[i] = s / 1073741823.5 - 1; }
+  return B;
 }
 const hz = m => 440 * Math.pow(2, (m - 69) / 12);
-function tone(type, f0, f1, when, dur, vol, out, duty) {
-  const o = ctx.createOscillator(), g = ctx.createGain();
-  if (type === 'sq') o.setPeriodicWave(waves[duty || 0.5]); else o.type = type === 'tri' ? 'triangle' : 'sawtooth';
+function tone(B, type, f0, f1, when, dur, vol, out, duty) {
+  const ac = B.ac, o = ac.createOscillator(), g = ac.createGain();
+  if (type === 'sq') o.setPeriodicWave(B.waves[duty || 0.5]); else o.type = type === 'tri' ? 'triangle' : 'sawtooth';
   o.frequency.setValueAtTime(f0, when); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), when + dur);
   g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(vol, when + 0.004); g.gain.setValueAtTime(vol, when + Math.max(0.005, dur - 0.015)); g.gain.linearRampToValueAtTime(0, when + dur);
-  o.connect(g); g.connect(out); o.start(when); o.stop(when + dur + 0.02); return g;
+  o.connect(g); g.connect(out); o.start(when); o.stop(when + dur + 0.02); return { o, g };
 }
-function hiss(when, dur, vol, out, hp) {
-  const s = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter(); s.buffer = noise; s.loop = true; f.type = 'highpass'; f.frequency.value = hp || 1000;
-  g.gain.setValueAtTime(vol, when); g.gain.exponentialRampToValueAtTime(0.001, when + dur); s.connect(f); f.connect(g); g.connect(out); s.start(when, Math.random() * 0.5); s.stop(when + dur + 0.02);
+function hiss(B, when, dur, vol, out, type, f0, f1) {
+  const ac = B.ac, s = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter(); s.buffer = B.noise; s.loop = true; f.type = type || 'highpass'; f.frequency.setValueAtTime(f0 || 1000, when); if (f1) f.frequency.exponentialRampToValueAtTime(f1, when + dur); if (type === 'bandpass') f.Q.value = 1.2;
+  g.gain.setValueAtTime(vol, when); g.gain.exponentialRampToValueAtTime(0.001, when + dur); s.connect(f); f.connect(g); g.connect(out); s.start(when, (when * 7.13) % 0.9); s.stop(when + dur + 0.02);
 }
-function trigger(e, when, spb) {
-  if (e.ch === 'p1') { const g = tone('sq', hz(e.m), hz(e.m), when, e.d * spb, e.v * 0.5, mus, 0.5); g.gain.setTargetAtTime(e.v * 0.3, when + 0.04, 0.12); }
-  else if (e.ch === 'p2') tone('sq', hz(e.m), hz(e.m), when, e.d * spb, e.v * 0.5, mus, 0.125);
-  else if (e.ch === 'tri') tone('tri', hz(e.m), hz(e.m), when, e.d * spb, e.v * 0.7, mus);
-  else if (e.ch === 'kick') tone('tri', 150, 45, when, 0.1, 0.8, mus);
-  else if (e.ch === 'snare') hiss(when, 0.11, 0.3, mus, 1500);
-  else hiss(when, 0.03, 0.12, mus, 7000);
+const seq = (B, when, freqs, step, vol, duty, out) => freqs.forEach((f, i) => { if (f) tone(B, 'sq', f, f, when + i * step, step * 0.95, vol, out || B.fx, duty || 0.25); });
+function trigger(B, e, when, spb) {
+  const ac = B.ac;
+  if (e.ch === 'p1') { const d = e.d * spb, n = tone(B, 'sq', hz(e.m), hz(e.m), when, d, e.v * 0.5, B.lead, e.duty); n.g.gain.setTargetAtTime(e.v * 0.32, when + 0.03, 0.09);
+    if (d > 0.3) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 6.2; lg.gain.setValueAtTime(0, when); lg.gain.setValueAtTime(0, when + 0.13); lg.gain.linearRampToValueAtTime(hz(e.m) * 0.009, when + 0.24); l.connect(lg); lg.connect(n.o.frequency); l.start(when); l.stop(when + d + 0.03); } }
+  else if (e.ch === 'p2') { const n = tone(B, 'sq', hz(e.m), hz(e.m), when, e.d * spb, e.v * 0.5, B.mus, e.duty); n.g.gain.setTargetAtTime(e.v * 0.3, when + 0.02, 0.08); }
+  else if (e.ch === 'tri') tone(B, 'tri', hz(e.m), hz(e.m), when, e.d * spb, e.v * 0.7, B.mus);
+  else if (e.ch === 'kick') { tone(B, 'tri', 160, 42, when, 0.11, 0.85 * e.v, B.mus); hiss(B, when, 0.02, 0.12 * e.v, B.mus, 'lowpass', 1800); }
+  else if (e.ch === 'snare') { hiss(B, when, 0.12, 0.3 * e.v, B.mus, 'highpass', 1400); tone(B, 'tri', 230, 150, when, 0.06, 0.3 * e.v, B.mus); }
+  else if (e.ch === 'tom') tone(B, 'tri', 190, 85, when, 0.14, 0.6 * e.v, B.mus);
+  else if (e.ch === 'ohat') hiss(B, when, 0.13, 0.1 * e.v, B.mus, 'highpass', 6500);
+  else if (e.ch === 'crash') hiss(B, when, 0.7, 0.17, B.mus, 'highpass', 4200);
+  else hiss(B, when, 0.03, 0.11 * e.v, B.mus, 'highpass', 7500);
+}
+/* ---------- Звуки игры: по нескольку слоёв ---------- */
+const SFX = {
+  jump: (B, t) => tone(B, 'sq', 290, 600, t, 0.1, 0.18, B.fx, 0.25),
+  land: (B, t) => { tone(B, 'tri', 130, 50, t, 0.06, 0.4, B.fx); hiss(B, t, 0.04, 0.1, B.fx, 'lowpass', 900); },
+  lift: (B, t) => { tone(B, 'sq', 300, 460, t, 0.035, 0.16, B.fx, 0.25); tone(B, 'sq', 460, 640, t + 0.04, 0.045, 0.16, B.fx, 0.25); },
+  throw: (B, t) => { hiss(B, t, 0.13, 0.16, B.fx, 'bandpass', 2600, 500); tone(B, 'sq', 640, 220, t, 0.1, 0.1, B.fx, 0.125); },
+  break: (B, t) => { hiss(B, t, 0.17, 0.3, B.fx, 'highpass', 500); seq(B, t, [520, 390, 260], 0.035, 0.11); },
+  hit: (B, t) => { tone(B, 'sq', 780, 200, t, 0.07, 0.2, B.fx, 0.25); tone(B, 'sq', 390, 90, t + 0.045, 0.12, 0.2, B.fx, 0.5); hiss(B, t, 0.05, 0.12, B.fx, 'highpass', 2000); },
+  clang: (B, t) => { tone(B, 'sq', 1480, 1440, t, 0.07, 0.12, B.fx, 0.125); tone(B, 'sq', 2110, 2060, t, 0.09, 0.09, B.fx, 0.125); hiss(B, t, 0.03, 0.1, B.fx, 'highpass', 5000); },
+  hurt: (B, t) => { seq(B, t, [440, 330, 247, 185], 0.05, 0.2, 0.5); hiss(B, t, 0.06, 0.1, B.fx, 'lowpass', 1200); },
+  die: (B, t) => { seq(B, t, [659, 554, 466, 392, 330, 277, 233], 0.07, 0.2, 0.25); tone(B, 'sq', 196, 70, t + 0.5, 0.4, 0.2, B.fx, 0.5); },
+  star: (B, t) => seq(B, t, [1319, 1760, 2093], 0.04, 0.13, 0.125),
+  heart: (B, t) => seq(B, t, [523, 784, 1047, 1568], 0.06, 0.16, 0.25),
+  life: (B, t) => seq(B, t, [659, 784, 988, 1319, 1175, 1568], 0.08, 0.17, 0.25),
+  check: (B, t) => { seq(B, t, [784, 988, 1175, 1568], 0.07, 0.14, 0.125); seq(B, t + 0.14, [784, 988, 1175, 1568], 0.07, 0.05, 0.125); },
+  door: (B, t) => { tone(B, 'saw', 90, 150, t, 0.25, 0.14, B.fx); tone(B, 'saw', 150, 80, t + 0.25, 0.25, 0.14, B.fx); hiss(B, t, 0.5, 0.05, B.fx, 'bandpass', 700, 300); },
+  thud: (B, t) => { tone(B, 'tri', 120, 34, t, 0.2, 0.7, B.fx); hiss(B, t, 0.1, 0.2, B.fx, 'lowpass', 700); },
+  bossjump: (B, t) => tone(B, 'sq', 110, 420, t, 0.16, 0.16, B.fx, 0.5),
+  bosshit: (B, t) => { hiss(B, t, 0.12, 0.25, B.fx, 'highpass', 900); tone(B, 'sq', 260, 60, t, 0.25, 0.24, B.fx, 0.5); seq(B, t + 0.02, [1568, 1319, 1047], 0.04, 0.1, 0.125); },
+  bossdie: (B, t) => { tone(B, 'saw', 420, 40, t, 0.8, 0.26, B.fx); for (let i = 0; i < 5; i++) hiss(B, t + i * 0.14, 0.2, 0.22, B.fx, 'lowpass', 1400, 200); },
+  boom: (B, t) => { hiss(B, t, 0.3, 0.3, B.fx, 'lowpass', 1500, 120); tone(B, 'tri', 100, 30, t, 0.28, 0.5, B.fx); },
+  shoot: (B, t) => tone(B, 'sq', 1150, 700, t, 0.07, 0.11, B.fx, 0.125),
+  zap: (B, t) => seq(B, t, [1397, 932, 1397, 932, 1568, 1047, 1760, 1175], 0.02, 0.12, 0.125),
+  flame: (B, t) => { hiss(B, t, 0.35, 0.2, B.fx, 'bandpass', 400, 1500); tone(B, 'saw', 80, 140, t, 0.3, 0.1, B.fx); },
+  warp: (B, t) => { seq(B, t, [220, 277, 330, 440, 554, 660, 880], 0.028, 0.12, 0.25); hiss(B, t, 0.2, 0.06, B.fx, 'bandpass', 800, 4000); },
+  laugh: (B, t) => { for (let i = 0; i < 4; i++) tone(B, 'sq', 520 - i * 45, 400 - i * 45, t + i * 0.11, 0.075, 0.15, B.fx, 0.25); },
+  pop: (B, t) => tone(B, 'tri', 420, 980, t, 0.05, 0.3, B.fx),
+  blip: (B, t) => tone(B, 'sq', 990, 990, t, 0.018, 0.07, B.fx, 0.125),
+  move: (B, t) => tone(B, 'sq', 660, 660, t, 0.03, 0.12, B.fx, 0.25),
+  select: (B, t) => seq(B, t, [659, 880, 1319], 0.05, 0.16, 0.25),
+  pause: (B, t) => seq(B, t, [880, 659, 880, 659], 0.055, 0.14, 0.25),
+  tally: (B, t) => tone(B, 'sq', 1568, 1568, t, 0.025, 0.09, B.fx, 0.125),
+};
+SFX.move2 = SFX.move;
+
+/* ---------- Живое воспроизведение ---------- */
+let B = null, cur = null, timer = null, muted = false, curName = null;
+function init() {
+  if (B) { if (B.ac.state === 'suspended') B.ac.resume(); return; }
+  const C = root.AudioContext || root.webkitAudioContext; if (!C) return; B = makeBus(new C(), muted ? 0 : 0.5);
+  if (curName) { const n = curName; curName = null; play(n); }
 }
 function pump() {
-  if (!cur || !ctx) return; const now = ctx.currentTime;
-  for (let guard = 0; guard < 400; guard++) {
-    if (cur.i >= cur.c.ev.length) { if (!cur.song.loop) { clearInterval(timer); timer = null; cur = null; return; } cur.i = 0; cur.loop++; }
+  if (!cur || !B) return; const now = B.ac.currentTime;
+  for (let guard = 0; guard < 500; guard++) {
+    if (cur.i >= cur.c.ev.length) { if (cur.song.loop === false) { clearInterval(timer); timer = null; cur = null; return; } cur.i = 0; cur.loop++; }
     const e = cur.c.ev[cur.i], when = cur.t0 + (cur.loop * cur.c.len + e.t) * cur.spb;
-    if (when > now + 0.25) break; if (when > now - 0.03) trigger(e, Math.max(when, now), cur.spb); cur.i++;
+    if (when > now + 0.25) break; if (when > now - 0.03) trigger(B, e, Math.max(when, now), cur.spb); cur.i++;
   }
 }
 function play(name) {
-  if (curName === name && cur) return; curName = name; if (!ctx) return; stop(true); if (!SONGS[name]) return;
-  const song = SONGS[name]; cur = { song, c: song._c || (song._c = compile(song)), spb: 60 / song.bpm, t0: ctx.currentTime + 0.08, i: 0, loop: 0 }; timer = setInterval(pump, 60); pump();
+  if (curName === name && cur) return; curName = name; if (!B) return; stop(true); const song = SONGS[name]; if (!song) return;
+  const spb = 60 / song.bpm; B.delay.delayTime.setValueAtTime(spb * (song.echo || 0.75), B.ac.currentTime);
+  cur = { song, c: song._c || (song._c = compile(song)), spb, t0: B.ac.currentTime + 0.08, i: 0, loop: 0 }; timer = setInterval(pump, 60); pump();
 }
-function stop(keepName) { if (timer) clearInterval(timer); timer = null; cur = null; if (!keepName) curName = null; if (mus && ctx) { mus.gain.cancelScheduledValues(ctx.currentTime); mus.gain.setValueAtTime(0, ctx.currentTime); mus.gain.linearRampToValueAtTime(0.55, ctx.currentTime + 0.12); } }
-const SFX = {
-  jump: [['sq', 330, 660, .09, .22]], lift: [['sq', 220, 330, .05, .2]], throw: [['sq', 760, 300, .09, .2]], break: [['no', 0, 0, .13, .3]], hit: [['sq', 520, 140, .1, .26]], clang: [['sq', 900, 870, .05, .18]],
-  hurt: [['saw', 240, 70, .28, .28]], star: [['sq', 988, 988, .05, .18], ['sq', 1319, 1319, .08, .18, .05]], heart: [['sq', 660, 660, .06, .2], ['sq', 880, 880, .06, .2, .06], ['sq', 1320, 1320, .1, .2, .12]],
-  life: [['sq', 523, 523, .07, .2], ['sq', 659, 659, .07, .2, .07], ['sq', 784, 784, .07, .2, .14], ['sq', 1047, 1047, .07, .2, .21], ['sq', 1319, 1319, .14, .2, .28]],
-  thud: [['tri', 110, 40, .13, .6]], bosshit: [['sq', 170, 60, .2, .28], ['no', 0, 0, .1, .22]], bossdie: [['saw', 400, 40, .7, .3]], boom: [['no', 0, 0, .25, .32], ['tri', 90, 30, .25, .5]], shoot: [['sq', 880, 520, .06, .13]],
-  zap: [['sq', 1200, 400, .1, .16]], flame: [['no', 0, 0, .25, .2]], warp: [['tri', 300, 1200, .2, .3]], blip: [['sq', 1100, 1100, .02, .1]], select: [['sq', 660, 660, .05, .2], ['sq', 880, 880, .07, .2, .05]],
-  pause: [['sq', 440, 440, .06, .2], ['sq', 330, 330, .08, .2, .06]], die: [['sq', 620, 90, .5, .28]], check: [['sq', 523, 523, .06, .2], ['sq', 659, 659, .06, .2, .06], ['sq', 784, 784, .1, .2, .12]], door: [['tri', 200, 100, .3, .4]], bossjump: [['sq', 150, 320, .12, .18]],
-};
-function sfx(name) { if (!ctx || muted) return; const def = SFX[name]; if (!def) return; const now = ctx.currentTime; for (const [type, f0, f1, dur, vol, delay] of def) { if (type === 'no') hiss(now + (delay || 0), dur, vol, fxg, 800); else tone(type, f0, f1, now + (delay || 0), dur, vol, fxg, 0.25); } }
-function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.5; }
-root.SND = { init, play, stop, sfx, setMuted, check, SONGS, isMuted: () => muted, current: () => curName, ready: () => !!ctx };
+function stop(keepName) { if (timer) clearInterval(timer); timer = null; cur = null; if (!keepName) curName = null; if (B) { const t = B.ac.currentTime; B.mus.gain.cancelScheduledValues(t); B.mus.gain.setValueAtTime(0, t); B.mus.gain.linearRampToValueAtTime(0.55, t + 0.15); } }
+function sfx(name) { if (!B || muted) return; const f = SFX[name]; if (f) f(B, B.ac.currentTime + 0.005); }
+function setMuted(m) { muted = m; if (B) B.master.gain.value = m ? 0 : 0.5; }
+/* запись пьесы или набора звуков в буфер (для проверки и прослушивания вне игры) */
+function render(name, seconds, list) {
+  const sr = 44100, ac = new OfflineAudioContext(1, Math.ceil(seconds * sr), sr), R = makeBus(ac, 0.5);
+  if (list) list.forEach((n, i) => SFX[n](R, 0.1 + i * 0.75));
+  else { const song = SONGS[name], c = compile(song), spb = 60 / song.bpm; R.delay.delayTime.value = spb * (song.echo || 0.75); for (let loop = 0; loop < 9; loop++) { for (const e of c.ev) { const when = 0.1 + (loop * c.len + e.t) * spb; if (when < seconds - 0.3) trigger(R, e, when, spb); } if (song.loop === false || (loop + 1) * c.len * spb > seconds) break; } }
+  return ac.startRendering();
+}
+root.SND = { init, play, stop, sfx, setMuted, check, SONGS, SFX, render, compile, isMuted: () => muted, current: () => curName, ready: () => !!B };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
 
 /* Экран, управление и ход игры «Сбежавший портрет». */
@@ -1035,8 +1184,10 @@ const GM = GAME, A = ART, T = 16, VW = 256, VH = 224;
 const cv = document.getElementById('scr'), cx = cv.getContext('2d'); cx.imageSmoothingEnabled = false;
 A.build();
 const S = A.S, F = A.F, text = A.text;
-const spr = (n, x, y, fl) => { const c = (fl ? F : S)[n]; if (c) cx.drawImage(c, Math.round(x), Math.round(y)); };
+const spr = (n, x, y, fl) => { const c = (fl ? F : S)[n]; if (c) { const p = A.PAD[n] ? 1 : 0; cx.drawImage(c, Math.round(x) - p, Math.round(y) - p); } };
+const sprW = (n, x, y, fl) => { const p = A.PAD[n] ? 1 : 0; cx.drawImage(A.white(n, fl), Math.round(x) - p, Math.round(y) - p); };
 const ctext = (s, y, col, sh) => text(cx, s, Math.round((VW - s.length * 8) / 2), y, col, sh);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 /* ---------- Сохранение ---------- */
 const KEY = 'portret-v1'; const SAVE = { level: 0, char: 'harry', sound: true, best: 0 };
@@ -1070,142 +1221,194 @@ function readInput() {
 }
 const hit = k => now[k] && !prev[k];
 const okPressed = () => hit('a') || hit('start') || tap;
-
-/* ---------- Картинка уровня ---------- */
-let levelCanvas = null;
+/* ---------- Картинка уровня: плитки, края, тени, украшения ---------- */
+let levelCanvas = null, amb = [];
 function renderLevel(L, themeName) {
   const th = A.TH[themeName], [c, x] = A.mk(L.w * T, VH); let sd = 17 + L.w; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
-  const at = (tx, ty) => (ty < 0 || ty >= L.h || tx < 0 || tx >= L.w) ? ' ' : L.tiles[ty][tx];
+  const at = (tx, ty) => (ty < 0 || ty >= L.h || tx < 0 || tx >= L.w) ? ' ' : L.tiles[ty][tx], hard = t => t === '#' || t === 'B';
   const busy = new Set(); if (L.door) busy.add(Math.floor(L.door.x / T)); for (const cp of L.checkpoints) busy.add(Math.floor(cp.x / T));
   for (let ty = 0; ty < L.h; ty++) for (let tx = 0; tx < L.w; tx++) { const t = L.tiles[ty][tx];
-    if (t === '#' && at(tx, ty - 1) !== '#' && at(tx, ty - 1) !== 'B' && ty > 1 && at(tx, ty - 1) === ' ' && !busy.has(tx) && rnd() < 0.15) { const d = S[th.deco[Math.floor(rnd() * th.deco.length)]]; if (tx * T + d.width < L.w * T) x.drawImage(d, tx * T + Math.floor((16 - Math.min(16, d.width)) / 2), ty * T - d.height); } }
+    if (t === '#' && ty > 1 && at(tx, ty - 1) === ' ' && !busy.has(tx) && rnd() < 0.17) { const d = S[th.deco[Math.floor(rnd() * th.deco.length)]]; if (tx * T + d.width < L.w * T) x.drawImage(d, tx * T + Math.floor((16 - Math.min(16, d.width)) / 2), ty * T - d.height); } }
+  /* тени от блоков и площадок на стену позади */
+  x.fillStyle = 'rgba(0,0,0,.3)';
+  for (let ty = 0; ty < L.h; ty++) for (let tx = 0; tx < L.w; tx++) { const t = L.tiles[ty][tx]; if (t === 'B' && at(tx, ty + 1) === ' ') x.fillRect(tx * T + 2, ty * T + 16, 16, 3); else if (t === '=') x.fillRect(tx * T + 2, ty * T + 6, 16, 2); }
   for (let ty = 0; ty < L.h; ty++) for (let tx = 0; tx < L.w; tx++) { const t = L.tiles[ty][tx], px = tx * T, py = ty * T;
-    if (t === '#') { const up = at(tx, ty - 1); x.drawImage(up === '#' || up === 'B' ? th.fill : th.top, px, py); }
+    if (t === '#') { const up = at(tx, ty - 1), isTop = !hard(up); x.drawImage(isTop ? th.top[tx & 1] : th.fill[(tx + ty) & 1], px, py);
+      if (!hard(at(tx - 1, ty)) && tx > 0) { A.R(x, th.edge, px, py + (isTop ? 1 : 0), 1, 16); if (isTop) x.clearRect(px, py, 1, 1); }
+      if (!hard(at(tx + 1, ty)) && tx < L.w - 1) { A.R(x, th.edge, px + 15, py + (isTop ? 1 : 0), 1, 16); if (isTop) x.clearRect(px + 15, py, 1, 1); } }
     else if (t === 'B') x.drawImage(th.block, px, py);
-    else if (t === '=') { const l = at(tx - 1, ty) === '=', r = at(tx + 1, ty) === '='; x.drawImage(th.plat[l && r ? 'M' : !l ? 'L' : 'R'], px, py); }
-    else if (t === '^') x.drawImage(th.hazard, px, py); }
+    else if (t === '=') { const l = at(tx - 1, ty) === '=', r = at(tx + 1, ty) === '='; x.drawImage(th.plat[l && r ? 'M' : !l ? 'L' : 'R'], px, py); } }
   return c;
+}
+/* живые мелочи в воздухе: листья, пылинки, капли, светлячки, блики */
+function initAmb(kind) { amb = []; let sd = 31; const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; }; const n = kind === 'drip' ? 6 : kind === 'glint' ? 7 : 14; for (let i = 0; i < n; i++) amb.push({ x: r() * VW, y: 20 + r() * 170, p: r() * 100, s: 0.5 + r() }); amb.kind = kind; }
+function drawAmb(cam, t) {
+  const k = amb.kind, off = cam * 0.85;
+  amb.forEach((a, i) => {
+    let x, y;
+    if (k === 'leaf') { a.y += 0.22 * a.s; a.x -= 0.35 * a.s; if (a.y > 196) { a.y = 16; a.x += 90; } x = a.x - off + Math.sin((t + a.p * 9) / 18) * 5; y = a.y; x = ((x % VW) + VW) % VW; cx.fillStyle = i % 3 ? '#e45c10' : '#f8b800'; cx.fillRect(x | 0, y | 0, 2, 1); cx.fillRect((x | 0) + (((t >> 3) + i) & 1), (y | 0) + 1, 1, 1); }
+    else if (k === 'mote') { a.y -= 0.07 * a.s; if (a.y < 20) a.y = 190; x = a.x - off * 0.6 + Math.sin((t + a.p * 9) / 40) * 6; x = ((x % VW) + VW) % VW; if (((t >> 4) + i) % 4) { cx.fillStyle = i % 2 ? 'rgba(252,224,168,.7)' : 'rgba(252,224,168,.4)'; cx.fillRect(x | 0, a.y | 0, 1, 1); } }
+    else if (k === 'drip') { a.y += 2.6; if (a.y > 200) { a.y = -40 - a.p * 3; a.x = (a.x + 97) % VW; } x = ((a.x - off) % VW + VW) % VW; if (a.y > 16) { cx.fillStyle = '#5c9cfc'; cx.fillRect(x | 0, a.y | 0, 1, 3); if (a.y > 190) { cx.fillRect((x | 0) - 2, 198, 1, 1); cx.fillRect((x | 0) + 2, 198, 1, 1); } } }
+    else if (k === 'fly') { x = a.x - off * 0.7 + Math.sin((t + a.p * 20) / 37) * 14; y = a.y * 0.7 + 40 + Math.cos((t + a.p * 31) / 29) * 9; x = ((x % VW) + VW) % VW; const ph = ((t >> 3) + i * 3) % 9; if (ph < 6) { cx.fillStyle = ph < 2 ? '#b8f818' : '#f8f858'; cx.fillRect(x | 0, y | 0, 1, 1); if (ph === 3) { cx.fillStyle = 'rgba(248,248,88,.35)'; cx.fillRect((x | 0) - 1, y | 0, 3, 1); cx.fillRect(x | 0, (y | 0) - 1, 1, 3); } } }
+    else if (k === 'glint') { const ph = (t + Math.floor(a.p * 7)) % 90; if (ph < 16) { x = ((a.x * 3 - off * 0.65) % VW + VW) % VW; spr(ph < 5 || ph > 11 ? 'fxspark1' : 'fxspark', x - 4, a.y * 0.6 + 10); } }
+  });
+}
+function drawBack(themeName, cam, t) {
+  const th = A.TH[themeName], fx = -(Math.floor(cam * th.sp[0]) % 256), mx = -(Math.floor(cam * th.sp[1]) % 256);
+  cx.drawImage(th.far, fx, 0); cx.drawImage(th.far, fx + 256, 0);
+  for (const s of th.twinkle) { const ph = ((t >> 4) + s.x * 3 + s.y) % 7; if (!ph) continue; const x = ((s.x + fx) % 256 + 256) % 256; cx.fillStyle = ph === 1 ? '#7c7c9c' : s.c; cx.fillRect(x, s.y, 1, 1); if (ph === 4 && !(s.x & 3)) { cx.fillRect(x - 1, s.y, 3, 1); cx.fillRect(x, s.y - 1, 1, 3); } }
+  cx.drawImage(th.mid, mx, 0); cx.drawImage(th.mid, mx + 256, 0);
+  th.lights.forEach((l, i) => { const eyes = themeName === 'forest', on = eyes ? ((t >> 3) + (i >> 1) * 11) % 37 > 2 : ((t >> 5) + i * 5) % 13 !== 0; if (eyes ? !on : on) return; cx.fillStyle = eyes ? '#f8b800' : '#101030'; for (const o of [0, 256]) cx.fillRect(l[0] + mx + o, l[1], l[2], l[3]); });
+  for (const f of th.flames) { const base = f.l ? mx : fx; for (const o of [0, 256]) { const x = f.x + base + o; if (x > -8 && x < VW) { cx.globalAlpha = 0.5 + 0.2 * ((t >> 2) & 1); cx.drawImage(S.glow, x - 13, f.y - 12); cx.globalAlpha = 1; spr('fl_' + f.k + (((t >> 3) + f.x) & 1), x, f.y); } } }
 }
 
 /* ---------- Отрисовка игры ---------- */
 const EOFF = { armor: [-1, 0], pumpkin: [-1, -3], toad: [-1, -6], bat: [-1, 0], book: [-1, -3], ghost: [-1, -1], gargoyle: [-1, 0], plant: [-1, 0], spider: [-1, 0], mini: [-1, -8] };
-function enemyFrame(e, time) {
-  switch (e.type) { case 'toad': return e.onGround ? 0 : 1; case 'bat': return e.on ? (time >> 2) & 1 : 1; case 'pumpkin': return e.on ? (time >> 3) & 1 : 0; case 'spider': return e.st === 'hang' || e.st === 'pause' ? 0 : (time >> 2) & 1;
-    case 'gargoyle': case 'plant': { const k = e.t % 130; return k > 50 && k < 76 ? 1 : 0; } default: return (time >> 3) & 1; }
+function enemySprite(e, time) {
+  switch (e.type) {
+    case 'toad': return 'toad' + (!e.onGround ? 1 : e.wait > 48 ? 2 : 0);
+    case 'bat': return 'bat' + (e.on ? (time >> 2) & 1 : 2);
+    case 'pumpkin': return 'pumpkin0';
+    case 'spider': return 'spider' + (e.st === 'hang' || e.st === 'pause' ? 0 : (time >> 2) & 1);
+    case 'gargoyle': case 'plant': { const k = e.t % 130; return e.type + (k > 50 && k < 76 ? 1 : 0); }
+    default: return e.type + ((time >> 3) & 1);
+  }
 }
 let G = null;
-function drawHero(char, sx, sy, o) {
-  o = o || {}; const fl = !!o.flip, body = o.body || 'idle', bob = o.bob || 0;
-  if (body === 'duck') { spr('body_duck', sx, sy + 18, fl); spr('head_' + char, sx, sy + 7, fl); return; }
-  spr('body_' + body + (o.carry ? '_c' : ''), sx, sy + 12, fl); spr('head_' + char, sx, sy + bob, fl); if (o.carry) spr('body_arms', sx, sy + 3 + bob, fl);
+function heroPose(P, mode, time) {
+  if (P.dead) return 'hurt'; if (mode === 'bossdead' || mode === 'clear') return P.onGround ? 'win' : 'fall';
+  if (P.hurtT > 0) return 'hurt'; if (P.hide || P.duck) return 'duck'; if (P.throwT > 0) return 'throw';
+  if (!P.onGround) return P.vy < 0.6 ? 'jump' : 'fall';
+  if (Math.abs(P.vx) > 0.1) return 'run' + (Math.floor(P.walk / 5) % 4);
+  return time % 170 < 6 ? 'blink' : 'idle' + ((time >> 5) & 1);
 }
 function drawGame() {
   const L = G.L, P = G.P, cam = Math.round(G.cam), th = A.TH[G.def.theme], time = G.time, sh = G.shake ? (G.shake % 2 ? 1 : -1) : 0;
-  const bx = -(Math.floor(cam * 0.5) % 256); cx.drawImage(th.bg, bx, 0); cx.drawImage(th.bg, bx + 256, 0);
+  drawBack(G.def.theme, cam, time);
   cx.save(); cx.translate(0, sh);
-  if (G.inBoss && G.def.boss === 'morok') for (let i = 0; i < 3; i++) { const [fx, fy] = GM.MOROK_SLOTS[i]; A.R(cx, '#7c5c10', fx - 7, fy - 8, 32, 40); A.R(cx, '#c8a040', fx - 6, fy - 7, 30, 38); A.R(cx, '#181828', fx - 3, fy - 4, 24, 32); }
+  const B = G.boss;
+  if (G.inBoss && G.def.boss === 'morok') for (let i = 0; i < 3; i++) { const [fx, fy] = GM.MOROK_SLOTS[i]; A.R(cx, '#7c5c10', fx - 7, fy - 8, 32, 40); A.R(cx, '#c8a040', fx - 6, fy - 7, 30, 38); A.R(cx, '#f8e088', fx - 6, fy - 7, 30, 1); A.R(cx, '#181828', fx - 3, fy - 4, 24, 32); }
+  if (B && B.type === 'morok' && B.st === 'hidden' && B.next !== undefined && B.st_t > B.wait - 28 && (time & 2)) { const [fx, fy] = GM.MOROK_SLOTS[B.next]; A.R(cx, '#f8b800', fx + 6, fy + 10, 2, 2); A.R(cx, '#f8b800', fx + 11, fy + 10, 2, 2); }
   cx.drawImage(levelCanvas, cam, 0, VW, VH, 0, 0, VW, VH);
-  if (L.door && !G.inBoss) spr('door', L.door.x - cam, L.door.y);
-  for (const cp of L.checkpoints) spr('lamp' + (cp.on ? 1 : 0), cp.x - cam, cp.y);
+  { const hz = th.hazard[(time >> 4) & 1], x0 = Math.floor(cam / T), x1 = Math.min(L.w - 1, x0 + 16); for (let ty = 0; ty < L.h; ty++) for (let tx = x0; tx <= x1; tx++) if (L.tiles[ty][tx] === '^') cx.drawImage(hz, tx * T - cam, ty * T); }
+  if (L.door && !G.inBoss) spr('door' + (G.mode === 'door' ? 1 : 0), L.door.x - cam, L.door.y);
+  for (const cp of L.checkpoints) { if (cp.on) { cx.globalAlpha = 0.55 + 0.25 * ((time >> 2) & 1); cx.drawImage(S.glow, cp.x - cam - 8, cp.y - 8); cx.globalAlpha = 1; } spr('lamp' + (cp.on ? 1 : 0), cp.x - cam, cp.y); }
   for (const e of G.ents) {
     if (e.dead) continue; const x = e.x - cam; if (x < -40 || x > VW + 40) continue;
-    if (e.kind === 'crate') { if (e.state !== 'carried') spr(e.heavy ? 'heavy' : 'crate', x, e.y); }
-    else if (e.kind === 'item') { const by = e.float ? Math.round(Math.sin((time + e.t * 3) / 12) * 2) : 0; spr(e.type === 'star' ? 'star' + ((time >> 3) & 1) : e.type, x, e.y + by); }
-    else if (e.kind === 'enemy') { if (e.flash > 0 && (time & 1)) continue; const o = EOFF[e.type];
-      if (e.type === 'spider') { A.R(cx, '#c4c4cc', Math.round(x + e.w / 2), 0, 1, 0); cx.fillStyle = '#c4c4cc'; cx.fillRect(Math.round(x + e.w / 2 - 0.5), Math.round(e.y0 - 16), 1, Math.round(e.y - e.y0 + 17)); }
-      spr(e.type + enemyFrame(e, time), x + o[0], e.y + o[1], e.dir > 0); }
+    if (e.kind === 'crate') { if (e.state === 'rest' || e.state === 'fall') spr(e.heavy ? 'heavy' : 'crate', x, e.y); }
+    else if (e.kind === 'item') { const by = e.float ? Math.round(Math.sin((time + e.t * 3) / 12) * 2) : 0; spr(e.type === 'star' ? 'star' + [0, 1, 0, 2][(time >> 3) & 3] : e.type, x, e.y + by); }
+    else if (e.kind === 'enemy') { if (e.flash > 0 && (time & 1) && !(e.white > 0)) continue; const o = EOFF[e.type], draw = e.white > 0 ? sprW : spr;
+      if (e.type === 'spider') { cx.fillStyle = '#c4c4cc'; cx.fillRect(Math.round(x + e.w / 2 - 0.5), Math.round(e.y0 - 16), 1, Math.round(e.y - e.y0 + 17)); }
+      if (e.type === 'pumpkin' && e.on) draw('pumpkinR' + (((Math.floor(e.x / 5) * e.dir) % 4 + 4) % 4), x, e.y - 1);
+      else if (e.type === 'ghost') { cx.globalAlpha = 0.72 + 0.14 * Math.sin(time / 9); draw(enemySprite(e, time), x + o[0], e.y + o[1], e.dir > 0); cx.globalAlpha = 1; }
+      else draw(enemySprite(e, time), x + o[0] + (e.type === 'pumpkin' && !e.on && e.t % 90 < 8 ? (time & 2) - 1 : 0), e.y + o[1], e.dir > 0); }
   }
-  const B = G.boss;
-  if (B && B.vis && !(B.flash > 0 && (time & 2)) && !((B.st === 'appear' || B.st === 'vanish') && (time & 1))) {
-    const x = Math.round(B.x) - cam, y = Math.round(B.y);
-    if (B.type === 'pumpkin') spr('b_pumpkin' + (B.st === 'wait' && B.st_t < 8 ? 1 : 0), x - 2, y - 6, B.dir > 0);
-    else if (B.type === 'grimoire') spr('b_grimoire' + ((time >> 3) & 1), x - 1, y - 2);
-    else if (B.type === 'cauldron') spr('b_cauldron' + ((time >> 4) & 1), x - 1, y - 6);
-    else if (B.type === 'spiderq') { cx.fillStyle = '#c4c4cc'; cx.fillRect(x + 15, 0, 1, y); spr('b_spiderq' + (B.st === 'shake' ? (time >> 1) & 1 : (time >> 3) & 1), x - 1 + (B.st === 'shake' ? (time & 2) - 1 : 0), y - 2); }
-    else if (B.type === 'morok') spr('b_morok' + (B.st === 'cast' ? 1 : 0), x - 3, y - 4, B.dir > 0);
+  if (B && B.vis && !(B.flash > 0 && (time & 2) && !(B.white > 0)) && !((B.st === 'appear' || B.st === 'vanish') && (time & 1))) {
+    const x = Math.round(B.x) - cam, y = Math.round(B.y), draw = B.white > 0 ? sprW : spr;
+    if (B.type === 'pumpkin') draw('b_pumpkin' + (B.st === 'wait' ? (B.st_t < 8 || B.st_t > (B.hp <= 3 ? 16 : 36) ? 1 : 0) : (B.vy < -1.5 ? 2 : 0)), x - 2, y - 6, B.dir > 0);
+    else if (B.type === 'grimoire') draw('b_grimoire' + [0, 1, 0, 2][(time >> 3) & 3], x - 1, y - 2);
+    else if (B.type === 'cauldron') { draw('b_cauldron' + ((time >> 4) & 1), x - 1, y - 6); const bt = time % 40; if (bt < 24) { cx.fillStyle = '#b8f818'; cx.fillRect(x + 6 + (time >> 5) % 3 * 7, y - 8 - (bt >> 2), 2, 2); } }
+    else if (B.type === 'spiderq') { cx.fillStyle = '#c4c4cc'; cx.fillRect(x + 15, 0, 1, y); draw('b_spiderq' + (B.st === 'shake' ? (time >> 1) & 1 : (time >> 3) & 1), x - 1 + (B.st === 'shake' ? (time & 2) - 1 : 0), y - 2); }
+    else if (B.type === 'morok') { draw('b_morok' + (B.st === 'cast' ? 1 : (time >> 4) & 1 ? 2 : 0), x - 3, y - 4, B.dir > 0); if (B.st === 'cast' || B.st === 'appear') for (let i = 0; i < 4; i++) { const a = time / 7 + i * 1.57; cx.fillStyle = i % 2 ? '#f878f8' : '#fcfcfc'; cx.fillRect(Math.round(x + 9 + Math.cos(a) * 16), Math.round(y + 12 + Math.sin(a) * 18), 1, 1); } }
   }
   /* герой */
-  if (!(P.inv > 0 && !P.dead && (time & 2))) {
-    const sx = Math.round(P.x) - 3 - cam, sy = Math.round(P.y) - 4; let body = 'idle', bob = 0;
-    if (P.dead) body = 'jump'; else if (P.hide || P.duck) body = 'duck'; else if (!P.onGround) body = 'jump'; else if (Math.abs(P.vx) > 0.1) { const f = (P.walk >> 3) % 4; body = ['run1', 'idle', 'run2', 'idle'][f]; bob = f % 2 ? 0 : 1; }
-    drawHero(G.char, sx, sy, { flip: P.dir < 0, body, bob, carry: !!P.carry });
+  if (!(P.inv > 0 && !P.dead && P.hurtT <= 0 && (time & 2))) {
+    const pose = heroPose(P, G.mode, time), carry = !!P.carry && pose !== 'duck' && pose !== 'hurt' && pose !== 'throw', img = A.hero(G.char, pose, carry, P.dir < 0);
+    const sx = Math.round(P.x) - 9 - cam, sy = Math.round(P.y) - 6 - (pose === 'win' ? Math.round(Math.abs(Math.sin(time / 7)) * 5) : 0);
+    if (P.dead && (P.dead >> 3) & 1) { cx.save(); cx.translate(sx + 14, sy + 14); cx.scale(1, -1); cx.drawImage(img, -14, -14); cx.restore(); } else cx.drawImage(img, sx, sy);
   }
   if (P.carry) spr(P.carry.heavy ? 'heavy' : 'crate', Math.round(P.carry.x) - cam, Math.round(P.carry.y));
   for (const e of G.ents) {
     if (e.dead) continue; const x = e.x - cam;
-    if (e.kind === 'shot') spr(e.sprite, x - 1, e.y - 1 + (e.sprite === 'flame' ? 0 : 0), e.vx < 0);
-    else if (e.kind === 'fx') { if (e.type === 'poof') spr('poof' + Math.min(2, Math.floor(e.t / 6)), x, e.y); else if (e.type === 'chip') spr('chip', x, e.y); else spr('fxspark', x, e.y); }
+    if (e.kind === 'crate' && e.state === 'thrown') { const n = e.heavy ? 'heavy' : e.grav ? 'crate_r' + ((e.t >> 2) & 3) : 'crate'; if (!e.grav) { cx.globalAlpha = 0.18; spr(n, x - e.vx * 4, e.y); cx.globalAlpha = 0.38; spr(n, x - e.vx * 2, e.y); cx.globalAlpha = 1; } spr(n, x, e.y); }
+    else if (e.kind === 'shot') { const n = e.sprite, alt = (time >> 2) & 1; spr(n === 'fire' ? 'fire' + (alt ? '1' : '') : n === 'spark' ? 'spark' + (alt ? '1' : '') : n === 'flame' ? 'flame' + (alt ? '1' : '') : n, x - 1, e.y - 1, e.vx < 0); }
+    else if (e.kind === 'fx') {
+      if (e.type === 'poof') spr('poof' + Math.min(2, Math.floor(e.t / 6)), x, e.y); else if (e.type === 'dust') spr('dust' + Math.min(2, Math.floor(e.t / 5)), x, e.y); else if (e.type === 'pow') spr('pow' + (e.t > 3 ? 1 : 0), x, e.y);
+      else if (e.type === 'pop') { if (e.t < 34 || (e.t & 1)) text(cx, e.text, Math.round(x - e.text.length * 4), Math.round(e.y), '#f8b800', '#101018'); }
+      else if (e.type === 'corpse') { const o = EOFF[e.etype], n = e.etype === 'pumpkin' ? 'pumpkin0' : e.etype + '0', c = (e.dir > 0 ? F : S)[n]; cx.save(); cx.translate(Math.round(x + o[0]) + 8, Math.round(e.y + o[1]) + 8); cx.scale(1, -1); cx.drawImage(c, -9, -9); cx.restore(); }
+      else if (e.type === 'spark') spr((e.t >> 2) & 1 ? 'fxspark1' : 'fxspark', x, e.y); else spr(e.type, x, e.y);
+    }
   }
   cx.restore();
+  drawAmb(cam, time);
+  if (G.flash > 0) { cx.fillStyle = 'rgba(252,252,252,' + Math.min(0.7, G.flash * 0.12).toFixed(2) + ')'; cx.fillRect(0, 0, VW, VH); }
   /* верхняя строка */
-  for (let i = 0; i < 3; i++) spr(i < P.hp ? 'heart' : 'heart0', 8 + i * 10, 6);
-  spr('life', 44, 6); text(cx, '×' + Math.max(0, G.lives), 53, 6, '#fcfcfc', '#101018');
-  spr('star0', 88, 6); text(cx, '×' + String(G.stars).padStart(2, '0'), 97, 6, '#fcfcfc', '#101018');
-  text(cx, String(G.score).padStart(6, '0'), 200, 6, '#fcfcfc', '#101018');
-  if (B && G.inBoss && B.hp > 0) { A.R(cx, '#101018', 87, 17, 82, 6); for (let i = 0; i < B.maxhp; i++) A.R(cx, i < B.hp ? '#d82800' : '#3c3c50', 88 + Math.floor(i * 80 / B.maxhp), 18, Math.floor(80 / B.maxhp) - 1, 4); }
-  if (G.mode === 'bossintro') { if ((G.modeT >> 3) & 1) ctext('ОСТОРОЖНО!', 80, '#f8b800', '#101018'); ctext(G.def.bossName, 96, '#fcfcfc', '#101018'); const k = 1 - Math.min(1, G.modeT / 20); if (k > 0) { cx.fillStyle = 'rgba(0,0,0,' + k.toFixed(2) + ')'; cx.fillRect(0, 0, VW, VH); } }
+  A.R(cx, 'rgba(8,8,24,.35)', 0, 0, VW, 17);
+  for (let i = 0; i < 3; i++) if (!(P.hp === 1 && i === 0 && (time & 16))) spr(i < P.hp ? 'heart' : 'heart0', 8 + i * 10, 5);
+  spr('life', 44, 5); text(cx, '×' + Math.max(0, G.lives), 53, 5, '#fcfcfc', '#101018');
+  const bump = G.bump > 6 ? 1 : 0; spr('star' + (G.bump > 0 ? 1 : 0), 88, 5 - bump); text(cx, '×' + String(G.stars).padStart(2, '0'), 97, 5 - bump, G.bump > 0 ? '#f8b800' : '#fcfcfc', '#101018');
+  text(cx, String(G.score).padStart(6, '0'), 200, 5, '#fcfcfc', '#101018');
+  if (B && G.inBoss && B.hp > 0) { A.R(cx, '#101018', 87, 18, 82, 6); for (let i = 0; i < B.maxhp; i++) A.R(cx, i < B.hp ? (B.white > 0 ? '#fcfcfc' : '#d82800') : '#3c3c50', 88 + Math.floor(i * 80 / B.maxhp), 19, Math.floor(80 / B.maxhp) - 1, 4); }
+  if (G.mode === 'bossintro') { const k = Math.min(1, G.modeT / 16), bx = Math.round(-120 + 120 * k); A.R(cx, 'rgba(8,8,24,.8)', 0, 74, VW, 44); A.R(cx, '#c8a040', 0, 74, VW, 1); A.R(cx, '#c8a040', 0, 117, VW, 1);
+    if ((G.modeT >> 3) & 1) text(cx, 'ОСТОРОЖНО!', bx + 88, 82, '#d82800', '#101018'); text(cx, G.def.bossName, VW - bx - 128 - G.def.bossName.length * 4, 100, '#fcfcfc', '#101018'); }
   if (G.mode === 'door') { cx.fillStyle = 'rgba(0,0,0,' + Math.min(1, G.modeT / 30).toFixed(2) + ')'; cx.fillRect(0, 0, VW, VH); }
   if (G.level === 0 && !G.inBoss && G.time < 480 && G.cam < 60) { const kbd = !usedTouch; A.R(cx, 'rgba(16,16,24,.8)', 4, 195, 248, 24); ctext(kbd ? 'Z - ПРЫЖОК  X - ВЗЯТЬ/БРОСИТЬ' : 'A - ПРЫЖОК  B - ВЗЯТЬ/БРОСИТЬ', 198, '#fcfcfc'); ctext('ВНИЗ С СУНДУКОМ - СПРЯТАТЬСЯ', 208, '#f8b800'); }
 }
 
 /* ---------- Экраны: заставка, выбор героя, рассказ ---------- */
-let scr = 'title', scrT = 0, menuI = 0, paused = false, pauseI = 0, story = null, lastMusic = null;
-function go(s) { scr = s; scrT = 0; menuI = 0; }
+let skyTop = '';
+let scr = 'title', scrT = 0, menuI = 0, paused = false, pauseI = 0, story = null, fade = 0;
+function go(s) { scr = s; scrT = 0; menuI = 0; fade = 14; }
 function wrap(str, n) { const out = []; let line = ''; for (const w of str.split(' ')) { if ((line + ' ' + w).trim().length > n) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); } if (line) out.push(line); return out; }
-function big(str, y, col, sh) { const [c, x] = A.mk(str.length * 8 + 1, 9); text(x, str, 0, 0, col); const w = c.width * 2, px = Math.round((VW - w) / 2); if (sh) { const [c2, x2] = A.mk(c.width, 9); text(x2, str, 0, 0, sh); cx.drawImage(c2, px + 2, y + 2, w, 18); } cx.drawImage(c, px, y, w, 18); }
-function bgOf(theme, off) { const b = A.TH[theme].bg, x = -(Math.floor(off || 0) % 256); cx.drawImage(b, x, 0); cx.drawImage(b, x + 256, 0); }
-function sprS(n, x, y, s, fl) { const c = (fl ? F : S)[n]; cx.drawImage(c, x, y, c.width * s, c.height * s); }
-function heroS(char, x, y, s, fl) { sprS('body_idle', x, y + 12 * s, s, fl); sprS('head_' + char, x, y, s, fl); }
+const bigCache = {};
+function bigGlyph(ch, col) { const k = ch + col; if (!bigCache[k]) { const [c, x] = A.mk(8, 8); text(x, ch, 0, 0, col); bigCache[k] = c; } return bigCache[k]; }
+/* крупная надпись: буквы вдвое больше, с тенью; wave — буквы покачиваются волной, по ним пробегает блик */
+function big(str, y, col, sh, wave) { const px = Math.round((VW - str.length * 16) / 2); for (let i = 0; i < str.length; i++) { if (str[i] === ' ') continue; const dy = wave ? Math.round(Math.sin(scrT / 9 + i * 0.7) * 1.6) : 0, hl = wave && ((scrT >> 2) % 40) === i; if (sh) cx.drawImage(bigGlyph(str[i], sh), px + i * 16 + 2, y + dy + 2, 16, 16); cx.drawImage(bigGlyph(str[i], hl ? '#fcfcfc' : col), px + i * 16, y + dy, 16, 16); } }
+function sprS(n, x, y, s, fl) { const c = (fl ? F : S)[n], p = A.PAD[n] ? s : 0; cx.drawImage(c, x - p, y - p, c.width * s, c.height * s); }
+function heroS(char, x, y, s, fl, pose, carry) { const c = A.hero(char, pose || (scrT % 150 < 6 ? 'blink' : 'idle' + ((scrT >> 5) & 1)), carry, fl); cx.drawImage(c, x - 6 * s, y - 2 * s, 28 * s, 28 * s); }
 function frame(x, y, w, h) { A.R(cx, '#7c5c10', x - 5, y - 5, w + 10, h + 10); A.R(cx, '#c8a040', x - 4, y - 4, w + 8, h + 8); A.R(cx, '#f8e088', x - 4, y - 4, w + 8, 1); A.R(cx, '#181828', x, y, w, h); }
+const morokF = () => 'b_morok' + ((scrT >> 4) & 1 ? 2 : 0), me = () => G ? G.char : SAVE.char;
+function twink(x, y, n) { for (let i = 0; i < n; i++) { const a = scrT / 11 + i * 2.1; spr(((scrT >> 3) + i) & 1 ? 'fxspark' : 'fxspark1', x + Math.cos(a) * (14 + i * 3), y + Math.sin(a * 1.3) * (12 + i * 2)); } }
 const PICS = {
-  portrait() { bgOf('dungeon'); frame(100, 20, 56, 76); sprS('b_morok0', 104, 28, 2); },
-  escape() { bgOf('dungeon'); frame(40, 20, 56, 76); A.line(cx, '#c8a040', 44, 22, 70, 60); A.line(cx, '#c8a040', 70, 60, 58, 94); sprS('b_morok1', 150, 22, 2, true); sprS('cup', 196, 34, 1); },
-  chaos() { bgOf('yard'); sprS('armor0', 40, 60, 2); sprS('book1', 110, 30, 2); sprS('pumpkin0', 170, 66, 2); sprS('ghost0', 210, 20, 1); },
-  heroes() { bgOf('yard'); heroS('ron', 60, 48, 2, false); heroS('harry', 108, 48, 2, false); heroS('hermione', 156, 48, 2, true); sprS('crate', 112, 20, 2); },
-  library() { bgOf('library'); heroS(G ? G.char : 'harry', 60, 48, 2); sprS('book0', 150, 40, 2); },
-  dungeon() { bgOf('dungeon'); heroS(G ? G.char : 'harry', 60, 48, 2); sprS('heavy', 150, 66, 2); },
-  forest() { bgOf('forest'); heroS(G ? G.char : 'harry', 60, 48, 2); sprS('fire', 170, 40, 2); sprS('spark', 190, 30, 2); },
-  gallery() { bgOf('gallery'); heroS(G ? G.char : 'harry', 60, 48, 2); frame(150, 24, 48, 64); },
-  ending() { bgOf('gallery'); frame(104, 14, 48, 64); sprS('b_morok0', 104, 14, 2); for (let i = 0; i < 3; i++) A.R(cx, '#7c7c8c', 100, 24 + i * 22, 56, 3); heroS(G ? G.char : 'harry', 40, 48, 2); sprS('cup', 190, 62, 2); },
+  portrait() { drawBack('dungeon', 0, scrT); frame(100, 20, 56, 76); sprS(morokF(), 104, 28, 2); if (scrT % 120 > 100) { A.R(cx, '#f8b800', 122, 56, 4, 4); A.R(cx, '#f8b800', 132, 56, 4, 4); } },
+  escape() { drawBack('dungeon', 0, scrT); frame(40, 20, 56, 76); A.line(cx, '#c8a040', 44, 22, 70, 60); A.line(cx, '#c8a040', 70, 60, 58, 94); const by = Math.round(Math.sin(scrT / 12) * 4); sprS('b_morok1', 150, 22 + by, 2, true); sprS('cup', 196, 34 + by, 1); twink(206, 40 + by, 3); },
+  chaos() { drawBack('yard', scrT * 0.3, scrT); sprS('armor' + ((scrT >> 4) & 1), 40, 60, 2); sprS('book' + ((scrT >> 3) & 1), 110, 30 + Math.round(Math.sin(scrT / 10) * 5), 2); sprS('pumpkinR' + ((scrT >> 3) & 3), 172, 68, 2); cx.globalAlpha = 0.8; sprS('ghost' + ((scrT >> 4) & 1), 210, 20 + Math.round(Math.sin(scrT / 14) * 4), 1); cx.globalAlpha = 1; },
+  heroes() { drawBack('yard', 0, scrT); heroS('ron', 60, 48, 2, false); heroS('harry', 108, 48, 2, false, 'idle0', true); heroS('hermione', 156, 48, 2, true); sprS('crate', 108, 22, 2); },
+  library() { drawBack('library', scrT * 0.2, scrT); heroS(me(), 60, 48, 2, false, 'run' + ((scrT >> 3) & 3)); sprS('book' + ((scrT >> 3) & 1), 150, 36 + Math.round(Math.sin(scrT / 10) * 5), 2); },
+  dungeon() { drawBack('dungeon', scrT * 0.2, scrT); heroS(me(), 60, 48, 2, false, 'run' + ((scrT >> 3) & 3)); sprS('b_cauldron' + ((scrT >> 4) & 1), 150, 44, 2); },
+  forest() { drawBack('forest', scrT * 0.2, scrT); heroS(me(), 60, 48, 2, false, 'run' + ((scrT >> 3) & 3)); twink(190, 46, 4); },
+  gallery() { drawBack('gallery', scrT * 0.2, scrT); heroS(me(), 60, 48, 2, false, 'run' + ((scrT >> 3) & 3)); frame(160, 24, 48, 64); if ((scrT >> 4) & 1) { A.R(cx, '#f8b800', 176, 52, 4, 4); A.R(cx, '#f8b800', 188, 52, 4, 4); } },
+  ending() { drawBack('gallery', 0, scrT); frame(104, 14, 48, 64); sprS('b_morok0', 104, 14, 2); for (let i = 0; i < 3; i++) A.R(cx, '#7c7c8c', 100, 24 + i * 22, 56, 3); heroS(me(), 40, 48 - Math.round(Math.abs(Math.sin(scrT / 8)) * 6), 2, false, 'win'); sprS('cup', 190, 62, 2); twink(206, 76, 4); },
 };
 const INTRO = [['portrait', 'ГЛУБОКО В ПОДЗЕМЕЛЬЯХ ХОГВАРТСА, ЗА СТАРЫМ ГОБЕЛЕНОМ, ВИСЕЛ ЗАБЫТЫЙ ПОРТРЕТ.'], ['portrait', 'НА НЁМ - МАГИСТР МОРОК. СТО ЛЕТ НАЗАД ЕГО ЗАПЕРЛИ В РАМЕ ЗА ТЁМНЫЕ ШУТКИ.'], ['escape', 'ЭТОЙ НОЧЬЮ РАМА ТРЕСНУЛА. МОРОК СБЕЖАЛ И УНЁС КУБОК ШКОЛЫ!'], ['chaos', 'ОН ОЖИВИЛ ДОСПЕХИ, КНИГИ И ТЫКВЫ. А ЧАРЫ ТИШИНЫ ЗАГЛУШИЛИ ВСЕ ПАЛОЧКИ В ЗАМКЕ.'], ['heroes', 'НО СУНДУК ЛЕТИТ НЕ ХУЖЕ ЗАКЛИНАНИЯ! ПОРА ВЕРНУТЬ КУБОК.']];
 const AFTER = [['library', 'ТЫКВА-ВЕЛИКАН ЛОПНУЛА. СЛЕДЫ МОРОКА ВЕДУТ В БИБЛИОТЕКУ...'], ['dungeon', 'ГРИМУАР ЗАХЛОПНУЛСЯ. НА ЗАКЛАДКЕ НАЦАРАПАНО: «ИЩИ МЕНЯ ТАМ, ГДЕ ВАРЯТ ЗЕЛЬЯ».'], ['forest', 'КОТЁЛ ОСТЫЛ. В ОКНЕ ВИДНО: ЛИЛОВЫЙ ОГОНЁК УПЛЫВАЕТ В ЗАПРЕТНЫЙ ЛЕС.'], ['gallery', 'ПАУЧИХА УПОЛЗЛА В ЧАЩУ. МОРОК ВЕРНУЛСЯ В ЗАМОК - В КАРТИННУЮ ГАЛЕРЕЮ, К ПУСТЫМ РАМАМ.']];
 const ENDING = [['ending', 'ПОСЛЕДНИЙ СУНДУК - И МОРОКА ЗАТЯНУЛО ОБРАТНО В РАМУ!'], ['ending', 'КУБОК ШКОЛЫ ВЕРНУЛСЯ НА МЕСТО. ДОСПЕХИ ЗАМЕРЛИ, КНИГИ ВСТАЛИ НА ПОЛКИ.'], ['ending', 'А ПОРТРЕТ ТЕПЕРЬ ВИСИТ В КАБИНЕТЕ ЗАВХОЗА. ПОД ТРЕМЯ ЗАМКАМИ.'], ['ending', 'КОНЕЦ. СПАСИБО ЗА ИГРУ!']];
 function tell(pages, music, done) { story = { pages, i: 0, n: 0, done }; go('story'); music && SND.play(music); }
-function beginLevel(idx) { if (!G) G = GM.newGame(SAVE.char); G.char = SAVE.char; GM.startLevel(G, idx); levelCanvas = renderLevel(G.L, G.def.theme); G.wasBoss = false; paused = false; go('card'); SND.stop(); }
+function beginLevel(idx) { if (!G) G = GM.newGame(SAVE.char); G.char = SAVE.char; GM.startLevel(G, idx); levelCanvas = renderLevel(G.L, G.def.theme); initAmb(A.TH[G.def.theme].amb); G.wasBoss = false; paused = false; go('card'); SND.stop(); SND.play('start'); }
 function newRun(idx) { G = GM.newGame(SAVE.char); beginLevel(idx); }
 const CHARS = [['harry', 'ГАРРИ'], ['ron', 'РОН'], ['hermione', 'ГЕРМИОНА']];
 
 function stepUI() {
-  scrT++;
+  scrT++; if (fade > 0) fade--;
   if (scr === 'title') {
     SND.play('title'); const items = menuItems();
-    if (hit('down')) { menuI = (menuI + 1) % items.length; SND.sfx('blip'); } if (hit('up')) { menuI = (menuI + items.length - 1) % items.length; SND.sfx('blip'); }
+    if (hit('down')) { menuI = (menuI + 1) % items.length; SND.sfx('move'); } if (hit('up')) { menuI = (menuI + items.length - 1) % items.length; SND.sfx('move'); }
     if (okPressed() && scrT > 20) { const it = items[tap ? 0 : menuI]; SND.sfx('select');
       if (it.id === 'new') { go('select'); menuI = Math.max(0, CHARS.findIndex(c => c[0] === SAVE.char)); }
       else if (it.id === 'cont') { tell([[GM.LEVELS[SAVE.level].theme === 'yard' ? 'heroes' : GM.LEVELS[SAVE.level].theme, 'ПОГОНЯ ПРОДОЛЖАЕТСЯ: ' + GM.LEVELS[SAVE.level].name + '.']], 'story', () => newRun(SAVE.level)); }
       else if (it.id === 'snd') { SAVE.sound = !SAVE.sound; SND.setMuted(!SAVE.sound); save(); } }
   } else if (scr === 'select') {
-    if (hit('right')) { menuI = (menuI + 1) % 3; SND.sfx('blip'); } if (hit('left')) { menuI = (menuI + 2) % 3; SND.sfx('blip'); }
-    if (tap && lastTap) { const i = Math.floor(lastTap.x / (VW / 3)); if (i !== menuI) { menuI = i; SND.sfx('blip'); tap = false; } }
+    if (hit('right')) { menuI = (menuI + 1) % 3; SND.sfx('move'); } if (hit('left')) { menuI = (menuI + 2) % 3; SND.sfx('move'); }
+    if (tap && lastTap) { const i = clamp(Math.floor(lastTap.x / (VW / 3)), 0, 2); if (i !== menuI) { menuI = i; SND.sfx('move'); tap = false; } }
     if (okPressed() && scrT > 12) { SAVE.char = CHARS[menuI][0]; save(); SND.sfx('select'); G = null; tell(INTRO, 'story', () => newRun(0)); }
     if (hit('b')) go('title');
   } else if (scr === 'story') {
-    const pg = story.pages[story.i]; if (story.n < pg[1].length) { story.n += 0.6; if (Math.floor(story.n) % 3 === 0 && scrT % 3 === 0) SND.sfx('blip'); }
-    if (okPressed() && scrT > 8) { if (story.n < pg[1].length) story.n = pg[1].length; else if (++story.i >= story.pages.length) { const d = story.done; story = null; d(); return; } else { story.n = 0; scrT = 0; } }
-  } else if (scr === 'card') { if (scrT > 130 || (okPressed() && scrT > 20)) { go('game'); SND.play(G.def.music); } }
+    const pg = story.pages[story.i]; if (story.n < pg[1].length) { const b = Math.floor(story.n); story.n += 0.6; if (Math.floor(story.n) !== b && Math.floor(story.n) % 2 === 0 && pg[1][Math.floor(story.n)] !== ' ') SND.sfx('blip'); }
+    if (okPressed() && scrT > 8) { if (story.n < pg[1].length) story.n = pg[1].length; else if (++story.i >= story.pages.length) { const d = story.done; story = null; d(); return; } else { story.n = 0; scrT = 0; fade = 8; SND.sfx('move'); } }
+  } else if (scr === 'card') { if (scrT > 172 || (okPressed() && scrT > 30)) { go('game'); fade = 20; SND.play(G.def.music); } }
   else if (scr === 'game') {
     if (hit('start')) { paused = !paused; pauseI = 0; SND.sfx('pause'); }
-    if (paused) { if (hit('down') || hit('up')) { pauseI = 1 - pauseI; SND.sfx('blip'); } if (hit('a') || tap) { if (pauseI === 0 && !tap) paused = false; else if (tap) paused = false; else { paused = false; G = null; go('title'); return; } } return; }
+    if (paused) { if (hit('down') || hit('up')) { pauseI = 1 - pauseI; SND.sfx('move'); } if (hit('a') || tap) { if (pauseI === 0 || tap) paused = false; else { paused = false; G = null; go('title'); return; } } return; }
     GM.tick(G, now); for (const s of G.sfx) SND.sfx(s); G.sfx.length = 0;
     if (G.inBoss && !G.wasBoss) { G.wasBoss = true; levelCanvas = renderLevel(G.L, G.def.theme); SND.play('boss'); }
     if (G.mode === 'bossdead' && G.modeT === 1) SND.stop();
-    if (G.mode === 'clear') { SND.play('victory'); if (G.level + 1 < GM.LEVELS.length) { SAVE.level = Math.max(SAVE.level, G.level + 1); } SAVE.best = Math.max(SAVE.best, G.score); save(); go('clear'); }
+    if (G.mode === 'clear') { SND.play('victory'); if (G.level + 1 < GM.LEVELS.length) SAVE.level = Math.max(SAVE.level, G.level + 1); SAVE.best = Math.max(SAVE.best, G.score); save(); scr = 'clear'; scrT = 0; }
     if (G.mode === 'gameover') { SND.play('gameover'); go('over'); }
   } else if (scr === 'clear') {
-    if (scrT > 260 || (okPressed() && scrT > 60)) { const n = G.level + 1; if (n >= GM.LEVELS.length) tell(ENDING, 'ending', () => { SAVE.level = 0; save(); go('credits'); }); else tell([AFTER[G.level]], 'story', () => beginLevel(n)); }
+    G.time++; if (scrT > 50 && scrT < 50 + G.stars * 3 && scrT % 3 === 0) SND.sfx('tally');
+    if (scrT > 330 || (okPressed() && scrT > 90)) { const n = G.level + 1; if (n >= GM.LEVELS.length) tell(ENDING, 'ending', () => { SAVE.level = 0; save(); go('credits'); }); else tell([AFTER[G.level]], 'story', () => beginLevel(n)); }
   } else if (scr === 'over') {
-    if (hit('down') || hit('up')) { menuI = 1 - menuI; SND.sfx('blip'); }
+    if (hit('down') || hit('up')) { menuI = 1 - menuI; SND.sfx('move'); }
     if (okPressed() && scrT > 30) { SND.sfx('select'); if (menuI === 0 || tap) { const lv = G.level; newRun(lv); } else { G = null; go('title'); } }
   } else if (scr === 'credits') { if (scrT > 900 || (okPressed() && scrT > 60)) { G = null; go('title'); } }
 }
@@ -1214,32 +1417,40 @@ function menuItems() { const it = [{ id: 'new', t: 'НОВАЯ ИГРА' }]; if 
 function box(y, h) { A.R(cx, '#101018', 8, y, 240, h); A.R(cx, '#c8a040', 10, y + 2, 236, h - 4); A.R(cx, '#181838', 11, y + 3, 234, h - 6); }
 function drawUI() {
   if (scr === 'title') {
-    bgOf('yard', scrT * 0.25); A.R(cx, 'rgba(8,8,24,.35)', 0, 0, VW, VH);
-    big('ГАРРИ ПОТТЕР', 18, '#f8b800', '#881400'); ctext('И СБЕЖАВШИЙ ПОРТРЕТ', 42, '#fcfcfc', '#101018');
-    heroS(SAVE.char, 112, 88, 2); sprS('crate', 112, 58 + Math.round(Math.sin(scrT / 14) * 2), 2);
-    const items = menuItems(); items.forEach((it, i) => { const y = 148 + i * 14; if (i === menuI) spr('star' + ((scrT >> 3) & 1), Math.round((VW - it.t.length * 8) / 2) - 14, y); ctext(it.t, y, i === menuI ? '#f8b800' : '#fcfcfc', '#101018'); });
+    if (!skyTop) { const d = A.TH.yard.far.getContext('2d').getImageData(0, 0, 1, 1).data; skyTop = 'rgb(' + d[0] + ',' + d[1] + ',' + d[2] + ')'; }
+    cx.save(); cx.translate(0, 26); drawBack('yard', scrT * 0.3, scrT); cx.restore(); A.R(cx, skyTop, 0, 0, VW, 26); A.R(cx, 'rgba(8,8,24,.3)', 0, 0, VW, VH);
+    const mx = (scrT * 0.7) % 520 - 60, my = 70 + Math.round(Math.sin(scrT / 16) * 6); if (mx < 300) { sprS('b_morok' + ((scrT >> 4) & 1 ? 2 : 0), mx, my, 1, true); sprS('cup', mx + 22, my + 6, 1); }
+    big('ГАРРИ ПОТТЕР', 18, '#f8b800', '#881400', true); ctext('И СБЕЖАВШИЙ ПОРТРЕТ', 44, '#fcfcfc', '#101018');
+    heroS(SAVE.char, 112, 90, 2, false, scrT % 150 < 6 ? 'blink' : 'idle' + ((scrT >> 5) & 1), true); sprS('crate', 112, 62 + ((scrT >> 5) & 1) * 2, 2);
+    const items = menuItems(); items.forEach((it, i) => { const y = 150 + i * 14; if (i === menuI) spr('star' + [0, 1, 0, 2][(scrT >> 3) & 3], Math.round((VW - it.t.length * 8) / 2) - 14 + Math.round(Math.sin(scrT / 6)), y); ctext(it.t, y, i === menuI ? '#f8b800' : '#fcfcfc', '#101018'); });
     ctext('НЕОФИЦИАЛЬНАЯ ФАН-ИГРА', 200, '#c4c4cc', '#101018'); ctext('СВОЙ СЮЖЕТ, ГРАФИКА И МУЗЫКА', 211, '#7c7c8c', '#101018');
   } else if (scr === 'select') {
-    bgOf('gallery'); A.R(cx, 'rgba(8,8,24,.68)', 0, 0, VW, VH); ctext('КТО ПОЙДЁТ ЗА МОРОКОМ?', 24, '#f8b800', '#101018');
-    CHARS.forEach(([id, name], i) => { const x = 44 + i * 84 - 16, sel = i === menuI, y = 70 + (sel ? Math.round(Math.sin(scrT / 8) * 2) : 0); if (sel) frame(x - 6, 62, 44, 64); heroS(id, x, y, 2); text(cx, name, x + 16 - name.length * 4, 140, sel ? '#f8b800' : '#c4c4cc', '#101018'); });
+    drawBack('gallery', scrT * 0.2, scrT); A.R(cx, 'rgba(8,8,24,.68)', 0, 0, VW, VH); ctext('КТО ПОЙДЁТ ЗА МОРОКОМ?', 24, '#f8b800', '#101018');
+    CHARS.forEach(([id, name], i) => { const x = 44 + i * 84 - 16, sel = i === menuI; if (sel) frame(x - 6, 62, 44, 64); heroS(id, x, 70, 2, false, sel ? 'run' + ((scrT >> 3) & 3) : undefined); text(cx, name, x + 16 - name.length * 4, 140, sel ? '#f8b800' : '#c4c4cc', '#101018'); if (sel) spr('star' + [0, 1, 0, 2][(scrT >> 3) & 3], x + 12, 152); });
     ctext(usedTouch ? 'ВЛЕВО, ВПРАВО И A' : 'СТРЕЛКИ И Z ИЛИ ENTER', 180, '#fcfcfc', '#101018');
   } else if (scr === 'story') {
     const pg = story.pages[story.i]; A.R(cx, '#101018', 0, 0, VW, VH); cx.save(); cx.beginPath(); cx.rect(16, 12, 224, 112); cx.clip(); cx.translate(0, 8); PICS[pg[0]](); cx.restore();
-    A.R(cx, '#c8a040', 14, 10, 228, 2); A.R(cx, '#c8a040', 14, 124, 228, 2); A.R(cx, '#c8a040', 14, 10, 2, 116); A.R(cx, '#c8a040', 240, 10, 2, 116);
+    A.R(cx, '#c8a040', 14, 10, 228, 2); A.R(cx, '#c8a040', 14, 124, 228, 2); A.R(cx, '#c8a040', 14, 10, 2, 116); A.R(cx, '#c8a040', 240, 10, 2, 116); A.R(cx, '#f8e088', 14, 10, 228, 1);
     box(134, 82); wrap(pg[1].slice(0, Math.floor(story.n)), 27).forEach((l, i) => text(cx, l, 20, 144 + i * 11, '#fcfcfc'));
     if (story.n >= pg[1].length && (scrT >> 4) & 1) text(cx, '»', 228, 202, '#f8b800');
   } else if (scr === 'card') {
-    A.R(cx, '#101018', 0, 0, VW, VH); ctext('УРОВЕНЬ ' + (G.level + 1), 84, '#f8b800'); ctext(G.def.name, 102, '#fcfcfc'); heroS(G.char, 112, 124, 1); text(cx, '×' + G.lives, 132, 136, '#fcfcfc');
+    A.R(cx, '#101018', 0, 0, VW, VH); const k = Math.min(1, scrT / 20); A.R(cx, '#c8a040', 128 - 100 * k, 76, 200 * k, 1); A.R(cx, '#c8a040', 128 - 100 * k, 116, 200 * k, 1);
+    ctext('УРОВЕНЬ ' + (G.level + 1), 84, '#f8b800'); if (scrT > 14) ctext(G.def.name, 100, '#fcfcfc');
+    const hx = Math.min(112, -30 + scrT * 1.6); heroS(G.char, hx, 134, 1, false, hx < 112 ? 'run' + ((scrT >> 2) & 3) : undefined); if (hx >= 112) text(cx, '×' + G.lives, 134, 146, '#fcfcfc');
   } else if (scr === 'game') {
     drawGame(); if (paused) { A.R(cx, 'rgba(8,8,24,.6)', 0, 0, VW, VH); box(76, 72); ctext('ПАУЗА', 88, '#f8b800'); ['ПРОДОЛЖИТЬ', 'В МЕНЮ'].forEach((t, i) => ctext((i === pauseI ? '» ' : '  ') + t, 108 + i * 14, i === pauseI ? '#fcfcfc' : '#7c7c8c')); }
   } else if (scr === 'clear') {
-    drawGame(); box(60, 100); ctext('УРОВЕНЬ ПРОЙДЕН!', 72, '#f8b800'); ctext(G.def.bossName, 92, '#fcfcfc'); ctext('ПОБЕЖДЁН', 104, '#fcfcfc'); ctext('ОЧКИ ' + String(G.score).padStart(6, '0'), 124, '#fcfcfc'); ctext('ЗВЁЗДЫ ' + G.stars, 138, '#fcfcfc');
+    drawGame(); const k = Math.min(1, scrT / 14), h = Math.round(100 * k); if (h > 8) box(110 - h / 2, h);
+    if (scrT > 14) { big('ПОБЕДА!', 68, '#f8b800', '#881400', true); if (scrT > 30) ctext(G.def.bossName + ' ПОВЕРЖЕН', 96, '#fcfcfc'); if (scrT > 50) { const n = Math.min(G.stars, Math.floor((scrT - 50) / 3)); spr('star' + ((scrT >> 3) & 1), 92, 113); text(cx, '× ' + n, 104, 114, '#fcfcfc'); } if (scrT > 70) ctext('ОЧКИ ' + String(G.score).padStart(6, '0'), 132, (scrT >> 3) & 1 ? '#f8b800' : '#fcfcfc'); }
   } else if (scr === 'over') {
-    A.R(cx, '#101018', 0, 0, VW, VH); big('ИГРА ОКОНЧЕНА', 60, '#d82800', '#3c3c50'); ctext('ПОПРОБОВАТЬ ЕЩЁ РАЗ?', 110, '#fcfcfc'); ['ДА, С НАЧАЛА УРОВНЯ', 'НЕТ, В МЕНЮ'].forEach((t, i) => ctext((i === menuI ? '» ' : '  ') + t, 134 + i * 14, i === menuI ? '#f8b800' : '#7c7c8c'));
+    A.R(cx, '#101018', 0, 0, VW, VH); big('ИГРА ОКОНЧЕНА', 56, '#d82800', '#3c3c50'); cx.save(); cx.translate(128, 104); cx.scale(1, -1); cx.drawImage(A.hero(SAVE.char, 'hurt', false, false), -14, -14); cx.restore();
+    ctext('ПОПРОБОВАТЬ ЕЩЁ РАЗ?', 128, '#fcfcfc'); ['ДА, С НАЧАЛА УРОВНЯ', 'НЕТ, В МЕНЮ'].forEach((t, i) => ctext((i === menuI ? '» ' : '  ') + t, 148 + i * 14, i === menuI ? '#f8b800' : '#7c7c8c'));
   } else if (scr === 'credits') {
     A.R(cx, '#101018', 0, 0, VW, VH); const L = ['СБЕЖАВШИЙ ПОРТРЕТ', '', 'НЕОФИЦИАЛЬНАЯ ФАН-ИГРА', 'ПО МОТИВАМ КНИГ О ГАРРИ ПОТТЕРЕ', '', 'СЮЖЕТ, ГРАФИКА, МУЗЫКА', 'И КОД СДЕЛАНЫ ЗАНОВО', '', 'ИМЕНА ГЕРОЕВ ПРИНАДЛЕЖАТ', 'ИХ ПРАВООБЛАДАТЕЛЯМ', '', 'ШРИФТ: PRESS START 2P', '', 'ЛУЧШИЙ СЧЁТ ' + String(SAVE.best).padStart(6, '0'), '', 'СПАСИБО ЗА ИГРУ!'];
-    L.forEach((l, i) => ctext(l, 236 - scrT * 0.35 + i * 14, i === 0 ? '#f8b800' : '#fcfcfc'));
+    L.forEach((l, i) => { const y = 200 - scrT * 0.35 + i * 14; if (y > -10 && y < 184) ctext(l, y, i === 0 ? '#f8b800' : '#fcfcfc'); });
+    A.R(cx, '#101018', 0, 184, VW, 40); A.R(cx, '#c8a040', 0, 184, VW, 1); A.R(cx, '#5c4a20', 0, 220, VW, 1); CHARS.forEach(([id], i) => { const x = Math.round(((scrT * 0.8 + i * 90) % 300) - 20); heroS(id, x, 194, 1, false, 'run' + ((scrT >> 2) & 3), i === 0); if (i === 0) { spr('cup', x, 180); twink(x + 8, 186, 2); } });
   }
+  if (fade > 0) { cx.fillStyle = 'rgba(0,0,0,' + Math.min(1, fade / 14).toFixed(2) + ')'; cx.fillRect(0, 0, VW, VH); }
 }
 
 /* ---------- Главный цикл: 60 шагов в секунду ---------- */
@@ -1254,7 +1465,11 @@ requestAnimationFrame(loop);
 document.addEventListener('visibilitychange', () => { if (document.hidden && scr === 'game' && !paused) { paused = true; pauseI = 0; } });
 window.__back = () => { if (scr === 'game') { if (!paused) { paused = true; pauseI = 0; } else { paused = false; G = null; go('title'); } return 'ok'; } if (scr !== 'title') { G = null; story = null; go('title'); return 'ok'; } return 'no'; };
 window.__dbg = { get G() { return G; }, get scr() { return scr; }, go, newRun, beginLevel, SAVE, step(n, inp) { for (let i = 0; i < n; i++) { Object.assign(now, { left: 0, right: 0, up: 0, down: 0, a: 0, b: 0, start: 0 }, inp || {}); for (const k in now) prev[k] = false; stepUI(); } drawUI(); }, sheet };
-function sheet() { const names = Object.keys(S), [c, x] = A.mk(1024, 900); x.fillStyle = '#586088'; x.fillRect(0, 0, 1024, 900); x.imageSmoothingEnabled = false; let px = 4, py = 4, rowH = 0; for (const n of names) { const s = S[n], w = s.width * 4, h = s.height * 4; if (px + w > 1020) { px = 4; py += rowH + 14; rowH = 0; } x.drawImage(s, px, py, w, h); x.fillStyle = '#fff'; x.font = '9px sans-serif'; x.fillText(n, px, py + h + 9); px += Math.max(w, n.length * 5) + 8; rowH = Math.max(rowH, h); } c.id = 'sheet'; c.style.cssText = 'position:fixed;left:0;top:0;z-index:99'; document.body.appendChild(c); return c; }
+function sheet() { const [c, x] = A.mk(1100, 1000); x.fillStyle = '#586088'; x.fillRect(0, 0, 1100, 1000); x.imageSmoothingEnabled = false; let px = 4, py = 4, rowH = 0;
+  const put = (s, n) => { const w = s.width * 4, h = s.height * 4; if (px + w > 1096) { px = 4; py += rowH + 14; rowH = 0; } x.drawImage(s, px, py, w, h); x.fillStyle = '#fff'; x.font = '9px sans-serif'; x.fillText(n, px, py + h + 9); px += Math.max(w, n.length * 5) + 8; rowH = Math.max(rowH, h); };
+  for (const ch of ['harry', 'ron', 'hermione']) for (const p of ['idle0', 'blink', 'run0', 'run1', 'run2', 'run3', 'jump', 'fall', 'throw', 'hurt', 'duck', 'win']) put(A.hero(ch, p, p === 'run1' && ch === 'ron'), p);
+  for (const n of Object.keys(S)) if (!/^(d_|crate_r[123])/.test(n) && S[n].width <= 40) put(S[n], n);
+  c.id = 'sheet'; c.style.cssText = 'position:fixed;left:0;top:0;z-index:99'; document.body.appendChild(c); return c; }
 })();
 
 </script>

@@ -13,7 +13,7 @@ tasks.named("preBuild") { dependsOn(copyGame) }
 android {
     namespace = "ru.fan.portret"
     compileSdk = 35
-    defaultConfig { applicationId = "ru.fan.portret"; minSdk = 24; targetSdk = 35; versionCode = 1; versionName = "1.0" }
+    defaultConfig { applicationId = "ru.fan.portret"; minSdk = 24; targetSdk = 35; versionCode = 2; versionName = "1.1" }
     signingConfigs { create("project") { storeFile = rootProject.file("keystore/portret.jks"); storePassword = "portret"; keyAlias = "portret"; keyPassword = "portret" } }
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("project") }
