@@ -246,5 +246,5 @@ A.buildMap = function () { seed(81); const [c, g] = mk(512, 448), N = A.MAPN.map
 /* сочные краски: фоны и плитки всех мест становятся насыщеннее */
 A.enrich = function () { for (const k in TH) { const th = TH[k]; th.layers.forEach(l => A.grade(l, 1.3, 1.05)); for (const t of [].concat(th.top, th.fill, [th.block], Object.values(th.plat), th.hazard)) A.grade(t, 1.2, 1.04); th.off = css(A.gradeRGB(0x18, 0x14, 0x44, 1.3, 1.05)); }
   TH.yard.life = 'bats'; TH.library.life = 'candles'; TH.gallery.life = 'candles'; TH.greenhouse.life = 'moths'; };
-A.build = function () { A.buildItems(); A.buildWorld(); A.buildWorld2(); A.enrich(); A.buildFg(); A.buildChars(); A.buildMap(); };
+A.build = function () { A.buildItems(); A.buildStory(); A.buildWorld(); A.buildWorld2(); A.enrich(); A.buildFg(); A.buildChars(); A.buildMap(); };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

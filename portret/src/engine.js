@@ -93,7 +93,15 @@ function loadMap(G, L, keepHp) {
 }
 function startLevel(G, idx) {
   G.level = idx; const def = D.LEVELS[idx]; seed = 7 + idx * 131;
-  loadMap(G, parseMap(buildRows(def), def), false); G.mode = 'play'; G.modeT = 0; G.boss = null; G.inBoss = false; G.def = def;
+  const L = parseMap(buildRows(def), def); placeNote(L, NOTE_AT[idx % NOTE_AT.length]);
+  loadMap(G, L, false); G.mode = 'play'; G.modeT = 0; G.boss = null; G.inBoss = false; G.def = def; G.note = false;
+}
+/* Листок из дневника Морока: один на уровень, вместо звезды ближе всего к заданной доле пути (звёзды стоят там, куда можно допрыгнуть). */
+const NOTE_AT = [0.6, 0.42, 0.72, 0.33, 0.8, 0.5, 0.66];
+function placeNote(L, at) {
+  let best = null, bd = 1e9; const want = L.w * T * at;
+  for (const e of L.ents0) if (e.kind === 'item' && e.type === 'star' && e.float) { const d = Math.abs(e.x - want); if (d < bd) { bd = d; best = e; } }
+  if (best) { best.type = 'note'; best.x -= 1; best.y -= 2; best.w = 10; best.h = 12; L.note = best; }
 }
 function enterBoss(G) {
   const def = G.def; loadMap(G, parseMap(D.ARENAS[def.arena], def), true);
@@ -235,6 +243,7 @@ function updateItem(G, it) {
     it.dead = true; if (it.type === 'star' || it.type === 'heart' || it.type === 'life') fx(G, 'fly', it.x, it.y, 0, 0, 24).icon = it.type;
     if (it.type === 'star') { addStar(G); sfx(G, 'star'); } else if (it.type === 'heart') { P.hp = Math.min(3, P.hp + 1); sfx(G, 'heart'); addScore(G, 100); }
     else if (it.type === 'potS') { P.shield = 1500; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'ЩИТ'); } else if (it.type === 'potJ') { P.boost = 840; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'ПРЫЖОК'); }
+    else if (it.type === 'note') { G.note = true; sfx(G, 'note'); addScore(G, 300); }
     else if (it.type === 'potF') { P.power = 840; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'СИЛА'); } else { G.lives++; sfx(G, 'life'); }
     for (const [vx, vy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) fx(G, 'spark', it.x, it.y, vx * 0.9, vy * 0.9, 12); G.bump = 12;
   }

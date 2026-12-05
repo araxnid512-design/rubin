@@ -19,7 +19,7 @@ const ctext = (s, y, col, sh) => text(cx, s, Math.round((VW - s.length * 8) / 2)
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
 /* ---------- Сохранение ---------- */
-const KEY = 'portret-v1'; const SAVE = { level: 0, char: 'harry', sound: true, best: 0 };
+const KEY = 'portret-v1'; const SAVE = { level: 0, char: 'harry', sound: true, best: 0, notes: 0, won: false };
 try { Object.assign(SAVE, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(SAVE)); } catch (e) {} };
 SND.setMuted(!SAVE.sound);
@@ -153,7 +153,7 @@ function drawGame() {
   for (const e of G.ents) {
     if (e.dead) continue; const x = e.x - cam; if (x < -40 || x > VW + 40) continue;
     if (e.kind === 'crate') { if (e._ps === 'fall' && e.state === 'rest') e._sq = 7; e._ps = e.state; if (e._sq > 0) e._sq--; if (e.state === 'rest' || e.state === 'fall') { const q = (e._sq || 0) / 7; sprQ(e.heavy ? 'heavy' : 'crate', x, e.y, false, 1 + 0.16 * q, 1 - 0.2 * q); } }
-    else if (e.kind === 'item') { const by = e.float ? Math.round(Math.sin((time + e.t * 3) / 12) * 2) : 0; spr(e.type === 'star' ? 'star' + [0, 1, 0, 2][(time >> 3) & 3] : e.type, x, e.y + by); if (e.type === 'star' || e.type[0] === 'p') { const ph = (time + (e.x | 0) * 5) % 84; if (ph < 12) spr(ph < 4 || ph > 8 ? 'fxspark1' : 'fxspark', x + 3, e.y + by - 4); } }
+    else if (e.kind === 'item') { const by = e.float ? Math.round(Math.sin((time + e.t * 3) / 12) * 2) : 0; spr(e.type === 'star' ? 'star' + [0, 1, 0, 2][(time >> 3) & 3] : e.type, x, e.y + by); if (e.type === 'note') twink(x + 1, e.y + by + 2, 2); if (e.type === 'star' || e.type[0] === 'p') { const ph = (time + (e.x | 0) * 5) % 84; if (ph < 12) spr(ph < 4 || ph > 8 ? 'fxspark1' : 'fxspark', x + 3, e.y + by - 4); } }
     else if (e.kind === 'enemy') { if (e.flash > 0 && (time & 1) && !(e.white > 0)) continue; const o = EOFF[e.type], pop = e.white > 0 ? 1.14 : 1, air = e.type === 'toad' && !e.onGround ? clamp(Math.abs(e.vy || 0) * 0.04, 0, 0.16) : 0, walker = e.type === 'armor' || e.type === 'sprout' || e.type === 'mini' || e.type === 'plant' || e.type === 'gargoyle' || (e.type === 'toad' && e.onGround) || (e.type === 'pumpkin' && !e.on), br = walker ? 0.04 * Math.sin(time / 5 + (e.x0 || 0)) : 0; if (e._d === undefined) e._d = e.dir; if (e.dir !== e._d) { e._d = e.dir; e._tt = 6; } else if (e._tt > 0) e._tt--; const tq = 1 - 0.55 * (e._tt || 0) / 6, draw = (n, a, b, fl) => sprQ(n, a, b, fl, pop * (1 - air * 0.7) * tq * (1 - br), pop * (1 + air) * (1 + br), e.white > 0);
       if (e.type === 'spider') { cx.fillStyle = '#c8d0f0'; cx.fillRect(snap(x + e.w / 2) - 0.25, Math.round(e.y0 - 16), 0.5, Math.round(e.y - e.y0 + 18)); }
       if (e.type === 'pumpkin' && e.on) draw('pumpkinR' + ((Math.floor(e.x / 5) % 8 + 8) % 8), x - 1, e.y - 1.5);
@@ -242,13 +242,83 @@ const PICS = {
   roof() { drawBack('roof', scrT * 0.2, scrT); heroS(me(), 60, 48, 2, false, 'run' + ((scrT >> 3) % A.RUNN)); sprS('b_knight' + ((scrT >> 4) & 1), 150, 24, 2); },
   forest() { drawBack('forest', scrT * 0.2, scrT); heroS(me(), 60, 48, 2, false, 'run' + ((scrT >> 3) % A.RUNN)); twink(190, 46, 4); },
   gallery() { drawBack('gallery', scrT * 0.2, scrT); heroS(me(), 60, 48, 2, false, 'run' + ((scrT >> 3) % A.RUNN)); frame(160, 24, 48, 64); if ((scrT >> 4) & 1) { A.R(cx, '#f8b800', 176, 52, 4, 4); A.R(cx, '#f8b800', 188, 52, 4, 4); } },
+  shards() { drawBack('dungeon', 0, scrT); const u = Math.min(1, scrT / 70), r = (1 - Math.pow(1 - u, 3)) * 13; sprS('fpbase', 92, 10, 2); for (let k = 0; k < 7; k++) { const [px, py] = A.FPC[k], a = Math.atan2(py - 23, px - 18) + Math.sin(scrT / 30 + k) * 0.1, dx = Math.cos(a) * r * 1.3, dy = Math.sin(a) * r * 0.6 + Math.sin(scrT / 14 + k * 1.7) * 1.5; sprS('fp' + k, 92 + Math.round(dx), 10 + Math.round(dy), 2); if (u >= 1) twink(92 + px * 2 + dx - 4, 10 + py * 2 + dy - 4, 1); } },
+  coin() { drawBack('gallery', 0, scrT); const f = friends(), by = Math.round(Math.sin(scrT / 10) * 2); heroS(f[0], 52, 48, 2, false); heroS(f[1], 156, 48, 2, true); cx.globalAlpha = 0.55 + Math.sin(scrT / 8) * 0.2; sprS('glow', 112, 34 + by, 2); cx.globalAlpha = 1; sprS('coin', 120, 42 + by, 2); twink(124, 46 + by, 4); },
+  diary() { drawBack('library', 0, scrT); veil(0.3); cx.drawImage(A.PARCH, 82, 14, 108, 71); for (let i = 0; i < 5; i++) A.R(cx, '#7c5428', 96, 30 + i * 9, i === 4 ? 46 : 78, 1.5); heroS(me(), 20, 48, 2, false, 'idle0'); for (let i = 0; i < 3; i++) sprS('note', 196 + i * 10, 78 - i * 14 + Math.round(Math.sin(scrT / 12 + i * 2) * 3), 1); twink(132, 44, 3); },
+  cupname() { drawBack('gallery', 0, scrT); veil(0.35); cx.globalAlpha = 0.5 + Math.sin(scrT / 9) * 0.15; sprS('glow', 104, 18, 2); sprS('glow', 120, 18, 2); cx.globalAlpha = 1; sprS('cup', 112, 26, 2); twink(124, 38, 5); A.R(cx, '#3c1c08', 62, 76, 132, 22); A.R(cx, '#f4bc28', 63, 77, 130, 20); A.R(cx, '#fff0a0', 63, 77, 130, 1); A.R(cx, '#b06c10', 63, 95, 130, 2); const n = Math.min(14, Math.floor(scrT / 6)); text(cx, 'МАГИСТР МОРОК'.slice(0, n), 76, 83, '#3c1c08'); },
+  hall() { drawBack('gallery', 0, scrT); fireworks(); frame(104, 8, 48, 62); sprS('b_morok0', 104, 8 + Math.round(Math.sin(scrT / 16) * 1.5), 2); A.R(cx, '#3c1c08', 108, 96, 40, 14); A.R(cx, '#8c90ac', 109, 97, 38, 13); A.R(cx, '#f0f4ff', 109, 97, 38, 1); sprS('cup', 112, 66, 2); twink(124, 78, 4); const j = i => Math.round(Math.abs(Math.sin(scrT / 8 + i * 1.1)) * 6); const f = friends(); heroS(me(), 56, 48 - j(0), 2, false, 'win'); heroS(f[0], 22, 50 - j(1), 2, false, 'win1'); heroS(f[1], 180, 50 - j(2), 2, true, 'win'); },
   ending() { drawBack('gallery', 0, scrT); frame(104, 14, 48, 64); sprS('b_morok0', 104, 14, 2); for (let i = 0; i < 3; i++) A.R(cx, '#7c7c8c', 100, 24 + i * 22, 56, 3); heroS(me(), 40, 48 - Math.round(Math.abs(Math.sin(scrT / 8)) * 6), 2, false, 'win'); sprS('cup', 190, 62, 2); twink(206, 76, 4); },
 };
-const INTRO = [['portrait', 'ГЛУБОКО В ПОДЗЕМЕЛЬЯХ ХОГВАРТСА, ЗА СТАРЫМ ГОБЕЛЕНОМ, ВИСЕЛ ЗАБЫТЫЙ ПОРТРЕТ.'], ['portrait', 'НА НЁМ - МАГИСТР МОРОК. СТО ЛЕТ НАЗАД ЕГО ЗАПЕРЛИ В РАМЕ ЗА ТЁМНЫЕ ШУТКИ.'], ['escape', 'ЭТОЙ НОЧЬЮ РАМА ТРЕСНУЛА. МОРОК СБЕЖАЛ И УНЁС КУБОК ШКОЛЫ!'], ['chaos', 'ОН ОЖИВИЛ ДОСПЕХИ, КНИГИ И ТЫКВЫ. А ЧАРЫ ТИШИНЫ ЗАГЛУШИЛИ ВСЕ ПАЛОЧКИ В ЗАМКЕ.'], ['heroes', 'НО СУНДУК ЛЕТИТ НЕ ХУЖЕ ЗАКЛИНАНИЯ! ПОРА ВЕРНУТЬ КУБОК.']];
-const AFTER = [['library', 'ТЫКВА-ВЕЛИКАН ЛОПНУЛА. СЛЕДЫ МОРОКА ВЕДУТ В БИБЛИОТЕКУ...'], ['dungeon', 'ГРИМУАР ЗАХЛОПНУЛСЯ. НА ЗАКЛАДКЕ НАЦАРАПАНО: «ИЩИ МЕНЯ ТАМ, ГДЕ ВАРЯТ ЗЕЛЬЯ».'], ['greenhouse', 'КОТЁЛ ОСТЫЛ. ЛИЛОВЫЙ ДЫМОК ТЯНЕТСЯ В ОКНО - ПРЯМО К ОРАНЖЕРЕЕ. ТАМ ПРЯЧУТ ЗЕЛЬЯ!'], ['forest', 'МУХОЛОВКА ЗАВЯЛА. ЗА РАЗБИТЫМ СТЕКЛОМ ЛИЛОВЫЙ ОГОНЁК УПЛЫВАЕТ В ЗАПРЕТНЫЙ ЛЕС.'], ['roof', 'ПАУЧИХА УПОЛЗЛА В ЧАЩУ. МОРОК ВЗЛЕТЕЛ НА КРЫШИ ЗАМКА - ТАМ ГРОЗА И ЖЕЛЕЗНЫЙ СТРАЖ.'], ['gallery', 'СТРАЖ РАССЫПАЛСЯ НА ЛАТЫ. ЗА ЕГО ДВЕРЬЮ - КАРТИННАЯ ГАЛЕРЕЯ И ПУСТЫЕ РАМЫ.']];
-const ENDING = [['ending', 'ПОСЛЕДНИЙ СУНДУК - И МОРОКА ЗАТЯНУЛО ОБРАТНО В РАМУ!'], ['ending', 'КУБОК ШКОЛЫ ВЕРНУЛСЯ НА МЕСТО. ДОСПЕХИ ЗАМЕРЛИ, КНИГИ ВСТАЛИ НА ПОЛКИ.'], ['ending', 'А ПОРТРЕТ ТЕПЕРЬ ВИСИТ В КАБИНЕТЕ ЗАВХОЗА. ПОД ТРЕМЯ ЗАМКАМИ.'], ['ending', 'КОНЕЦ. СПАСИБО ЗА ИГРУ!']];
+const INTRO = [['portrait', 'ГЛУБОКО В ПОДЗЕМЕЛЬЯХ ХОГВАРТСА, ЗА СТАРЫМ ГОБЕЛЕНОМ, ВИСЕЛ ЗАБЫТЫЙ ПОРТРЕТ.'], ['portrait', 'НА НЁМ - МАГИСТР МОРОК. СТО ЛЕТ НАЗАД ЕГО ЗАПЕРЛИ В РАМЕ ЗА ТЁМНЫЕ ШУТКИ.'], ['escape', 'ЭТОЙ НОЧЬЮ РАМА ТРЕСНУЛА. МОРОК СБЕЖАЛ И УНЁС КУБОК ШКОЛЫ!'], ['shards', 'РАМА РАЗЛЕТЕЛАСЬ НА СЕМЬ ОСКОЛКОВ. МОРОК РАЗДАЛ ИХ СВОИМ СТРАЖАМ: БЕЗ ЦЕЛОЙ РАМЫ ЕГО НЕ ЗАПЕРЕТЬ.'], ['chaos', 'ОН ОЖИВИЛ ДОСПЕХИ, КНИГИ И ТЫКВЫ. А ЧАРЫ ТИШИНЫ ЗАГЛУШИЛИ ВСЕ ПАЛОЧКИ В ЗАМКЕ.'], ['heroes', 'НО СУНДУК ЛЕТИТ НЕ ХУЖЕ ЗАКЛИНАНИЯ! ПОРА СОБРАТЬ ОСКОЛКИ И ВЕРНУТЬ КУБОК.'], ['coin', 'ДРУЗЬЯ ОСТАЮТСЯ В БАШНЕ И ПОМОГАЮТ СОВЕТОМ ЧЕРЕЗ ЗАЧАРОВАННУЮ МОНЕТУ. В ПУТЬ!']];
+const AFTER = [['library', 'ТЫКВА-ВЕЛИКАН ЛОПНУЛА. ПЕРВЫЙ ОСКОЛОК У НАС! СЛЕДЫ МОРОКА ВЕДУТ В БИБЛИОТЕКУ...'], ['dungeon', 'ГРИМУАР ЗАХЛОПНУЛСЯ. НА ЗАКЛАДКЕ НАЦАРАПАНО: «ИЩИ МЕНЯ ТАМ, ГДЕ ВАРЯТ ЗЕЛЬЯ».'], ['greenhouse', 'КОТЁЛ ОСТЫЛ. ЛИЛОВЫЙ ДЫМОК ТЯНЕТСЯ В ОКНО - ПРЯМО К ОРАНЖЕРЕЕ. ТАМ ПРЯЧУТ ЗЕЛЬЯ!'], ['forest', 'МУХОЛОВКА ЗАВЯЛА. ЗА РАЗБИТЫМ СТЕКЛОМ ЛИЛОВЫЙ ОГОНЁК УПЛЫВАЕТ В ЗАПРЕТНЫЙ ЛЕС.'], ['roof', 'ПАУЧИХА УПОЛЗЛА В ЧАЩУ. МОРОК ВЗЛЕТЕЛ НА КРЫШИ ЗАМКА - ТАМ ГРОЗА И ЖЕЛЕЗНЫЙ СТРАЖ.'], ['gallery', 'СТРАЖ РАССЫПАЛСЯ НА ЛАТЫ. ШЕСТЬ ОСКОЛКОВ ИЗ СЕМИ! ЗА ДВЕРЬЮ - КАРТИННАЯ ГАЛЕРЕЯ И ПУСТЫЕ РАМЫ.']];
+/* две концовки: обычная и настоящая — когда найдены все семь листков дневника */
+const ending = () => bits(SAVE.notes) >= 7
+  ? [['ending', 'СЕДЬМОЙ ОСКОЛОК ВСТАЛ НА МЕСТО - И МОРОКА ЗАТЯНУЛО ОБРАТНО В РАМУ!'], ['diary', 'НО ДРУЗЬЯ ПРОЧЛИ ВЕСЬ ЕГО ДНЕВНИК. МОРОК НЕ ЗЛОДЕЙ. ЕГО ПРОСТО ЗАБЫЛИ В ПОДВАЛЕ НА СТО ЛЕТ.'], ['cupname', 'НА КУБКЕ, ПОД СЛОЕМ ПЫЛИ, НАШЛОСЬ СТЁРТОЕ ИМЯ. ЕГО ВЕРНУЛИ НА МЕСТО: «МАГИСТР МОРОК, ПЕРВЫЙ УЧИТЕЛЬ».'], ['hall', 'ПОРТРЕТ ПОВЕСИЛИ В БОЛЬШОМ ЗАЛЕ, РЯДОМ С КУБКОМ. ТЕПЕРЬ МОРОК СТОРОЖИТ ЕГО САМ.'], ['hall', 'А ПО ВЕЧЕРАМ ОН УЧИТ ПЕРВОКУРСНИКОВ ВЕСЁЛЫМ ЧАРАМ. ЛЕТАЮЩИЙ СУП - ПО ПЯТНИЦАМ.'], ['hall', 'НАСТОЯЩИЙ КОНЕЦ. СПАСИБО ЗА ИГРУ!']]
+  : [['ending', 'СЕДЬМОЙ ОСКОЛОК ВСТАЛ НА МЕСТО - И МОРОКА ЗАТЯНУЛО ОБРАТНО В РАМУ!'], ['ending', 'КУБОК ШКОЛЫ ВЕРНУЛСЯ НА МЕСТО. ДОСПЕХИ ЗАМЕРЛИ, КНИГИ ВСТАЛИ НА ПОЛКИ.'], ['ending', 'А ПОРТРЕТ ТЕПЕРЬ ВИСИТ В КАБИНЕТЕ ЗАВХОЗА. ПОД ТРЕМЯ ЗАМКАМИ.'], ['diary', 'НО ЗАЧЕМ МОРОКУ БЫЛ НУЖЕН КУБОК? ЛИСТКОВ ЕГО ДНЕВНИКА НАЙДЕНО: ' + bits(SAVE.notes) + ' ИЗ 7. СОБЕРИ ВСЕ - И УВИДИШЬ НАСТОЯЩИЙ ФИНАЛ.'], ['ending', 'КОНЕЦ. СПАСИБО ЗА ИГРУ!']];
+/* ---------- Сюжет в игре: разговоры, листки дневника Морока, осколки рамы ---------- */
+const NAME = { harry: 'ГАРРИ', ron: 'РОН', hermione: 'ГЕРМИОНА', morok: 'МОРОК' };
+const NOTES = [
+  'СТО ЛЕТ ЗА ГОБЕЛЕНОМ. НИ ОДНОГО ГОСТЯ. Я СЧИТАЛ ПАУКОВ И ВСПОМИНАЛ УРОКИ. КОГДА-ТО МЕНЯ ЗВАЛИ УЧИТЕЛЕМ.',
+  'В ЭТОЙ БИБЛИОТЕКЕ Я НАПИСАЛ УЧЕБНИК ВЕСЁЛЫХ ЧАР. ОН ДО СИХ ПОР НА ПОЛКЕ. ТОЛЬКО ИМЯ АВТОРА КТО-ТО СТЁР.',
+  'МОЯ ШУТКА С ЛЕТАЮЩИМ СУПОМ НЕ ПОНРАВИЛАСЬ ДИРЕКТОРУ. МЕНЯ ЗАПЕРЛИ В РАМЕ. РАМУ УНЕСЛИ В ПОДВАЛ - И ЗАБЫЛИ.',
+  'МУХОЛОВКУ Я ВЫРАСТИЛ ИЗ СЕМЕЧКА. ОНА МЕНЯ ПОМНИТ. ХОТЬ КТО-ТО В ЭТОМ ЗАМКЕ МЕНЯ ПОМНИТ.',
+  'ПАУЧИХА СЛУШАЕТ МОИ ИСТОРИИ ВСЮ НОЧЬ. ЗА ЭТО ОНА СТОРОЖИТ ОСКОЛОК. ХОРОШИЙ СЛУШАТЕЛЬ - РЕДКОСТЬ.',
+  'КУБОК ШКОЛЫ. В ПЕРВЫЙ ГОД ЕГО ВЫИГРАЛ МОЙ КЛАСС. МОЁ ИМЯ СТОЯЛО НА НЁМ ПЕРВЫМ. ЕГО СТЁРЛИ. Я ХОЧУ ЛИШЬ ВЕРНУТЬ ИМЯ.',
+  'Я УСТАЛ УБЕГАТЬ. ВИСЕТЬ БЫ В БОЛЬШОМ ЗАЛЕ И СЛУШАТЬ ГОЛОСА УЧЕНИКОВ... НО СДАТЬСЯ БЕЗ БОЯ? НИ ЗА ЧТО!'];
+/* hint — совет друга через монету в начале уровня, re — ответ героя; boss — Морок перед боем, bre — ответ героя */
+const TALK = [
+  { hint: ['МОНЕТА РАБОТАЕТ! МОРОК ПРЫГАЕТ ИЗ КАРТИНЫ В КАРТИНУ. ПЕРВЫЙ ОСКОЛОК РАМЫ - У ТЫКВЫ НА ГРЯДКАХ.', 'И СМОТРИ ПО СТОРОНАМ: ОН ТЕРЯЕТ ЛИСТКИ ИЗ СВОЕГО ДНЕВНИКА.'],
+    re: { harry: 'ПОНЯЛ. ИДУ ЧЕРЕЗ ДВОР.', ron: 'ТЫКВА? НУ ХОТЬ НЕ ПАУКИ.', hermione: 'ЛИСТКИ ИЗ ДНЕВНИКА? ОБЯЗАТЕЛЬНО НАЙДУ!' },
+    boss: ['ХА! ДЕТИ С СУНДУКАМИ? МОЯ ТЫКВА РАСКАТАЕТ ВАС В БЛИН!'], bre: { harry: 'ПОСМОТРИМ, КТО КОГО.', ron: 'ОНА ЖЕ... ОГРОМНАЯ!', hermione: 'ТЫКВЫ НЕ ЛЮБЯТ МЕТКИХ БРОСКОВ.' }, pose: { ron: 'hurt' } },
+  { hint: ['ТИШЕ! КНИГИ ТУТ КУСАЮТСЯ. ВТОРОЙ ОСКОЛОК СТОРОЖИТ ГРИМУАР В ЧИТАЛЬНОМ ЗАЛЕ.'],
+    re: { harry: 'КУСАЧИЕ КНИГИ. ОТЛИЧНО.', ron: 'ВОТ ПОЧЕМУ Я НЕ ХОЖУ В БИБЛИОТЕКУ.', hermione: 'БЕДНЫЕ КНИГИ! Я ИХ РАСКОЛДУЮ.' },
+    boss: ['МОЙ ГРИМУАР ЗНАЕТ ТЫСЯЧУ ЗАКЛИНАНИЙ. А ВЫ - НИ ОДНОГО, ХА-ХА!'], bre: { harry: 'ЗАТО У МЕНЯ ЕСТЬ СУНДУК.', ron: 'ОДНО ЗНАЮ: ЛЕТИ, СУНДУК!', hermione: 'Я ЗНАЮ БОЛЬШЕ! ПРОСТО ПАЛОЧКА МОЛЧИТ.' } },
+  { hint: ['В ПОДЗЕМЕЛЬЯХ КАПАЕТ С ПОТОЛКА. ТРЕТИЙ ОСКОЛОК - У КОТЛА-ОБЖОРЫ. НЕ ДАЙ СЕБЯ СВАРИТЬ!'],
+    re: { harry: 'ПОСТАРАЮСЬ НЕ СТАТЬ СУПОМ.', ron: 'ОН ЕСТ ЛЮДЕЙ?! ВЕСЕЛО...', hermione: 'КОТЁЛ - ЭТО ПРОСТО ПОСУДА. СПРАВЛЮСЬ.' },
+    boss: ['МОЙ КОТЁЛ ГОЛОДЕН СО ВРЕМЁН ЛЕТАЮЩЕГО СУПА. КУШАТЬ ПОДАНО!'], bre: { harry: 'СЕГОДНЯ ОН ОСТАНЕТСЯ БЕЗ ОБЕДА.', ron: 'Я НЕВКУСНЫЙ! ЧЕСТНО!', hermione: 'ПЕРЕВЕРНЁМ ЕГО ВВЕРХ ДНОМ.' }, pose: { ron: 'hurt' } },
+  { hint: ['В ОРАНЖЕРЕЕ ПРЯЧУТ ЗЕЛЬЯ: СИНЕЕ - ЩИТ, ЗЕЛЁНОЕ - ПРЫЖОК, КРАСНОЕ - СИЛА.', 'А МУХОЛОВКУ БЕЙ, КОГДА ОНА ЗАСТРЯНЕТ В ЗЕМЛЕ.'],
+    re: { harry: 'ЗЕЛЬЯ ПРИГОДЯТСЯ.', ron: 'ЦВЕТОК, КОТОРЫЙ ЕСТ ЛЮДЕЙ. ПРЕЛЕСТНО.', hermione: 'ТРАВОЛОГИЯ - МОЙ ЛЮБИМЫЙ ПРЕДМЕТ!' },
+    boss: ['Я ВЫРАСТИЛ ЕЁ ИЗ СЕМЕЧКА. ОНА НЕ ЛЮБИТ, КОГДА ТОПЧУТ ГРЯДКИ!'], bre: { harry: 'МЫ АККУРАТНО.', ron: 'ХОРОШИЙ ЦВЕТОЧЕК... НЕ КУСАЙСЯ!', hermione: 'ЖДЁМ, КОГДА ЗАСТРЯНЕТ, - И БРОСАЕМ.' } },
+  { hint: ['В ЛЕСУ ТЕМНО, А С ВЕТОК ПАДАЮТ ПАУКИ. ПЯТЫЙ ОСКОЛОК - У ПАУЧИХИ В ЛОГОВЕ.'],
+    re: { harry: 'ИДУ ЗА ЛИЛОВЫМ ОГОНЬКОМ.', ron: 'ПАУКИ. ПОЧЕМУ ВСЕГДА ПАУКИ?!', hermione: 'ОНИ БОЯТСЯ НАС БОЛЬШЕ. НАВЕРНОЕ.' }, rpose: { ron: 'hurt' },
+    boss: ['ТС-С! НЕ ШУМИТЕ. МОЯ СЛУШАТЕЛЬНИЦА НЕ ЛЮБИТ, КОГДА ПЕРЕБИВАЮТ.'], bre: { harry: 'ТОГДА БУДЕМ КРАТКИ.', ron: 'МАМОЧКИ...', hermione: 'ИЗВИНИТЕ. НАМ ТОЛЬКО ОСКОЛОК!' }, pose: { ron: 'hurt' } },
+  { hint: ['НА КРЫШАХ ГРОЗА И СКОЛЬЗКАЯ ЧЕРЕПИЦА. СТРАЖА В ЛОБ НЕ ПРОБИТЬ: ПУСТЬ САМ ВРЕЖЕТСЯ В СТЕНУ!'],
+    re: { harry: 'КАК ЛОВИТЬ СНИТЧ В ГРОЗУ. ЗНАКОМО.', ron: 'ВЫСОКО... НЕ СМОТРЮ ВНИЗ.', hermione: 'ЩИТ СПЕРЕДИ - ЗНАЧИТ, БЬЁМ СЗАДИ.' },
+    boss: ['МОЙ СТРАЖ СТО ЛЕТ НЕ ПРОПУСКАЛ НИКОГО. ДАЖЕ МЕНЯ - ИЗ ПОДВАЛА!'], bre: { harry: 'ТАК ЭТО ОН ТЕБЯ СТОРОЖИЛ?', ron: 'А НАС ПРОПУСТИТ. ПО ЧАСТЯМ...', hermione: 'ЗНАЧИТ, ОН И ТЕБЕ НЕ ДРУГ, МОРОК.' } },
+  { hint: ['ШЕСТЬ ОСКОЛКОВ У НАС! ПОСЛЕДНИЙ МОРОК ДЕРЖИТ ПРИ СЕБЕ. ОН ПРЯЧЕТСЯ В РАМАХ - БЕЙ, КОГДА ВЫГЛЯНЕТ.'],
+    re: { harry: 'ПОРА ЗАКОНЧИТЬ ЭТУ ПОГОНЮ.', ron: 'ПОСЛЕДНИЙ РЫВОК. Я ГОТОВ. ПОЧТИ.', hermione: 'ИНТЕРЕСНО, ЧЕГО ОН ХОЧЕТ НА САМОМ ДЕЛЕ?' },
+    boss: ['ВОТ МЫ И ВСТРЕТИЛИСЬ. КУБОК МОЙ! НА НЁМ СТОЯЛО МОЁ ИМЯ - ЗАДОЛГО ДО ВАС.'], bre: { harry: 'КУБОК ПРИНАДЛЕЖИТ ШКОЛЕ, МОРОК.', ron: 'ОТДАЙ КУБОК - И РАЗОЙДЁМСЯ!', hermione: 'ИМЯ МОЖНО ВЕРНУТЬ И БЕЗ КРАЖИ.' } }];
+let dlg = null, paper = null, heard = {}, pickL = 0;
+const bits = n => { let c = 0; for (let i = 0; i < 7; i++) if (n >> i & 1) c++; return c; };
+const friends = () => CHARS.map(c => c[0]).filter(c => c !== me());
+/* разговор поверх игры: строки [кто, текст, поза]; кто — 'me' (герой), 'f' (друг через монету) или 'morok' */
+function talk(lines, done) { const pages = []; for (const [who, str, pose] of lines) { const w = wrap(str, 23), id = who === 'me' ? me() : who === 'f' ? friends()[G.level % 2] : who; const per = Math.ceil(w.length / Math.ceil(w.length / 4)); for (let i = 0; i < w.length; i += per) pages.push({ who: id, coin: who === 'f', lines: w.slice(i, i + per), pose }); } dlg = { pages, i: 0, n: 0, t: 0, done }; }
+function startTalk() { const t = TALK[G.level], L = t.hint.map(x => ['f', x]); L.push(['me', t.re[me()], t.rpose && t.rpose[me()]]); talk(L); }
+function bossTalk() { const t = TALK[G.level], L = t.boss.map(x => ['morok', x]); L.push(['me', t.bre[me()], t.pose && t.pose[me()]]);
+  if (G.level === 6) { if (bits(SAVE.notes) >= 4) { L.push(['me', 'МЫ ЧИТАЛИ ТВОЙ ДНЕВНИК. ТЕБЯ ПРОСТО ЗАБЫЛИ, ДА?']); L.push(['morok', 'ВЫ... ЧИТАЛИ? ХМ. ВСЁ РАВНО - ЗАЩИЩАЙТЕСЬ!']); } else L.push(['morok', 'СДАТЬСЯ БЕЗ БОЯ? НИ ЗА ЧТО! ЗАЩИЩАЙТЕСЬ!']); } talk(L); }
+const holdKeys = () => { if (G) for (const k in now) G.in[k] = !!now[k]; };
+function stepTalk() { const d = dlg, pg = d.pages[d.i], len = pg.lines.join(' ').length; d.t++;
+  if (d.t > 10 && d.n < len) { const b = Math.floor(d.n); d.n += 0.9; const a = Math.floor(d.n); if (a !== b && a % 2 === 0) SND.sfx(pg.who === 'morok' ? 'blipm' : 'blip'); }
+  if (okPressed() && d.t > 14) { if (d.n < len) d.n = len; else if (++d.i >= d.pages.length) { const f = d.done; dlg = null; holdKeys(); f && f(); } else { d.n = 0; d.t = 11; SND.sfx('move'); } } }
+function face(who, x, y, talking, pose) { frame(x, y, 32, 36); cx.save(); cx.beginPath(); cx.rect(x, y, 32, 36); cx.clip();
+  for (let i = 0; i < 6; i++) A.R(cx, A.css(A.mix(who === 'morok' ? '#6c2068' : '#3458b0', '#14102c', i / 5)), x, y + i * 6, 32, 6);
+  const bob = talking && (scrT >> 3) & 1 ? 1 : 0;
+  if (who === 'morok') sprS('b_morok' + (talking && (scrT >> 3) & 1 ? 2 : 0), x - 8, y - 5 + bob, 2); else heroS(who, x, y + 6 + bob, 2, false, pose || (scrT % 150 < 6 ? 'blink' : 'idle0'));
+  cx.restore(); }
+function drawTalk() { const d = dlg, pg = d.pages[d.i], k = Math.min(1, d.t / 10), e = 1 - Math.pow(1 - k, 3), y = 28 - Math.round((1 - e) * 90), right = pg.who === 'morok', tx = right ? 16 : 58;
+  A.R(cx, 'rgba(4,2,12,' + (0.22 * e).toFixed(2) + ')', 0, 0, VW, VH); box(y, 68); face(pg.who, right ? 208 : 16, y + 16, d.n < pg.lines.join(' ').length && d.t > 10, pg.pose);
+  text(cx, NAME[pg.who], tx, y + 8, right ? '#f090e8' : '#f8b800', '#101018'); if (pg.coin) { spr('coin', tx + NAME[pg.who].length * 8 + 4, y + 8); if ((scrT >> 3) & 1) spr('fxspark1', tx + NAME[pg.who].length * 8 + 10, y + 5); }
+  let left = Math.floor(d.n); pg.lines.forEach((l, i) => { if (left > 0) text(cx, l.slice(0, left), tx, y + 21 + i * 11, '#fcfcfc', '#101018'); left -= l.length + 1; });
+  if (d.n >= pg.lines.join(' ').length && (scrT >> 4) & 1) text(cx, '»', right ? 192 : 236, y + 55, '#f8b800'); }
+/* лист дневника: i — номер, k — насколько выехал (0…1), found — найден ли */
+function drawPaper(i, k, found) { const e = 1 - Math.pow(1 - k, 3), y = 44 + Math.round((1 - e) * 190), tc = (str, yy, col) => text(cx, str, Math.round((VW - str.length * 8) / 2), yy, col);
+  cx.drawImage(A.PARCH, 22, y - 2, A.PARCH.width / Z, A.PARCH.height / Z); tc('ДНЕВНИК МОРОКА', y + 12, '#8c1c10'); A.R(cx, '#b48c50', 72, y + 23.5, 112, 1); tc('ЛИСТ ' + (i + 1) + ' ИЗ 7', y + 29, '#8c6434');
+  wrap(found ? NOTES[i] : 'ЭТОТ ЛИСТОК ЕЩЁ НЕ НАЙДЕН. ИЩИ ЕГО ЗДЕСЬ: ' + GM.LEVELS[i].name + '.', 22).forEach((l, j) => text(cx, l, 40, y + 46 + j * 11, found ? '#4a2410' : '#9c7440')); }
+/* рама из осколков: n уже собрано, fly — осколок n летит на место (0…1) */
+function drawFrame(x, y, n, fly) { spr('fpbase', x, y); for (let k = 0; k < n; k++) spr('fp' + k, x, y);
+  if (fly !== undefined && n < 7) { const e = 1 - Math.pow(1 - fly, 3), [px, py] = A.FPC[n], dx = (1 - e) * (128 - x - px), dy = (1 - e) * (150 - y - py) - Math.sin(fly * 3.14) * 30; if (fly >= 1) { spr('fp' + n, x, y); } else { spr('fp' + n, x + dx, y + dy); spr((scrT >> 2) & 1 ? 'fxspark' : 'fxspark1', x + px + dx - 4, y + py + dy - 4); } } }
 function tell(pages, music, done) { story = { pages, i: 0, n: 0, done }; go('story'); music && SND.play(music); }
-function beginLevel(idx) { if (!G) G = GM.newGame(SAVE.char); G.char = SAVE.char; GM.startLevel(G, idx); levelCanvas = renderLevel(G.L, G.def.theme, G.ents); initAmb(A.TH[G.def.theme].amb); G.wasBoss = false; paused = false; go('card'); SND.stop(); SND.play('start'); }
+function beginLevel(idx) { if (!G) G = GM.newGame(SAVE.char); G.char = SAVE.char; GM.startLevel(G, idx); levelCanvas = renderLevel(G.L, G.def.theme, G.ents); initAmb(A.TH[G.def.theme].amb); G.wasBoss = false; G.bossTalked = false; dlg = null; paper = null; paused = false; go('card'); SND.stop(); SND.play('start'); }
 function newRun(idx) { G = GM.newGame(SAVE.char); beginLevel(idx); }
 const CHARS = [['harry', 'ГАРРИ'], ['ron', 'РОН'], ['hermione', 'ГЕРМИОНА']];
 
@@ -257,38 +327,50 @@ function stepUI() {
   if (scr === 'title') {
     SND.play('title'); const items = menuItems();
     if (hit('down')) { menuI = (menuI + 1) % items.length; SND.sfx('move'); } if (hit('up')) { menuI = (menuI + items.length - 1) % items.length; SND.sfx('move'); }
-    if (okPressed() && scrT > 20) { const it = items[tap ? 0 : menuI]; SND.sfx('select');
+    if (menuI >= items.length) menuI = 0;
+    const ti = tap && lastTap ? Math.floor((lastTap.y - 72) / 14) : -1, tapped = ti >= 0 && ti < items.length, cur = items[tap ? (tapped ? ti : 0) : menuI];
+    let side = 0; if (cur.id === 'pick') { if (tap && tapped) side = lastTap.x < 88 ? -1 : lastTap.x > 168 ? 1 : 0; else if (!tap) side = hit('right') ? 1 : hit('left') ? -1 : 0; if (side) { pickL = (pickL + side + GM.LEVELS.length) % GM.LEVELS.length; SND.sfx('move'); if (tap) menuI = ti; } }
+    if (okPressed() && scrT > 20 && !side) { const it = cur; SND.sfx('select'); const from = lv => { heard = {}; tell([[GM.LEVELS[lv].theme === 'yard' ? 'heroes' : GM.LEVELS[lv].theme, 'ПОГОНЯ ПРОДОЛЖАЕТСЯ: ' + GM.LEVELS[lv].name + '.']], 'story', () => newRun(lv)); };
       if (it.id === 'new') { go('select'); menuI = Math.max(0, CHARS.findIndex(c => c[0] === SAVE.char)); }
-      else if (it.id === 'cont') { tell([[GM.LEVELS[SAVE.level].theme === 'yard' ? 'heroes' : GM.LEVELS[SAVE.level].theme, 'ПОГОНЯ ПРОДОЛЖАЕТСЯ: ' + GM.LEVELS[SAVE.level].name + '.']], 'story', () => newRun(SAVE.level)); }
+      else if (it.id === 'cont') from(SAVE.level);
+      else if (it.id === 'pick') from(pickL);
+      else if (it.id === 'diary') { go('diary'); menuI = 0; for (let i = 6; i >= 0; i--) if (SAVE.notes >> i & 1) menuI = i; }
       else if (it.id === 'snd') { SAVE.sound = !SAVE.sound; SND.setMuted(!SAVE.sound); save(); } }
   } else if (scr === 'select') {
     if (hit('right')) { menuI = (menuI + 1) % 3; SND.sfx('move'); } if (hit('left')) { menuI = (menuI + 2) % 3; SND.sfx('move'); }
     if (tap && lastTap) { const i = clamp(Math.floor(lastTap.x / (VW / 3)), 0, 2); if (i !== menuI) { menuI = i; SND.sfx('move'); tap = false; } }
-    if (okPressed() && scrT > 12) { SAVE.char = CHARS[menuI][0]; save(); SND.sfx('select'); G = null; tell(INTRO, 'story', () => newRun(0)); }
+    if (okPressed() && scrT > 12) { SAVE.char = CHARS[menuI][0]; save(); SND.sfx('select'); G = null; heard = {}; tell(INTRO, 'story', () => newRun(0)); }
     if (hit('b')) go('title');
   } else if (scr === 'story') {
     const pg = story.pages[story.i]; if (story.n < pg[1].length) { const b = Math.floor(story.n); story.n += 0.6; if (Math.floor(story.n) !== b && Math.floor(story.n) % 2 === 0 && pg[1][Math.floor(story.n)] !== ' ') SND.sfx('blip'); }
     if (okPressed() && scrT > 8) { if (story.n < pg[1].length) story.n = pg[1].length; else if (++story.i >= story.pages.length) { const d = story.done; story = null; d(); return; } else { story.n = 0; scrT = 0; fade = 8; SND.sfx('move'); } }
-  } else if (scr === 'card') { if (scrT === 27 && G.level > 0) SND.sfx('move'); if (scrT > 190 || (okPressed() && scrT > 30)) { go('game'); fade = 0; hsq = 0; prevMode = G.mode; openIris(); SND.play(G.def.music); } }
+  } else if (scr === 'card') { if (scrT === 27 && G.level > 0) SND.sfx('move'); if (scrT > 190 || (okPressed() && scrT > 30)) { go('game'); fade = 0; hsq = 0; prevMode = G.mode; openIris(); SND.play(G.def.music); if (!heard['s' + G.level]) { heard['s' + G.level] = 1; startTalk(); } } }
   else if (scr === 'game') {
-    if (hit('start')) { paused = !paused; pauseI = 0; SND.sfx('pause'); }
+    if (hit('start') && (paused || (!dlg && !paper))) { paused = !paused; pauseI = 0; SND.sfx('pause'); }
     if (paused) { if (hit('down') || hit('up')) { pauseI = 1 - pauseI; SND.sfx('move'); } if (hit('a') || tap) { if (pauseI === 0 || tap) paused = false; else { paused = false; G = null; go('title'); return; } } return; }
-    if (hitstop > 0) hitstop--; else { GM.tick(G, now); for (const s of G.sfx) { SND.sfx(s); if (s === 'hit') hitstop = Math.max(hitstop, 3); else if (s === 'bosshit') hitstop = Math.max(hitstop, 5); } G.sfx.length = 0; if (A.TH[G.def.theme].storm && G.time % 430 === 16) SND.sfx('thunder'); }
+    if (paper) { paper.t++; if (iris && ++iris.t >= iris.n) iris = null; if (paper.t === 40) SND.sfx('blip'); if (okPressed() && paper.t > 40) { paper = null; SND.sfx('move'); holdKeys(); } return; }
+    if (dlg) { stepTalk(); if (iris && ++iris.t >= iris.n) iris = null; return; }
+    if (hitstop > 0) hitstop--; else { GM.tick(G, now); for (const s of G.sfx) { SND.sfx(s); if (s === 'note') { paper = { i: G.level, t: 0 }; SAVE.notes |= 1 << G.level; save(); } if (s === 'hit') hitstop = Math.max(hitstop, 3); else if (s === 'bosshit') hitstop = Math.max(hitstop, 5); } G.sfx.length = 0; if (A.TH[G.def.theme].storm && G.time % 430 === 16) SND.sfx('thunder'); }
     if (G.inBoss && !G.wasBoss) { G.wasBoss = true; levelCanvas = renderLevel(G.L, G.def.theme, G.ents); SND.play('boss'); openIris(); }
+    if (G.inBoss && G.mode === 'boss' && !G.bossTalked) { G.bossTalked = true; if (!heard['b' + G.level]) { heard['b' + G.level] = 1; bossTalk(); } }
     juice();
     if (G.mode === 'bossdead' && G.modeT === 1) SND.stop();
     if (G.mode === 'clear') { SND.play('victory'); if (G.level + 1 < GM.LEVELS.length) SAVE.level = Math.max(SAVE.level, G.level + 1); SAVE.best = Math.max(SAVE.best, G.score); save(); scr = 'clear'; scrT = 0; }
     if (G.mode === 'gameover') { SND.play('gameover'); go('over'); }
   } else if (scr === 'clear') {
-    G.time++; if (scrT > 50 && scrT < 50 + G.stars * 3 && scrT % 3 === 0) SND.sfx('tally');
-    if (scrT > 330 || (okPressed() && scrT > 90)) { const n = G.level + 1; if (n >= GM.LEVELS.length) tell(ENDING, 'ending', () => { SAVE.level = 0; save(); go('credits'); }); else tell([AFTER[G.level]], 'story', () => beginLevel(n)); }
+    G.time++; if (scrT > 50 && scrT < 50 + G.stars * 3 && scrT % 3 === 0 && scrT < 96) SND.sfx('tally'); if (scrT === 132) SND.sfx('shard');
+    if (scrT > 420 || (okPressed() && scrT > 150)) { const n = G.level + 1; if (n >= GM.LEVELS.length) tell(ending(), 'ending', () => { SAVE.level = 0; SAVE.won = true; save(); go('credits'); }); else tell([AFTER[G.level]], 'story', () => beginLevel(n)); }
   } else if (scr === 'over') {
     if (hit('down') || hit('up')) { menuI = 1 - menuI; SND.sfx('move'); }
     if (okPressed() && scrT > 30) { SND.sfx('select'); if (menuI === 0 || tap) { const lv = G.level; newRun(lv); } else { G = null; go('title'); } }
+  } else if (scr === 'diary') {
+    let d = hit('right') ? 1 : hit('left') ? -1 : 0, out = hit('a') || hit('b') || hit('start');
+    if (tap && lastTap) { if (lastTap.x < 80) d = -1; else if (lastTap.x > 176) d = 1; else out = true; }
+    if (d) { menuI = (menuI + d + 7) % 7; scrT = 0; SND.sfx('move'); } else if (out && scrT > 10) { SND.sfx('select'); go('title'); }
   } else if (scr === 'credits') { if (scrT > 900 || (okPressed() && scrT > 60)) { G = null; go('title'); } }
 }
 let lastTap = null; cv.addEventListener('pointerdown', e => { const r = cv.getBoundingClientRect(); lastTap = { x: (e.clientX - r.left) / r.width * VW, y: (e.clientY - r.top) / r.height * VH }; });
-function menuItems() { const it = [{ id: 'new', t: 'НОВАЯ ИГРА' }]; if (SAVE.level > 0) it.push({ id: 'cont', t: 'ПРОДОЛЖИТЬ: УРОВЕНЬ ' + (SAVE.level + 1) }); it.push({ id: 'snd', t: 'ЗВУК: ' + (SAVE.sound ? 'ВКЛ' : 'ВЫКЛ') }); return it; }
+function menuItems() { const it = [{ id: 'new', t: 'НОВАЯ ИГРА' }]; if (SAVE.won) it.push({ id: 'pick', t: '« ' + (pickL + 1) + '. ' + GM.LEVELS[pickL].name + ' »' }); else if (SAVE.level > 0) it.push({ id: 'cont', t: 'ПРОДОЛЖИТЬ: УРОВЕНЬ ' + (SAVE.level + 1) }); if (SAVE.notes) it.push({ id: 'diary', t: 'ДНЕВНИК МОРОКА ' + bits(SAVE.notes) + '/7' }); it.push({ id: 'snd', t: 'ЗВУК: ' + (SAVE.sound ? 'ВКЛ' : 'ВЫКЛ') }); return it; }
 /* рамка с золотым кантом и синим переливом внутри */
 function box(y, h) { A.R(cx, 'rgba(0,0,10,.4)', 10, y + 2.5, 240, h); A.R(cx, '#3c1c08', 8, y, 240, h); A.R(cx, '#f4bc28', 8.5, y + 0.5, 239, h - 1); A.R(cx, '#fff0a0', 8.5, y + 0.5, 239, 0.5); A.R(cx, '#fad860', 8.5, y + 0.5, 0.5, h - 1); A.R(cx, '#b06c10', 8.5, y + h - 1.5, 239, 1); A.R(cx, '#b06c10', 246.5, y + 1, 1, h - 2); A.R(cx, '#3c1c08', 10, y + 2, 236, h - 4);
   const n = 8, hh = h - 5; for (let i = 0; i < n; i++) A.R(cx, A.css(A.mix('#303c84', '#12122e', i / (n - 1))), 10.5, y + 2.5 + hh * i / n, 235, hh / n + 0.5); A.R(cx, 'rgba(255,255,255,.08)', 10.5, y + 2.5, 235, 1); }
@@ -325,18 +407,27 @@ function drawUI() {
     N.forEach(([nx, ny], i) => { const done = i < lv, cur = i === lv; cx.globalAlpha = 0.55; cx.drawImage(S.shadow, nx - 15, ny - 1.5, 30, 6); cx.globalAlpha = 1; spr('mp' + i, nx - 14, ny - 27); if (i > lv) { cx.globalAlpha = 0.42; sprW('mp' + i, nx - 14, ny - 27); cx.globalAlpha = 1; cx.globalCompositeOperation = 'multiply'; cx.globalAlpha = 0.55; spr('mp' + i, nx - 14, ny - 27); cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over'; }
       if (done) { spr('medal2', nx - 8, ny - 46); spr('star0', nx - 4, ny - 42); } else if (cur && k >= 1) { const by = Math.round(Math.abs(Math.sin(scrT / 8)) * 3); A.R(cx, '#3c1c08', nx - 3.5, ny - 40 - by, 7, 4.5); A.R(cx, '#f4bc28', nx - 3, ny - 39.5 - by, 6, 3.5); for (let j = 0; j < 4; j++) { A.R(cx, '#3c1c08', nx - 3.5 + j, ny - 35.5 - by + j, 7 - j * 2, 1); A.R(cx, '#f4bc28', nx - 3 + j, ny - 36 - by + j, 6 - j * 2, 1); } twink(nx - 4, ny - 16, 3); } });
     { const f = N[Math.max(0, lv - 1)], to = N[lv], hx = f[0] + (to[0] - f[0]) * ez - 14, hy = f[1] + (to[1] - f[1]) * ez + 3, walk = k < 1; cx.globalAlpha = 0.6; cx.drawImage(S.shadow, hx - 7, hy + 2, 14, 3.5); cx.globalAlpha = 1; heroS(G.char, Math.round(hx) - 8, Math.round(hy) - 20, 1, to[0] < f[0], walk ? 'run' + ((scrT >> 2) % A.RUNN) : undefined); }
-    for (let i = 0; i < 5; i++) A.R(cx, 'rgba(8,6,28,' + (0.9 - i * 0.16).toFixed(2) + ')', 0, i * 5, VW, 5); A.R(cx, '#f4bc28', 0, 22, VW, 1); A.R(cx, '#fff0a0', 0, 22, VW, 0.5); text(cx, 'КАРТА ПОГОНИ', 10, 7, '#f8b800', '#101018'); spr('life', 214, 7); text(cx, '×' + G.lives, 223, 7, '#fcfcfc', '#101018');
+    for (let i = 0; i < 5; i++) A.R(cx, 'rgba(8,6,28,' + (0.9 - i * 0.16).toFixed(2) + ')', 0, i * 5, VW, 5); A.R(cx, '#f4bc28', 0, 22, VW, 1); A.R(cx, '#fff0a0', 0, 22, VW, 0.5); text(cx, 'КАРТА ПОГОНИ', 10, 7, '#f8b800', '#101018'); spr('shard', 113, 5); text(cx, lv + '/7', 127, 7, '#fcfcfc', '#101018'); spr('note', 159, 5); text(cx, bits(SAVE.notes) + '/7', 171, 7, '#fcfcfc', '#101018'); spr('life', 214, 7); text(cx, '×' + G.lives, 223, 7, '#fcfcfc', '#101018');
     box(184, 38); if (scrT > 6) ctext('УРОВЕНЬ ' + (lv + 1) + ': ' + G.def.name, 192, '#f8b800', '#101018'); if (scrT > 30) ctext('БОСС: ' + G.def.bossName, 206, '#fcfcfc', '#101018');
   } else if (scr === 'game') {
-    drawGame(); if (paused) { A.R(cx, 'rgba(8,8,24,.6)', 0, 0, VW, VH); box(76, 72); ctext('ПАУЗА', 88, '#f8b800', '#101018'); ['ПРОДОЛЖИТЬ', 'В МЕНЮ'].forEach((t, i) => ctext((i === pauseI ? '» ' : '  ') + t, 108 + i * 14, i === pauseI ? '#fcfcfc' : '#9c9cb4', '#101018')); }
+    drawGame(); if (dlg) drawTalk(); if (paper) { veil(Math.min(0.5, paper.t / 30)); drawPaper(paper.i, Math.min(1, paper.t / 18), true); if (paper.t > 40 && (scrT >> 4) & 1) text(cx, '»', 124, 164, '#8c1c10'); } if (paused) { A.R(cx, 'rgba(8,8,24,.6)', 0, 0, VW, VH); box(76, 72); ctext('ПАУЗА', 88, '#f8b800', '#101018'); ['ПРОДОЛЖИТЬ', 'В МЕНЮ'].forEach((t, i) => ctext((i === pauseI ? '» ' : '  ') + t, 108 + i * 14, i === pauseI ? '#fcfcfc' : '#9c9cb4', '#101018')); }
   } else if (scr === 'clear') {
-    drawGame(); if (scrT > 14) fireworks(); const k = Math.min(1, scrT / 14), h = Math.round(100 * k); if (h > 8) box(110 - h / 2, h);
-    if (scrT > 14) { big('ПОБЕДА!', 68, '#f8b800', '#881400', true); if (scrT > 30) ctext(G.def.bossName + (G.def.fem ? ' ПОВЕРЖЕНА' : ' ПОВЕРЖЕН'), 96, '#fcfcfc', '#101018'); if (scrT > 50) { const n = Math.min(G.stars, Math.floor((scrT - 50) / 3)); spr('star' + ((scrT >> 3) & 1), 92, 113); text(cx, '× ' + n, 104, 114, '#fcfcfc', '#101018'); } if (scrT > 70) ctext('ОЧКИ ' + String(G.score).padStart(6, '0'), 132, (scrT >> 3) & 1 ? '#f8b800' : '#fcfcfc', '#101018'); }
+    drawGame(); if (scrT > 14) fireworks(); const k = Math.min(1, scrT / 14), h = Math.round(124 * k); if (h > 8) box(112 - h / 2, h);
+    if (scrT > 14) { big('ПОБЕДА!', 58, '#f8b800', '#881400', true); if (scrT > 30) ctext(G.def.bossName + (G.def.fem ? ' ПОВЕРЖЕНА' : ' ПОВЕРЖЕН'), 84, '#fcfcfc', '#101018'); if (scrT > 50) { const n = Math.min(G.stars, Math.floor((scrT - 50) / 3)); spr('star' + ((scrT >> 3) & 1), 100, 103); text(cx, '× ' + n, 112, 104, '#fcfcfc', '#101018'); } if (scrT > 70) ctext('ОЧКИ ' + String(G.score).padStart(6, '0'), 120, (scrT >> 3) & 1 && scrT < 132 ? '#f8b800' : '#fcfcfc', '#101018');
+      /* рама собирается из осколков; справа — найден ли листок дневника */
+      if (scrT > 84) { const lv = G.level, fly = clamp((scrT - 96) / 36, 0, 1); drawFrame(24, 98, lv, fly); if (scrT >= 132 && scrT < 150) { cx.globalAlpha = 1 - (scrT - 132) / 18; sprW('fp' + lv, 24, 98); cx.globalAlpha = 1; } if (scrT >= 132) { twink(24 + A.FPC[lv][0] - 4, 98 + A.FPC[lv][1] - 4, 2); ctext('ОСКОЛОК РАМЫ: ' + (lv + 1) + ' ИЗ 7', 154, (scrT >> 3) & 1 ? '#f8b800' : '#fcfcfc', '#101018'); }
+        const got = G.note || (SAVE.notes >> lv & 1); cx.globalAlpha = got ? 1 : 0.35; sprS('note', 204, 100, 2); cx.globalAlpha = 1; if (got) twink(210, 108, 2); text(cx, got ? 'ЕСТЬ' : 'НЕТ', got ? 198 : 202, 130, got ? '#f8b800' : '#9c9cb4', '#101018'); } }
   } else if (scr === 'over') {
     drawBack('dungeon', scrT * 0.15, scrT); veil(0.72); big('ИГРА ОКОНЧЕНА', 56, '#e83828', '#200818'); cx.save(); cx.translate(128, 104); cx.scale(1, -1); cx.drawImage(A.hero(SAVE.char, 'hurt', false, false), -16, -18, 32, 32); cx.restore();
     ctext('ПОПРОБОВАТЬ ЕЩЁ РАЗ?', 128, '#fcfcfc', '#101018'); ['ДА, С НАЧАЛА УРОВНЯ', 'НЕТ, В МЕНЮ'].forEach((t, i) => ctext((i === menuI ? '» ' : '  ') + t, 148 + i * 14, i === menuI ? '#f8b800' : '#9c9cb4', '#101018'));
+  } else if (scr === 'diary') {
+    drawBack('library', scrT * 0.1, scrT); veil(0.62); const found = !!(SAVE.notes >> menuI & 1); ctext('НАЙДЕНО ЛИСТКОВ: ' + bits(SAVE.notes) + ' ИЗ 7', 10, '#f8b800', '#101018');
+    for (let i = 0; i < 7; i++) { const x = 79 + i * 14, on = SAVE.notes >> i & 1; cx.globalAlpha = on ? 1 : 0.3; spr('note', x, 24 - (i === menuI ? 2 : 0)); cx.globalAlpha = 1; if (i === menuI) A.R(cx, '#f8b800', x, 37, 10, 1.5); }
+    drawPaper(menuI, Math.min(1, 0.6 + scrT / 20), found); if (!found) { cx.globalAlpha = 0.5; sprS('note', 118, 142, 2); cx.globalAlpha = 1; }
+    const a = Math.round(Math.sin(scrT / 6) * 2); text(cx, '«', 8 - a, 108, '#f8b800', '#101018'); text(cx, '»', 240 + a, 108, '#f8b800', '#101018');
+    ctext(usedTouch ? 'ВЛЕВО, ВПРАВО; A - НАЗАД' : 'СТРЕЛКИ - ЛИСТАТЬ, Z - НАЗАД', 204, '#fcfcfc', '#101018');
   } else if (scr === 'credits') {
-    drawBack('yard', scrT * 0.3, scrT); veil(0.7); const L = ['СБЕЖАВШИЙ ПОРТРЕТ', '', 'НЕОФИЦИАЛЬНАЯ ФАН-ИГРА', 'ПО МОТИВАМ КНИГ О ГАРРИ ПОТТЕРЕ', '', 'СЮЖЕТ, ГРАФИКА, МУЗЫКА', 'И КОД СДЕЛАНЫ ЗАНОВО', '', 'ИМЕНА ГЕРОЕВ ПРИНАДЛЕЖАТ', 'ИХ ПРАВООБЛАДАТЕЛЯМ', '', 'ШРИФТ: PRESS START 2P', '', 'ЛУЧШИЙ СЧЁТ ' + String(SAVE.best).padStart(6, '0'), '', 'СПАСИБО ЗА ИГРУ!'];
+    drawBack('yard', scrT * 0.3, scrT); veil(0.7); const L = ['СБЕЖАВШИЙ ПОРТРЕТ', '', 'НЕОФИЦИАЛЬНАЯ ФАН-ИГРА', 'ПО МОТИВАМ КНИГ О ГАРРИ ПОТТЕРЕ', '', 'СЮЖЕТ, ГРАФИКА, МУЗЫКА', 'И КОД СДЕЛАНЫ ЗАНОВО', '', 'ИМЕНА ГЕРОЕВ ПРИНАДЛЕЖАТ', 'ИХ ПРАВООБЛАДАТЕЛЯМ', '', 'ШРИФТ: PRESS START 2P', '', 'ЛУЧШИЙ СЧЁТ ' + String(SAVE.best).padStart(6, '0'), 'ЛИСТКОВ ДНЕВНИКА: ' + bits(SAVE.notes) + ' ИЗ 7', '', 'СПАСИБО ЗА ИГРУ!'];
     L.forEach((l, i) => { const y = 200 - scrT * 0.35 + i * 14; if (y > -10 && y < 184) ctext(l, y, i === 0 ? '#f8b800' : '#fcfcfc', '#101018'); });
     A.R(cx, '#120c26', 0, 184, VW, 40); A.R(cx, '#f4bc28', 0, 184, VW, 1); A.R(cx, '#fff0a0', 0, 184, VW, 0.5); A.R(cx, '#b06c10', 0, 220, VW, 1); CHARS.forEach(([id], i) => { const x = Math.round(((scrT * 0.8 + i * 90) % 300) - 20); heroS(id, x, 194, 1, false, 'run' + ((scrT >> 2) % A.RUNN), i === 0); if (i === 0) { spr('cup', x, 180); twink(x + 8, 186, 2); } });
   }
@@ -354,6 +445,6 @@ function loop(t) {
 requestAnimationFrame(loop);
 document.addEventListener('visibilitychange', () => { if (document.hidden && scr === 'game' && !paused) { paused = true; pauseI = 0; } });
 window.__back = () => { if (scr === 'game') { if (!paused) { paused = true; pauseI = 0; } else { paused = false; G = null; go('title'); } return 'ok'; } if (scr !== 'title') { G = null; story = null; go('title'); return 'ok'; } return 'no'; };
-window.__dbg = { get G() { return G; }, get scr() { return scr; }, go, newRun, beginLevel, SAVE, tell, step(n, inp) { for (let i = 0; i < n; i++) { Object.assign(now, { left: 0, right: 0, up: 0, down: 0, a: 0, b: 0, start: 0 }, inp || {}); for (const k in now) prev[k] = false; stepUI(); } drawUI(); }, sheet };
+window.__dbg = { get G() { return G; }, get scr() { return scr; }, get dlg() { return dlg; }, get paper() { return paper; }, get heard() { return heard; }, PICS, go, newRun, beginLevel, SAVE, tell, step(n, inp) { for (let i = 0; i < n; i++) { Object.assign(now, { left: 0, right: 0, up: 0, down: 0, a: 0, b: 0, start: 0 }, inp || {}); for (const k in now) prev[k] = false; stepUI(); } drawUI(); }, sheet };
 function sheet() { return Object.keys(S).length; }
 })();

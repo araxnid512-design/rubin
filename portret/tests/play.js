@@ -55,4 +55,16 @@ for (let lv = 0; lv < GM.LEVELS.length; lv++) { /* боссы */
   try { for (let lv = 0; lv < GM.LEVELS.length; lv++) { const G = GM.newGame('ron'); GM.startLevel(G, lv); let inp = {}; for (let i = 0; i < 20000; i++) { if (i % 12 === 0) inp = { left: r() < .2, right: r() < .65, up: r() < .2, down: r() < .15, a: r() < .45, b: r() < .4 }; GM.tick(G, inp); ticks++; if (G.mode === 'gameover') { G.lives = 3; GM.startLevel(G, lv); } if (G.mode === 'clear') break; if (G.ents.length > 400) throw new Error('слишком много объектов: ' + G.ents.length); } } } catch (e) { err = e; }
   ok(!err, 'случайные нажатия, ' + ticks + ' шагов без ошибок' + (err ? ': ' + err.stack : ''));
 }
+/* Листки дневника: на каждом уровне ровно один, подбирается, даёт звук 'note' и 300 очков; на арене босса листков нет. */
+{
+  let all = true, msg = [];
+  for (let lv = 0; lv < GM.LEVELS.length; lv++) { const G = GM.newGame('harry'); GM.startLevel(G, lv); const notes = G.ents.filter(e => e.kind === 'item' && e.type === 'note');
+    if (notes.length !== 1 || G.L.note !== notes[0]) { all = false; msg.push('уровень ' + (lv + 1) + ': листков ' + notes.length); continue; }
+    const n = notes[0], stars = G.ents.filter(e => e.kind === 'item' && e.type === 'star').length; G.noHurt = true; G.P.x = n.x; G.P.y = n.y - 4; G.P.vy = 0; const sc = G.score; GM.tick(G, {});
+    if (!(G.note === true && G.sfx.indexOf('note') >= 0 && G.score - sc === 300 && n.dead)) { all = false; msg.push('уровень ' + (lv + 1) + ': листок не подобрался'); }
+    if (stars < 5) { all = false; msg.push('уровень ' + (lv + 1) + ': осталось мало звёзд (' + stars + ')'); }
+    GM.enterBoss(G); if (G.ents.some(e => e.type === 'note')) { all = false; msg.push('уровень ' + (lv + 1) + ': листок на арене'); } }
+  ok(all, 'листки дневника: по одному на каждом из ' + GM.LEVELS.length + ' уровней, подбираются (звук, +300 очков, флаг уровня)' + (msg.length ? ' — ' + msg.join('; ') : ''));
+  const G = GM.newGame('ron'); GM.startLevel(G, 0); ok(G.note === false, 'листок: в начале уровня флаг сброшен');
+}
 process.exit(fail ? 1 : 0);
