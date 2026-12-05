@@ -127,6 +127,10 @@ object GgufInspector {
     val KNOWN = mapOf(
         "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a" to "Qwen3-0.6B Q4_K_M (unsloth/Qwen3-0.6B-GGUF, проверено при сборке)",
         "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897" to "Qwen3-1.7B Q4_K_M (unsloth/Qwen3-1.7B-GGUF, проверено при сборке)",
+        // Формат Q4_0 процессор телефона (ARM) считает быстрее: llama.cpp при загрузке перекладывает его в удобный для ядер вид.
+        "33bcc57074ec7b6eada5a90651ee546ec0c2b271002c22baf9f1b2dd1e8f75cb" to "Qwen3-0.6B Q4_0 (unsloth/Qwen3-0.6B-GGUF, проверено при сборке)",
+        "c876f159707a4e4f70e045106c69db15bfc935a4981706fd4f65c6e7ea1e81c5" to "Qwen3-1.7B Q4_0 (unsloth/Qwen3-1.7B-GGUF, проверено при сборке)",
+        "92f4a83cdfe691b216a949f915e47f35f0ed85b833aa03490c719160ac5cdf7a" to "Qwen3-4B Q4_0 (unsloth/Qwen3-4B-GGUF, проверено при сборке) — для подготовки квеста",
     )
 
     fun inspect(file: File): GgufInfo = FileInputStream(file).use { inspect(it, file.length()) }

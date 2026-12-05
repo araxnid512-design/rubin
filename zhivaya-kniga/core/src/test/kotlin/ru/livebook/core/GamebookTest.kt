@@ -47,9 +47,11 @@ class GamebookTest {
         assertTrue(gb.choices.any { it.kind == "search" })
         assertTrue(gb.choices.any { it.kind == "go" && it.label.contains("Старая башня") && it.label.contains("заперто") })
         assertTrue(gb.choices.size in 3..7)
-        val p = w.llm.prompts.single()
-        assertTrue(p.contains("параграфы книги-игры") && p.contains("говори «вы»"))
-        assertTrue(w.llm.grammars.single()!!.contains("\"Вы \""))
+        // Первая страница: сначала описание места и тех, кто рядом, затем сама страница.
+        val i = w.llm.prompts.indexOfFirst { it.contains("параграфы книги-игры") }
+        val p = w.llm.prompts[i]
+        assertTrue(p.contains("говори «вы»") && w.llm.prompts.count { it.contains("параграфы книги-игры") } == 1)
+        assertTrue(w.llm.grammars[i]!!.contains("\"Вы \""))
         assertEquals("Страница 1. Начало", w.saves.turns(g).single().action)
         assertEquals("error", w.game.gamebookTurn(g, "нет-такого").kind)
         assertEquals(1, w.gb(g).para, "неверный выбор ничего не меняет")
@@ -187,8 +189,9 @@ class GamebookTest {
         assertTrue(s.knownLocations.any { it == "Мастерская" }, "к финалу открыты места последней главы")
     }
 
-    @Test fun modelFailureKeepsTheDiceResult() = World(replies = arrayListOf("Тишина вокруг, вы ждёте.", "…", "Я.")).use { w ->
+    @Test fun modelFailureKeepsTheDiceResult() = World().use { w ->
         val g = w.start(); w.game.gamebookTurn(g, "start")
+        w.replies.addAll(listOf("…", "Я."))
         val r = w.game.gamebookTurn(g, "search", rng = Dice(1, 1))
         assertEquals("fallback", r.kind); assertTrue(r.notice.contains("ход засчитан"))
         assertTrue(r.state.hasItem("ржавый ключ"), "исход кубиков не теряется")

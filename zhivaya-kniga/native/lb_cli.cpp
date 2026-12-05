@@ -28,9 +28,9 @@ int main(int argc, char **argv) {
     if (getenv("LB_REP")) p.repeat_penalty = (float) atof(getenv("LB_REP"));
     LbStats st;
     bool ok = lb_generate(e, slurp(argv[2]), p, [](const std::string &s) { fputs(s.c_str(), stdout); fflush(stdout); return true; }, st, err);
-    printf("\n---\nok=%d err=%s prompt_tokens=%d reused=%d gen_tokens=%d prompt_ms=%.0f ttft_ms=%.0f gen_ms=%.0f tok_s=%.1f stop=%d\n",
+    printf("\n---\nok=%d err=%s prompt_tokens=%d reused=%d gen_tokens=%d prompt_ms=%.0f ttft_ms=%.0f gen_ms=%.0f tok_s=%.1f stop=%d grammar_full=%d\n",
            ok, err.c_str(), st.prompt_tokens, st.reused_tokens, st.gen_tokens, st.prompt_ms, st.ttft_ms, st.gen_ms,
-           st.gen_ms > 0 ? (st.gen_tokens - 1) * 1000.0 / st.gen_ms : 0.0, st.stop_reason);
+           st.gen_ms > 0 ? (st.gen_tokens - 1) * 1000.0 / st.gen_ms : 0.0, st.stop_reason, st.grammar_full);
     printf("arch=%s name=%s\n", lb_meta(e, "general.architecture").c_str(), lb_meta(e, "general.name").c_str());
     lb_free(e);
     return ok ? 0 : 1;

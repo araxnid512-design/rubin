@@ -93,6 +93,24 @@ fun ModelCard(vm: MainViewModel, ui: UiState) {
     }
 }
 
+/** Необязательная большая модель только для подготовки квеста заранее. */
+@Composable
+fun PrepModelCard(vm: MainViewModel, ui: UiState) {
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) vm.installPrepModel(uri) }
+    Card {
+        Text(if (ui.prepModel.installed) "Модель для подготовки квеста" else "Модель для подготовки квеста (необязательно)", fontWeight = FontWeight.SemiBold)
+        if (ui.prepModel.installed) Dim(ui.prepModel.label)
+        Dim("Большая модель, например Qwen3-4B, пишет заметно лучше основной, но в 2–3 раза медленнее. Она работает только в «Подготовить квест заранее» — " +
+            "запускайте подготовку, когда телефон на зарядке. В самой игре пишет основная модель.")
+        if (ui.prepModel.busy) { Dim(ui.prepModel.label); if (ui.prepModel.progress >= 0f) LinearProgressIndicator(progress = { ui.prepModel.progress }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (ui.prepModel.error.isNotEmpty()) Text(ui.prepModel.error, color = MaterialTheme.colorScheme.error)
+        if (!ui.prepModel.busy) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text(if (ui.prepModel.installed) "Заменить" else "Установить из файла") }
+            if (ui.prepModel.installed) OutlinedButton(onClick = { vm.removePrepModel() }) { Text("Удалить") }
+        }
+    }
+}
+
 @Composable
 fun VoiceWarning(vm: MainViewModel, voice: VoiceState) {
     if (voice.status == "ready" || voice.status == "init") return
@@ -205,6 +223,8 @@ fun BookScreen(vm: MainViewModel, ui: UiState) {
                     HorizontalDivider()
                     Text("Страниц квеста готово: ${ui.pages}", fontWeight = FontWeight.SemiBold)
                     Dim("Квест можно написать заранее. Тогда в игре не будет ожидания: каждый выбор сразу открывает готовую страницу, как в бумажной книге-игре. Подготовка идёт несколько минут или дольше; её можно остановить и продолжить. Страницы пишутся для выбранного героя.")
+                    Dim(if (ui.prepModel.installed) "Страницы подготовки длиннее обычных (7–10 предложений) и пишет их большая модель для подготовки (${ui.prepModel.label.substringBefore(" ·")}). Держите телефон на зарядке."
+                        else "Страницы подготовки длиннее обычных (7–10 предложений). Большую модель для подготовки можно установить в настройках.")
                     if (ui.preparing.isNotEmpty()) { Dim(ui.preparing); LinearProgressIndicator(Modifier.fillMaxWidth()); TextButton(onClick = { vm.cancelRefine() }) { Text("Остановить") } }
                     else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { vm.prepareQuest(b.id, name, role, mode, bookHero) }, enabled = name.isNotBlank() && ui.model.installed && b.indexedChapters > 0) { Text(if (ui.pages > 0) "Дописать квест" else "Подготовить квест заранее") }
@@ -254,6 +274,7 @@ fun SettingsScreen(vm: MainViewModel, ui: UiState, voice: VoiceState) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Label("Локальная модель")
             ModelCard(vm, ui)
+            PrepModelCard(vm, ui)
             if (ui.model.installed) Card {
                 Text("Скорость на этом телефоне", fontWeight = FontWeight.SemiBold)
                 if (ui.benchRunning.isNotEmpty()) { Dim(ui.benchRunning); LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -306,6 +327,7 @@ fun SettingsScreen(vm: MainViewModel, ui: UiState, voice: VoiceState) {
 fun GameToggles(vm: MainViewModel, ui: UiState) {
     ToggleRow("Подробнее", "Сцены длиннее, ход дольше.", ui.prefs.detail) { v -> vm.setPrefs { it.copy(detail = v, economy = if (v) false else it.economy) } }
     ToggleRow("Экономичный режим", "Короче сцены и меньше контекста — быстрее на слабом телефоне.", ui.prefs.economy) { v -> vm.setPrefs { it.copy(economy = v, detail = if (v) false else it.detail) } }
+    ToggleRow("Писать страницы наперёд", "Пока вы читаете, модель пишет страницы за кнопками выбора — следующая страница чаще открывается сразу. Расходует батарею.", ui.prefs.ahead) { v -> vm.setPrefs { it.copy(ahead = v) } }
     ToggleRow("Подсказки действий", "Три варианта от модели под лентой. Без них ход чуть быстрее.", ui.prefs.suggestions) { v -> vm.setPrefs { it.copy(suggestions = v) } }
     Text("Размер текста")
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0.9f to "Мелкий", 1f to "Обычный", 1.15f to "Крупный", 1.3f to "Очень крупный").forEach { (f, l) -> FilterChip(selected = ui.prefs.fontScale == f, onClick = { vm.setPrefs { it.copy(fontScale = f) } }, label = { Text(l, fontSize = 12.sp) }) } }

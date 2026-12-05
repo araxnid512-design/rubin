@@ -25,9 +25,11 @@ struct LbStats {
     double ttft_ms = 0;      // время до первого токена (от вызова)
     double gen_ms = 0;       // время генерации после первого токена
     int stop_reason = 0;     // 0 = конец ответа, 1 = лимит токенов, 2 = отмена, 3 = стоп из колбэка
+    int grammar_full = 0;    // сколько раз грамматику пришлось проверять по всему словарю (дорого)
 };
 
-LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err);
+// kv_q8: KV-кеш в 8 битах с flash attention — вдвое меньше памяти на длинном контексте.
+LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err, bool kv_q8 = true);
 void lb_free(LbEngine *e);
 void lb_set_threads(LbEngine *e, int n_threads);
 // Пул потоков с привязкой к быстрым ядрам (big.LITTLE). Возвращает число найденных быстрых ядер (0 = определить не удалось).

@@ -17,11 +17,17 @@ data class GameSettings(
     val small: Boolean = false,
     /** Книга-игра: параграфы на «вы», результат выбора и кубиков уже решён правилами. */
     val gamebook: Boolean = false,
-    /** Развёрнутая страница книги-игры: описание места и события, 4–6 предложений. Страницы пишутся один раз, поэтому скорость не важна. */
+    /** Развёрнутая страница книги-игры: событие подробно, 4–6 предложений. Страницы пишутся один раз, поэтому скорость не важна. */
     val rich: Boolean = false,
+    /** Подготовка квеста заранее: страницы ещё длиннее (7–10 предложений) и с бо́льшим куском книги в запросе. */
+    val prep: Boolean = false,
+    /** Писать страницы за кнопками, пока игрок читает. */
+    val ahead: Boolean = true,
 ) {
-    val maxTokens: Int get() = when { economy -> 50; rich -> if (detail) 340 else 260; detail -> 170; else -> 84 }
-    val loreChars: Int get() = when { economy -> 220; rich -> 760; detail -> 520; else -> 420 }
+    val maxTokens: Int get() = when { economy -> 50; rich && prep -> if (detail) 640 else 560; rich -> if (detail) 340 else 260; detail -> 170; else -> 84 }
+    val loreChars: Int get() = when { economy -> 220; rich && prep -> 1600; rich -> 760; detail -> 520; else -> 420 }
+    /** Сколько предложений в странице: от и до. */
+    val sentences: Pair<Int, Int> get() = when { economy -> 1 to 2; rich && prep -> if (detail) 8 to 12 else 7 to 10; rich -> if (detail) 5 to 8 else 4 to 6; detail -> 3 to 5; else -> 2 to 2 }
     val historyTurns: Int get() = if (economy) 2 else 3
 }
 
@@ -30,7 +36,7 @@ object GrammarBuilder {
 
     /** GBNF-грамматика сцены: только русский текст из 1–N предложений. Изменения мира модель не пишет — их выводит движок правил. */
     fun build(near: List<String>, settings: GameSettings, enemy: String = ""): String {
-        val (minS, maxS) = when { settings.economy -> 1 to 2; settings.rich -> if (settings.detail) 5 to 8 else 4 to 6; settings.detail -> 3 to 5; else -> 2 to 2 }
+        val (minS, maxS) = settings.sentences
         val sb = StringBuilder("root ::= first")
         repeat(minS - 1) { sb.append(" \" \" sent") }
         repeat(maxS - minS) { sb.append(" (\" \" sent)?") }
@@ -46,6 +52,18 @@ object GrammarBuilder {
         sb.append("ch ::= [а-яё0-9 ,;«»—-] | [А-ЯЁ] [а-яё]\n")
         return sb.toString()
     }
+
+    /** Грамматика описания: первая фраза начинается одним из [starts], всего от [min] до [max] предложений. */
+    fun description(starts: List<String>, min: Int, max: Int): String {
+        val sb = StringBuilder("root ::= first")
+        repeat(min - 1) { sb.append(" \" \" sent") }
+        repeat(max - min) { sb.append(" (\" \" sent)?") }
+        sb.append("\n")
+        sb.append("first ::= (" + starts.joinToString(" | ") { lit(it) } + ") [а-яё] ch+ [.!?…] \"»\"?\n")
+        sb.append("sent ::= [А-ЯЁ«—] ch+ [.!?…] \"»\"?\n")
+        sb.append("ch ::= [а-яё0-9 ,;«»—-] | [А-ЯЁ] [а-яё]\n")
+        return sb.toString()
+    }
 }
 
 object PromptBuilder {
@@ -53,7 +71,7 @@ object PromptBuilder {
     private fun gamebookSystem(settings: GameSettings, storyMode: String): String {
         val len = when {
             settings.economy -> "1-2 коротких предложения"
-            settings.rich -> "${if (settings.detail) "6-8" else "4-6"} предложений. Сначала двумя-тремя предложениями опиши место так, чтобы читатель его увидел: что перед глазами, какой свет, какие звуки и запахи — подробности бери из сведений о книге. Потом расскажи, что произошло"
+            settings.rich -> "${settings.sentences.first}-${settings.sentences.second} предложений. Само место читатель уже видел: напомни его одной-двумя подробностями (свет, звук, запах), а потом подробно расскажи, что произошло: что вы делаете, что замечаете, что говорят персонажи и чем всё кончилось"
             settings.detail -> "4-5 предложений"
             else -> "2 коротких предложения"
         }
@@ -138,7 +156,7 @@ object PromptBuilder {
         system(settings, state.storyMode) + "<|im_start|>user\n" + stablePart(state, bookTitle, sceneLore, settings.loreChars, settings.small)
 
     fun build(state: GameState, bookTitle: String, sceneLore: List<String>, actionLore: List<String>, constraints: List<String>, beat: String, action: String,
-              settings: GameSettings, historyTurns: Int = settings.historyTurns, loreChars: Int = settings.loreChars): String {
+              settings: GameSettings, historyTurns: Int = settings.historyTurns, loreChars: Int = settings.loreChars, placeNote: String = ""): String {
         val sb = StringBuilder(system(settings, state.storyMode))
         sb.append("<|im_start|>user\n").append(stablePart(state, bookTitle, sceneLore, loreChars, settings.small))
         val recent = state.history.takeLast(historyTurns)
@@ -148,6 +166,7 @@ object PromptBuilder {
             recent.forEach { t -> sb.append(if (settings.gamebook) "Выбор: " else "Ты: ").append(cleanAction(t.action).take(70).trimEnd('.', '!', '?')).append(". "); if (!settings.small && !settings.gamebook) sb.append("В ответ: ").append(brief(t.reply)).append(' ') }
             sb.setLength(sb.length - 1); sb.append('\n')
         }
+        if (placeNote.isNotEmpty()) sb.append("Как выглядит это место: ").append(placeNote).append('\n')
         val extra = clipLore(actionLore.filter { it !in sceneLore }, loreChars * 4 / 10)
         if (extra.isNotEmpty()) sb.append("Ещё из книги: ").append(extra).append('\n')
         if (constraints.isNotEmpty()) sb.append("Важно: ").append(constraints.joinToString(" ")).append('\n')
@@ -157,10 +176,37 @@ object PromptBuilder {
         return sb.toString()
     }
 
+    /** Описание места при первом входе: только место, без событий. Пишется один раз на книгу. */
+    fun placeDescription(bookTitle: String, place: String, lore: String, small: Boolean): String {
+        val n = if (small) "4-5" else "6-8"
+        return "<|im_start|>system\nТы пишешь книгу-игру по мотивам книги. Читатель впервые попадает в место, и его нужно описать так, чтобы он его увидел: " +
+            "что перед глазами, какой здесь свет, какие звуки и запахи, какие вещи и следы людей, что настораживает. $n предложений, по-русски, читателю говори «вы». " +
+            "Только место: никаких событий, разговоров, нападений и находок — они будут дальше. Подробности бери из отрывков книги, не выдумывай другие названия. " +
+            "Не пиши от первого лица и не задавай вопросов. /no_think<|im_end|>\n" +
+            (if (!small) "" else "<|im_start|>user\nКнига «Пример». Из книги: Кузница стояла у реки, в ней всегда пахло углём.\nМесто: кузница.<|im_end|>\n" +
+                "<|im_start|>assistant\n$THINK" + PLACE_EXAMPLE + "<|im_end|>\n") +
+            "<|im_start|>user\nКнига «${cleanAction(bookTitle)}». Из книги: ${cleanText(lore).take(2000)}\nМесто: ${cleanAction(place)}.<|im_end|>\n<|im_start|>assistant\n$THINK"
+    }
+
+    /** Портрет персонажа при первой встрече: внешность и манера, без событий. */
+    fun portrait(bookTitle: String, name: String, lore: String, place: String, small: Boolean, foe: Boolean = false): String =
+        "<|im_start|>system\nТы пишешь книгу-игру по мотивам книги. " +
+            (if (foe) "Читатель впервые видит противника, с которым сейчас начнётся бой. Опиши его так, чтобы стало страшно: облик, рост, чем он опасен, как движется и какие звуки издаёт. "
+             else "Читатель впервые видит персонажа. Опиши его так, чтобы читатель его узнал: внешность, одежда, голос, манера держаться, чем он занят прямо сейчас. ") +
+            "3-4 предложения, по-русски, читателю говори «вы». " +
+            (if (foe) "Удары и раны не описывай: бой ещё не начался. " else "Он ещё ничего не рассказывает, ничего не происходит. ") +
+            "Подробности бери из отрывков книги. Не пиши от первого лица. /no_think<|im_end|>\n" +
+            "<|im_start|>user\nКнига «${cleanAction(bookTitle)}». Из книги: ${cleanText(lore).take(1200)}\nПерсонаж: ${cleanAction(name)}. Где: ${cleanAction(place)}.<|im_end|>\n<|im_start|>assistant\n$THINK"
+
+    const val PLACE_EXAMPLE = "Перед вами низкая кузница у самой реки, сложенная из почерневших брёвен. В горне тлеют угли и бросают на стены красные отсветы. Пахнет окалиной, мокрой глиной и речной тиной. На крюках висят клещи и недокованные подковы. У порога натоптано, будто сюда ходят каждый день."
+
     fun brief(reply: String): String {
         val first = Text.splitSentences(reply).firstOrNull().orEmpty()
         return if (first.length <= 110) first else first.take(110).substringBeforeLast(' ') + "…"
     }
+
+    /** Текст книги без служебных токенов чата (длина не урезается). */
+    fun cleanText(s: String): String = s.replace(Regex("<\\|[^|>]*\\|>"), " ").replace(Regex("</?think>"), " ").replace(Regex("\\s+"), " ").trim()
 
     /** Служебные токены чата из пользовательского ввода и книги вырезаются. */
     fun cleanAction(s: String): String = s.replace(Regex("<\\|[^|>]*\\|>"), " ").replace(Regex("</?think>"), " ").replace(Regex("\\s+"), " ").trim().take(300)

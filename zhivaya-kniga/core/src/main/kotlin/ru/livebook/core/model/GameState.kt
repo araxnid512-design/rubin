@@ -56,6 +56,8 @@ data class Gamebook(
     val searched: List<String> = emptyList(),
     val visited: List<String> = emptyList(),
     val talked: List<String> = emptyList(),
+    /** Места и персонажи, которых читатель уже видел описанными (описание показывается один раз). */
+    val seen: List<String> = emptyList(),
     val dead: Boolean = false,
     val won: Boolean = false,
     val kills: Int = 0,

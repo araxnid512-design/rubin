@@ -44,13 +44,15 @@ data class GameUi(
     val id: String, val title: String, val state: GameState, val feed: List<FeedItem> = emptyList(), val streaming: String = "", val status: String = "",
     val busy: Boolean = false, val suggestions: List<String> = emptyList(), val slots: List<SlotInfo> = emptyList(), val canUndo: Boolean = false, val lastStats: String = "",
 )
-data class Prefs(val detail: Boolean = false, val economy: Boolean = false, val suggestions: Boolean = true, val threads: Int = 4, val fontScale: Float = 1f, val bigOnly: Boolean = false)
+data class Prefs(val detail: Boolean = false, val economy: Boolean = false, val suggestions: Boolean = true, val threads: Int = 4, val fontScale: Float = 1f, val bigOnly: Boolean = false, val ahead: Boolean = true)
 
 data class UiState(
     val screen: Screen = Screen.LIBRARY,
     val books: List<BookInfo> = emptyList(),
     val games: List<GameInfo> = emptyList(),
     val model: ModelUi = ModelUi(),
+    /** Необязательная модель для подготовки квеста. */
+    val prepModel: ModelUi = ModelUi(),
     val importing: ImportUi? = null,
     val book: BookInfo? = null,
     val entities: List<Entity> = emptyList(),
@@ -104,21 +106,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadPrefs() {
         val p = c.prefs
-        _ui.update { it.copy(prefs = Prefs(p.getBoolean("detail", false), p.getBoolean("economy", false), p.getBoolean("suggestions", true), p.getInt("threads", 4), p.getFloat("font", 1f), p.getBoolean("big_only", false))) }
+        _ui.update { it.copy(prefs = Prefs(p.getBoolean("detail", false), p.getBoolean("economy", false), p.getBoolean("suggestions", true), p.getInt("threads", 4), p.getFloat("font", 1f), p.getBoolean("big_only", false), p.getBoolean("ahead", true))) }
     }
 
     fun setPrefs(f: (Prefs) -> Prefs) {
         val n = f(_ui.value.prefs)
         val threadsChanged = n.threads != _ui.value.prefs.threads || n.bigOnly != _ui.value.prefs.bigOnly
-        c.prefs.edit().putBoolean("detail", n.detail).putBoolean("economy", n.economy).putBoolean("suggestions", n.suggestions).putInt("threads", n.threads).putFloat("font", n.fontScale).putBoolean("big_only", n.bigOnly).apply()
+        c.prefs.edit().putBoolean("detail", n.detail).putBoolean("economy", n.economy).putBoolean("suggestions", n.suggestions).putInt("threads", n.threads).putFloat("font", n.fontScale).putBoolean("big_only", n.bigOnly).putBoolean("ahead", n.ahead).apply()
         _ui.update { it.copy(prefs = n) }
-        if (threadsChanged) viewModelScope.launch(llmThread) { c.llm.unload() }
+        if (threadsChanged) { stopBackground(); viewModelScope.launch(llmThread) { c.llm.unload(); c.prepLlm.unload() } }
     }
 
-    private fun settings(): GameSettings = _ui.value.prefs.let { GameSettings(detail = it.detail, economy = it.economy, suggestions = it.suggestions) }
+    private fun settings(): GameSettings = _ui.value.prefs.let { GameSettings(detail = it.detail, economy = it.economy, suggestions = it.suggestions, ahead = it.ahead) }
+    /** Остановить фоновую работу модели (страницы наперёд, прогрев), чтобы следующая задача не ждала. */
+    private fun stopBackground() { c.game.interruptBackground(null); c.llm.cancel() }
     fun message(text: String) = _ui.update { it.copy(message = text) }
     fun clearMessage() = _ui.update { it.copy(message = "") }
-    fun go(screen: Screen) { if (screen != Screen.GAME) c.narrator.queue.stop(); _ui.update { it.copy(screen = screen) }; if (screen == Screen.LIBRARY) refreshLibrary(); if (screen == Screen.SETTINGS) { c.narrator.refresh(); _ui.update { it.copy(bench = c.bench.history(8)) } } }
+    fun go(screen: Screen) { if (screen != Screen.GAME) { c.narrator.queue.stop(); stopBackground() }; _ui.update { it.copy(screen = screen) }; if (screen == Screen.LIBRARY) refreshLibrary(); if (screen == Screen.SETTINGS) { c.narrator.refresh(); _ui.update { it.copy(bench = c.bench.history(8)) } } }
 
     fun refreshLibrary() = viewModelScope.launch(Dispatchers.IO) {
         val books = c.books.books(); val games = c.saves.games()
@@ -132,7 +136,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(model = if (info == null) ModelUi() else ModelUi(true, "${info.name.ifEmpty { "Модель" }} · ${info.quant} · ${info.sizeBytes / 1048576} МБ" + if (verified) " · проверена" else " · контрольная сумма не из списка проверенных", verified = verified))
         }
+        val pi = c.prepLlm.info()
+        val pv = c.prefs.getString("prep_sha", "").orEmpty() in GgufInspector.KNOWN
+        _ui.update { it.copy(prepModel = if (pi == null) ModelUi() else ModelUi(true, "${pi.name.ifEmpty { "Модель" }} · ${pi.quant} · ${pi.sizeBytes / 1048576} МБ" + if (pv) " · проверена" else " · контрольная сумма не из списка проверенных", verified = pv)) }
     }
+
+    /** Модель для подготовки квеста: большая и медленная, в игре не используется. */
+    fun installPrepModel(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        _ui.update { it.copy(prepModel = it.prepModel.copy(busy = true, error = "", progress = 0f, label = "Копирование модели…")) }
+        try {
+            val (info, sha) = c.prepLlm.install(uri) { done, total -> _ui.update { it.copy(prepModel = it.prepModel.copy(busy = true, progress = if (total > 0) done.toFloat() / total else -1f, label = "Копирование: ${done / 1048576} МБ")) } }
+            c.prefs.edit().putString("prep_sha", sha).apply()
+            refreshModel()
+            message("Модель для подготовки установлена: ${info.name} (${info.quant}). Она будет писать квест при «Подготовить квест заранее».")
+        } catch (t: Throwable) {
+            refreshModel()
+            _ui.update { it.copy(prepModel = it.prepModel.copy(busy = false, error = t.message ?: "Не удалось установить модель.")) }
+        }
+    }
+    fun removePrepModel() = viewModelScope.launch(llmThread) { c.prepLlm.remove(); c.prefs.edit().remove("prep_sha").apply(); refreshModel() }
 
     fun installModel(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         _ui.update { it.copy(model = it.model.copy(busy = true, error = "", progress = 0f, label = "Копирование модели…")) }
@@ -240,18 +262,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Подготовить квест заранее: модель пишет все страницы, до которых доходят пробные прохождения.
      * После этого игра идёт без ожидания — выбор просто открывает готовую страницу.
      */
-    fun prepareQuest(bookId: String, hero: String, role: String, mode: String, bookHero: Boolean) = viewModelScope.launch(llmThread) {
+    fun prepareQuest(bookId: String, hero: String, role: String, mode: String, bookHero: Boolean) {
+        stopBackground()
+        prepareQuestJob(bookId, hero, role, mode, bookHero)
+    }
+    private fun prepareQuestJob(bookId: String, hero: String, role: String, mode: String, bookHero: Boolean) = viewModelScope.launch(llmThread) {
         if (c.llm.busy) return@launch
-        if (c.llm.get() == null) { message("Сначала установи модель в настройках."); return@launch }
-        c.llm.busy = true; cancelRefine.set(false)
-        _ui.update { it.copy(preparing = "Пишу страницы квеста…") }
+        // Есть большая модель для подготовки — пишет она; основную на это время выгружаем, чтобы хватило памяти.
+        val big = if (c.prepLlm.installed()) { c.llm.unload(); c.prepLlm.get() } else null
+        if (big == null && c.llm.get() == null) { message(if (c.prepLlm.installed()) "Модель для подготовки не загрузилась: ${c.prepLlm.lastError}" else "Сначала установи модель в настройках."); return@launch }
+        c.llm.busy = true; c.prepLlm.busy = true; cancelRefine.set(false)
+        _ui.update { it.copy(preparing = if (big != null) "Пишу страницы квеста большой моделью…" else "Пишу страницы квеста…") }
         try {
-            val n = c.game.prepareQuest(bookId, hero, role, mode, bookHero, settings(), isCancelled = { cancelRefine.get() }) { pages, run ->
+            val n = c.game.prepareQuest(bookId, hero, role, mode, bookHero, settings(), isCancelled = { cancelRefine.get() }, prepModel = big) { pages, run ->
                 _ui.update { it.copy(pages = pages, preparing = "Пишу страницы квеста: готово $pages, пробное прохождение $run") }
             }
             message(if (cancelRefine.get()) "Подготовка остановлена. Написанные страницы сохранены, остальные допишутся по ходу игры." else "Квест готов: новых страниц $n, всего ${c.books.pageCount(bookId)}. Редкие ответвления допишутся по ходу игры.")
         } catch (t: Throwable) { message("Подготовка прервалась: ${t.message}") } finally {
-            c.llm.busy = false
+            c.llm.busy = false; c.prepLlm.busy = false
+            if (big != null) c.prepLlm.unload()
             _ui.update { it.copy(preparing = "", pages = c.books.pageCount(bookId), games = c.saves.games()) }
         }
     }
@@ -259,7 +288,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteBook(id: String) = viewModelScope.launch(Dispatchers.IO) { c.books.deleteBook(id); _ui.update { it.copy(screen = Screen.LIBRARY, book = null) }; refreshLibrary() }
 
-    fun refineBook(id: String) = viewModelScope.launch(llmThread) {
+    fun refineBook(id: String) { stopBackground(); refineBookJob(id) }
+    private fun refineBookJob(id: String) = viewModelScope.launch(llmThread) {
         if (c.llm.busy) return@launch
         if (c.llm.get() == null) { message("Сначала установи модель в настройках."); return@launch }
         c.llm.busy = true; cancelRefine.set(false)
@@ -268,7 +298,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             message(if (n == 0) "Все карточки уже уточнены." else "Уточнено карточек: $n.")
         } finally { c.llm.busy = false; _ui.update { it.copy(refine = null) }; openBook(id) }
     }
-    fun cancelRefine() { cancelRefine.set(true); c.llm.cancel() }
+    fun cancelRefine() { cancelRefine.set(true); c.llm.cancel(); c.prepLlm.cancel() }
 
     // ---------- игра ----------
     fun newGame(bookId: String, hero: String, role: String, mode: String, bookHero: Boolean, gamebook: Boolean = true) = viewModelScope.launch(Dispatchers.IO) {
@@ -278,6 +308,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openGame(id: String, opening: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        stopBackground()
         val info = c.saves.game(id) ?: return@launch
         val state = c.saves.state(id) ?: return@launch
         val feed = ArrayList<FeedItem>()
@@ -302,21 +333,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val g = _ui.value.game ?: return
         val action = text.trim()
         if (action.isEmpty() || g.busy) return
-        c.llm.cancel()   // прерываем фоновый прогрев, если он ещё идёт
+        stopBackground()   // прерываем фоновый прогрев, если он ещё идёт
         runTurn(g.id, action)
     }
 
-    /** Пока игрок читает сцену: сводка сюжета (раз в шесть ходов) и прогрев начала следующего промпта. */
+    /**
+     * Пока игрок читает сцену: сводка сюжета (раз в шесть ходов), в книге-игре — страницы за кнопками выбора,
+     * и прогрев начала следующего промпта. Всё это бросается, как только игрок что-то выбрал.
+     */
     private fun between(gameId: String) {
         if (!c.llm.installed()) return
-        viewModelScope.launch(llmThread) { runCatching { if (_ui.value.game?.id == gameId && !c.llm.busy) c.game.betweenTurns(gameId, settings()) } }
+        val my = c.game.epoch.get()
+        viewModelScope.launch(llmThread) { runCatching { if (_ui.value.game?.id == gameId && !c.llm.busy && c.game.epoch.get() == my) c.game.betweenTurns(gameId, settings(), my) } }
     }
 
     /** Выбор варианта в книге-игре. */
     fun choose(choiceId: String) {
         val g = _ui.value.game ?: return
         if (g.busy || g.state.gamebook == null) return
-        c.llm.cancel()
+        // Если фон уже пишет как раз эту страницу, он её допишет, а текст сразу пойдёт на экран.
+        val watcher = object : TurnListener { override fun onText(visible: String) = _ui.update { s -> s.game?.let { s.copy(game = it.copy(streaming = visible, status = "")) } ?: s } }
+        c.game.interruptBackground(choiceId, watcher)
         runTurn(g.id, null, choiceId)
     }
 
@@ -327,6 +364,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         c.narrator.queue.clear()
         viewModelScope.launch(llmThread) {
             c.llm.busy = true
+            c.game.watcher = null; c.game.chosen = null
             val listener = object : TurnListener {
                 override fun onStatus(status: String) = _ui.update { s -> s.game?.let { s.copy(game = it.copy(status = status)) } ?: s }
                 override fun onText(visible: String) = _ui.update { s -> s.game?.let { s.copy(game = it.copy(streaming = visible, status = "")) } ?: s }
@@ -365,6 +403,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun undo() = viewModelScope.launch(Dispatchers.IO) {
         val g = _ui.value.game ?: return@launch
         if (g.busy) return@launch
+        stopBackground()
         if (c.saves.undoLastTurn(g.id) != null) { openGame(g.id); message("Последний ход отменён. Можно сыграть его иначе.") } else message("Отменять нечего.")
     }
 
@@ -377,6 +416,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadSlot(slot: Int) = viewModelScope.launch(Dispatchers.IO) {
         val g = _ui.value.game ?: return@launch
         if (g.busy) return@launch
+        stopBackground()
         if (c.saves.restoreSlot(g.id, slot) != null) { openGame(g.id); message("Загружен слот $slot.") }
     }
 

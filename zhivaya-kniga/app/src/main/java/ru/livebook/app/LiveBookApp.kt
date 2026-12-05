@@ -43,7 +43,7 @@ class LiveBookApp : Application() {
     /** Приложение ушло в фон и системе нужна память — выгружаем модель; инференс в фоне не держим. */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) container.llm.unloadIfIdle()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) { container.llm.unloadIfIdle(); container.prepLlm.unloadIfIdle() }
     }
 }
 
@@ -53,6 +53,8 @@ class AppContainer(val context: Context) {
     val books = BookRepository(db)
     val saves = SaveRepository(db)
     val llm = LlmHolder(context, { prefs.getInt("threads", 4) }, { prefs.getBoolean("big_only", false) })
+    /** Необязательная большая модель (например, Qwen3-4B) — только для подготовки квеста заранее. */
+    val prepLlm = LlmHolder(context, { prefs.getInt("threads", 4) }, { prefs.getBoolean("big_only", false) }, "prep.gguf")
     val game = GameOrchestrator(books, saves) { llm.get() }
     val refiner = LoreRefiner(books) { llm.get() }
     val bench = Benchmarks(db)
@@ -61,8 +63,9 @@ class AppContainer(val context: Context) {
 }
 
 /** Локальная модель: файл лежит в частной папке приложения, загружается лениво и выгружается, когда не нужна. */
-class LlmHolder(private val context: Context, private val threads: () -> Int, private val bigOnly: () -> Boolean = { false }) {
-    val file = File(File(context.filesDir, "models").apply { mkdirs() }, "model.gguf")
+class LlmHolder(private val context: Context, private val threads: () -> Int, private val bigOnly: () -> Boolean = { false }, fileName: String = "model.gguf") {
+    val file = File(File(context.filesDir, "models").apply { mkdirs() }, fileName)
+    private val tmpFile get() = File(file.parentFile, file.name + ".tmp")
     private var llm: LlamaLlm? = null
     @Volatile var busy = false
     @Volatile var lastError = ""
@@ -75,7 +78,8 @@ class LlmHolder(private val context: Context, private val threads: () -> Int, pr
         if (!installed()) return null
         return try {
             // Пул потоков создаётся в потоке модели; при bigOnly вычисления идут только на быстрых ядрах.
-            LlamaLlm(file.path, 2048, threads()).also { it.configureThreads(threads(), bigOnly()); llm = it; lastError = "" }
+            // Контекст 4096 токенов: в запрос помещается больше текста книги. KV-кеш в 8 битах, поэтому памяти уходит как раньше на 2048.
+            LlamaLlm(file.path, 4096, threads()).also { it.configureThreads(threads(), bigOnly()); llm = it; lastError = "" }
         } catch (t: Throwable) {
             lastError = t.message ?: t.javaClass.simpleName
             null
@@ -91,7 +95,7 @@ class LlmHolder(private val context: Context, private val threads: () -> Int, pr
      * архитектуру, размер и считаем SHA-256. Негодный файл не устанавливается и не запускается.
      */
     fun install(uri: Uri, onProgress: (Long, Long) -> Unit): Pair<GgufInfo, String> {
-        val tmp = File(file.parentFile, "model.tmp")
+        val tmp = tmpFile
         try {
             val total = runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
             if (total > GgufInspector.MAX_BYTES) throw IllegalStateException("Файл слишком велик для телефона с 8 ГБ памяти (больше 2,5 ГБ).")
@@ -124,10 +128,10 @@ class LlmHolder(private val context: Context, private val threads: () -> Int, pr
 
     /** Сборка «всё внутри APK»: если модель лежит в assets, копируем её при первом запуске. */
     fun installFromAssetsIfBundled(onProgress: (Long, Long) -> Unit): Boolean {
-        if (installed()) return false
+        if (installed() || file.name != "model.gguf") return false
         val names = runCatching { context.assets.list("") }.getOrNull() ?: return false
         if ("model.gguf" !in names) return false
-        val tmp = File(file.parentFile, "model.tmp")
+        val tmp = tmpFile
         context.assets.open("model.gguf").use { ins -> tmp.outputStream().use { out ->
             val buf = ByteArray(1 shl 20); var done = 0L
             while (true) { val r = ins.read(buf); if (r < 0) break; out.write(buf, 0, r); done += r; onProgress(done, -1) }

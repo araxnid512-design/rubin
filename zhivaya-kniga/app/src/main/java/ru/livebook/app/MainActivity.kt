@@ -15,10 +15,12 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
@@ -57,6 +59,12 @@ fun Root(vm: MainViewModel) {
     val ui by vm.ui.collectAsState()
     val voice by vm.voice.collectAsState()
     BackHandler(enabled = ui.screen != Screen.LIBRARY) { vm.go(if (ui.screen == Screen.GAME && ui.book != null) Screen.BOOK else Screen.LIBRARY) }
+    // Пока идёт подготовка квеста (с большой моделью это часы), экран не гаснет: иначе система может остановить приложение.
+    val view = LocalView.current
+    DisposableEffect(ui.preparing.isNotEmpty()) {
+        view.keepScreenOn = ui.preparing.isNotEmpty()
+        onDispose { view.keepScreenOn = false }
+    }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         when (ui.screen) {
             Screen.LIBRARY -> LibraryScreen(vm, ui, voice)

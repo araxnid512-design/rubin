@@ -41,7 +41,7 @@ static void quiet_log(enum ggml_log_level level, const char *text, void *) {
 
 static std::once_flag g_init;
 
-LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err) {
+LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err, bool kv_q8) {
     std::call_once(g_init, [] {
         llama_log_set(quiet_log, nullptr);
         llama_backend_init();
@@ -57,6 +57,13 @@ LbEngine *lb_load(const char *path, int n_ctx, int n_threads, std::string &err) 
     cp.n_threads = n_threads;
     cp.n_threads_batch = n_threads;
     cp.no_perf = true;
+    if (kv_q8) {
+        // Кеш ключей и значений в 8 битах: на контексте 4096 это ~250 МБ вместо ~470 МБ у модели 1.7B.
+        // Квантованный кеш значений в llama.cpp работает только вместе с flash attention.
+        cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        cp.type_k = GGML_TYPE_Q8_0;
+        cp.type_v = GGML_TYPE_Q8_0;
+    }
     llama_context *ctx = llama_init_from_model(model, cp);
     if (!ctx) { llama_model_free(model); err = "не удалось создать контекст (недостаточно памяти?)"; return nullptr; }
     auto *e = new LbEngine();
@@ -231,20 +238,23 @@ bool lb_generate(LbEngine *e, const std::string &prompt, const LbGenParams &p,
     e->cache = toks;
     st.prompt_ms = now_ms() - t0;
 
-    // Сэмплеры: грамматика проверяется отдельно (сначала быстрый выбор, затем проверка),
-    // чтобы не прогонять весь словарь через грамматику на каждом токене.
+    // Сэмплеры. Словарь Qwen3 — 151 тыс. токенов, и считать штраф за повтор и сортировать его целиком на каждом шаге дорого.
+    // Поэтому сначала берём 60 лучших по сырым логитам («pre»): штраф за повтор только понижает логиты,
+    // так что токен за пределами первых 60 почти никогда не попал бы в итоговые 20. Дальше обычная цепочка.
+    // Грамматика проверяет только оставшиеся 20 кандидатов; весь словарь — лишь если ни один из них не подошёл.
     llama_sampler *grmr = nullptr;
     if (!p.grammar.empty()) {
         grmr = llama_sampler_init_grammar(e->vocab, p.grammar.c_str(), "root");
         if (!grmr) { err = "некорректная грамматика ответа"; return false; }
     }
     const int n_vocab = llama_vocab_n_tokens(e->vocab);
+    llama_sampler *pre = llama_sampler_init_top_k(p.top_k * 3 > 60 ? p.top_k * 3 : 60);
     llama_sampler *chain = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(chain, llama_sampler_init_penalties(n_vocab, 160, p.repeat_penalty, 0.0f, 0.0f));
     llama_sampler_chain_add(chain, llama_sampler_init_top_k(p.top_k));
     llama_sampler_chain_add(chain, llama_sampler_init_top_p(p.top_p, 1));
     llama_sampler_chain_add(chain, llama_sampler_init_temp(p.temp));
-    llama_sampler_chain_add(chain, llama_sampler_init_dist(p.seed));
+    llama_sampler *dist = llama_sampler_init_dist(p.seed);
 
     if (!p.avoid.empty()) {
         std::vector<llama_token> av = tokenize(e, p.avoid);
@@ -266,21 +276,28 @@ bool lb_generate(LbEngine *e, const std::string &prompt, const LbGenParams &p,
         };
         fill();
         llama_token_data_array arr = {cand.data(), (size_t) n_vocab, -1, false};
+        llama_sampler_apply(pre, &arr);
         llama_sampler_apply(chain, &arr);
-        llama_token id = arr.data[arr.selected].id;
         if (grmr) {
-            llama_token_data one = {id, 1.0f, 0.0f};
-            llama_token_data_array a1 = {&one, 1, -1, false};
-            llama_sampler_apply(grmr, &a1);
-            if (!std::isfinite(one.logit) || one.logit < -1e30f) {
+            llama_sampler_apply(grmr, &arr);
+            // Отвергнутых кандидатов убираем, сохраняя порядок: иначе выбор токена принял бы -inf
+            // у первого (лучшего) кандидата за максимум, а список считается отсортированным.
+            size_t keep = 0;
+            for (size_t k = 0; k < arr.size; k++)
+                if (std::isfinite(arr.data[k].logit) && arr.data[k].logit > -1e30f) arr.data[keep++] = arr.data[k];
+            arr.size = keep;
+            if (keep == 0) {
+                // Ни один из лучших кандидатов не подходит под грамматику: проверяем весь словарь.
+                st.grammar_full++;
                 fill();
-                llama_token_data_array a2 = {cand.data(), (size_t) n_vocab, -1, false};
-                llama_sampler_apply(grmr, &a2);
-                llama_sampler_apply(chain, &a2);
-                id = a2.data[a2.selected].id;
+                arr = {cand.data(), (size_t) n_vocab, -1, false};
+                llama_sampler_apply(grmr, &arr);
+                llama_sampler_apply(chain, &arr);
             }
-            llama_sampler_accept(grmr, id);
         }
+        llama_sampler_apply(dist, &arr);
+        llama_token id = arr.data[arr.selected].id;
+        if (grmr) llama_sampler_accept(grmr, id);
         llama_sampler_accept(chain, id);
         if (i == 0) { t_first = now_ms(); st.ttft_ms = t_first - t0; }
         if (llama_vocab_is_eog(e->vocab, id)) { st.stop_reason = 0; break; }
@@ -303,7 +320,9 @@ bool lb_generate(LbEngine *e, const std::string &prompt, const LbGenParams &p,
         pos++;
     }
     if (t_first > 0) st.gen_ms = now_ms() - t_first;
+    llama_sampler_free(pre);
     llama_sampler_free(chain);
+    llama_sampler_free(dist);
     if (grmr) llama_sampler_free(grmr);
     return ok;
 }

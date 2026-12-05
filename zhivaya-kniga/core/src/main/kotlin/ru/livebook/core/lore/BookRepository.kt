@@ -112,7 +112,13 @@ class BookRepository(private val db: Db) {
     // ---------- готовые страницы квеста ----------
     fun page(bookId: String, key: String): Pair<Int, String>? = db.one("SELECT num, body FROM quest_page WHERE book_id=? AND key=?", bookId, key) { it.int(0) to it.str(1) }
     fun pageCount(bookId: String): Int = db.one("SELECT COUNT(*) FROM quest_page WHERE book_id=?", bookId) { it.int(0) } ?: 0
-    fun clearPages(bookId: String) = db.exec("DELETE FROM quest_page WHERE book_id=?", bookId)
+    fun clearPages(bookId: String) = db.tx { db.exec("DELETE FROM quest_page WHERE book_id=?", bookId); db.exec("DELETE FROM lore_text WHERE book_id=?", bookId) }
+
+    /** Описание места (kind = "place") или портрет персонажа (kind = "person"): пишется один раз на книгу. */
+    fun loreText(bookId: String, kind: String, key: String): String? = db.one("SELECT body FROM lore_text WHERE book_id=? AND kind=? AND key=?", bookId, kind, key) { it.str(0) }
+    fun putLoreText(bookId: String, kind: String, key: String, body: String) = db.exec("INSERT OR IGNORE INTO lore_text(book_id,kind,key,body) VALUES(?,?,?,?)", bookId, kind, key, body)
+    fun loreTexts(bookId: String): List<Pair<String, String>> = db.query("SELECT kind, body FROM lore_text WHERE book_id=? ORDER BY rowid", bookId) { it.str(0) to it.str(1) }
+    fun loreTextCount(bookId: String): Int = db.one("SELECT COUNT(*) FROM lore_text WHERE book_id=?", bookId) { it.int(0) } ?: 0
     /** Сохранить новую страницу; номер выдаётся по порядку и больше не меняется. */
     fun putPage(bookId: String, key: String, body: String): Int = db.tx {
         page(bookId, key)?.let { return@tx it.first }

@@ -90,7 +90,7 @@ class Db(path: String) : AutoCloseable {
     override fun close() = lock.withLock { conn.close() }
 
     companion object {
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         private val MIGRATIONS: List<List<String>> = listOf(
             listOf(
                 """CREATE TABLE book(id TEXT PRIMARY KEY, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', format TEXT NOT NULL,
@@ -112,6 +112,10 @@ class Db(path: String) : AutoCloseable {
             // Версия 2: готовые страницы квеста. Один и тот же поворот событий всегда ведёт на одну и ту же страницу.
             listOf(
                 "CREATE TABLE quest_page(book_id TEXT NOT NULL REFERENCES book(id) ON DELETE CASCADE, key TEXT NOT NULL, num INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(book_id, key))",
+            ),
+            // Версия 3: описания мест и портреты персонажей. Пишутся один раз на книгу и показываются при первой встрече.
+            listOf(
+                "CREATE TABLE lore_text(book_id TEXT NOT NULL REFERENCES book(id) ON DELETE CASCADE, kind TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(book_id, kind, key))",
             ),
         )
     }

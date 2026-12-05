@@ -11,6 +11,7 @@ import ru.livebook.core.llm.ResponseParser
 import ru.livebook.core.lore.BookRepository
 import ru.livebook.core.lore.EntityExtractor
 import ru.livebook.core.model.GameState
+import ru.livebook.core.model.Gamebook
 import ru.livebook.core.model.Hero
 import ru.livebook.core.model.Item
 import ru.livebook.core.model.Morph
@@ -190,7 +191,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
     }
 
     private fun creativeTurn(gameId: String, state0: GameState, action: String, settings0: GameSettings, listener: TurnListener): TurnResult {
-        val model = llm() ?: return TurnResult("error", "", state0, notice = "Локальная модель не установлена. Открой «Настройки» → «Установить модель из файла».")
+        val model = model() ?: return TurnResult("error", "", state0, notice = "Локальная модель не установлена. Открой «Настройки» → «Установить модель из файла».")
         val settings = settings0.copy(small = model.isSmall)
         val (state, moveNotes) = resolveMove(state0, action)
         val moved = state.location != state0.location
@@ -287,36 +288,72 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
      * Ход книги-игры. Сначала правила и кубики решают, чем кончился выбор (это не зависит от модели),
      * затем модель пишет параграф об уже случившемся. [choiceId] = "start" — первый параграф.
      */
-    fun gamebookTurn(gameId: String, choiceId: String, settings0: GameSettings = GameSettings(), listener: TurnListener = object : TurnListener {}, rng: kotlin.random.Random = kotlin.random.Random.Default): TurnResult {
-        val state0 = saves.state(gameId) ?: throw IllegalArgumentException("игра не найдена")
-        val gb0 = state0.gamebook ?: return TurnResult("error", "", state0, notice = "Это приключение не в режиме книги-игры.")
-        val label = if (choiceId == "start") "Начало" else GamebookEngine.choices(state0).firstOrNull { it.id == choiceId }?.label ?: return TurnResult("error", "", state0, notice = "Такого выбора сейчас нет.")
-        listener.onStatus("Кубики брошены. Рассказчик пишет параграф…")
-        val out = GamebookEngine.apply(state0, choiceId, rng, books) { st, source -> StoryDirector.clue(st, books, source) }
-        // Обычная страница — развёрнутая, с описанием места; раунды боя короткие. Страница пишется один раз, поэтому на длине не экономим.
-        val settings = settings0.copy(small = llm()?.isSmall ?: false, gamebook = true, rich = !settings0.economy && !out.action.startsWith("сражаться"))
+    // ---------- книга-игра ----------
+
+    /** Модель, которой сейчас пишет подготовка квеста (например, большая 4B); в обычной игре — основная. */
+    @Volatile private var override: LocalLlm? = null
+    private fun model(): LocalLlm? = override ?: llm()
+
+    /**
+     * Фоновая запись страниц наперёд. «Эпоха» меняется, когда игрок что-то выбрал или занял модель другим делом:
+     * фон тогда останавливается. Если игрок выбрал как раз ту страницу, которую фон дописывает, фон её допишет, а текст пойдёт на экран.
+     */
+    val epoch = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile var chosen: String? = null
+    @Volatile var writing: String? = null
+    @Volatile var watcher: TurnListener? = null
+
+    /** Игрок выбрал вариант: фон останавливается, если пишет не эту страницу. Возвращает true, если фон пишет как раз её. */
+    fun interruptBackground(choiceId: String?, listener: TurnListener? = null): Boolean {
+        chosen = choiceId; watcher = listener
+        epoch.incrementAndGet()
+        val same = choiceId != null && writing == choiceId
+        // Отменяем только модель, занятую фоном: обращение к model() могло бы загрузить модель прямо в потоке интерфейса.
+        if (!same) bgModel?.cancel()
+        return same
+    }
+    @Volatile private var bgModel: LocalLlm? = null
+
+    /**
+     * Кубики каждого выбора заранее определены: они зависят от партии, номера страницы и самого выбора.
+     * Поэтому фон пишет именно ту страницу, которая выпадет, а отмена хода не даёт перебросить кубики.
+     */
+    fun diceRng(gameId: String, state: GameState, choiceId: String): kotlin.random.Random =
+        kotlin.random.Random(gameId.hashCode().toLong() * 1_000_003L + (state.gamebook?.para ?: 0) * 7919L + choiceId.hashCode())
+
+    private data class PagePlan(val out: GamebookEngine.Outcome, val state: GameState, val settings: GameSettings, val key: String, val near: List<String>, val enemy: String)
+
+    private fun plan(state0: GameState, out: GamebookEngine.Outcome, settings0: GameSettings): PagePlan {
+        // Обычная страница — развёрнутая; раунды боя короткие. Страница пишется один раз, поэтому на длине не экономим.
+        val settings = settings0.copy(small = model()?.isSmall ?: false, gamebook = true, rich = !settings0.economy && !out.action.startsWith("сражаться"))
         val state = populate(out.state)
-        val gb = state.gamebook!!
         val near = state.nearbyNpcs().map { it.name }
-        val enemy = gb.combat?.enemy ?: gb0.combat?.enemy.orEmpty()
-        val note = GameEvent("note", out.note)
+        val enemy = state.gamebook?.combat?.enemy ?: state0.gamebook?.combat?.enemy.orEmpty()
         // Страницы квеста постоянны: тот же поворот событий в этой книге всегда ведёт на ту же страницу, без вызова модели.
-        val key = pageKey(state, out, gb0.combat?.round ?: 0, if (settings0.economy) "short" else if (settings0.detail) "long" else "")
-        books.page(state.bookId, key)?.let { (num, body) ->
-            listener.onText(body); Text.splitSentences(body).forEach { listener.onSentence(it) }
-            val next = state.copy(history = (state.history + TurnBrief(out.action, body)).takeLast(6))
-            val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, "Страница $num. $label", body, listOf(note), "page", ""))
-            return TurnResult("llm", body, next, listOf(note), notes = listOf(out.note), turn = n, beat = out.beat, page = num, cached = true)
-        }
-        val model = llm() ?: return TurnResult("error", "", state0, notice = "Эта страница квеста ещё не написана, а модель не установлена. Установи модель в настройках или подготовь квест заранее.")
-        val sceneLore = books.search(state.bookId, "${state.location} ${near.joinToString(" ")}", if (settings.economy) 1 else 2).map { it.text }
-        val grammar = GrammarBuilder.build(near, settings, enemy)
+        val key = pageKey(state, out, state0.gamebook?.combat?.round ?: 0, if (settings0.economy) "short" else if (settings0.detail) "long" else "")
+        return PagePlan(out, state, settings, key, near, enemy)
+    }
+
+    private data class Written(val body: String, val num: Int, val cached: Boolean, val failed: Boolean, val problem: String = "",
+                               val stats: GenStats? = null, val stopped: Boolean = false, val error: String = "")
+
+    /** Текст страницы: готовый из базы или написанный моделью и сохранённый. [prefix] — уже показанные описания над страницей. */
+    private fun writePage(state0: GameState, p: PagePlan, listener: TurnListener, stop: () -> Boolean = { false }, prefix: String = ""): Written {
+        books.page(p.state.bookId, p.key)?.let { (num, body) -> return Written(body, num, cached = true, failed = false) }
+        val model = model() ?: return Written("", 0, false, true, error = "nomodel")
+        val state = p.state; val settings = p.settings; val out = p.out
+        val title = books.book(state.bookId)?.title.orEmpty()
+        val sceneLore = books.search(state.bookId, "${state.location} ${p.near.joinToString(" ")}", if (settings.economy) 1 else if (settings.prep) 3 else 2).map { it.text }
+        // Читатель уже видел описание места — страница его не повторяет, а держится тех же подробностей.
+        val placeNote = if (settings.rich) books.loreText(state.bookId, "place", Text.stemKey(state.location))?.let { d -> Text.splitSentences(d).take(2).joinToString(" ") }.orEmpty() else ""
+        val grammar = GrammarBuilder.build(p.near, settings, p.enemy)
         var history = settings.historyTurns; var loreChars = settings.loreChars
-        var prompt = PromptBuilder.build(state, books.book(state.bookId)?.title.orEmpty(), sceneLore, emptyList(), out.important, out.beat, out.action, settings, history, loreChars)
+        fun mk() = PromptBuilder.build(state, title, sceneLore, emptyList(), out.important, out.beat, out.action, settings, history, loreChars, placeNote)
+        var prompt = mk()
         val budget = model.contextSize - settings.maxTokens - 16
         while (model.countTokens(prompt) > budget && (history > 0 || loreChars > 0)) {
             if (loreChars > 150) loreChars /= 2 else if (history > 0) history-- else loreChars = 0
-            prompt = PromptBuilder.build(state, books.book(state.bookId)?.title.orEmpty(), sceneLore, emptyList(), out.important, out.beat, out.action, settings, history, loreChars)
+            prompt = mk()
         }
         val recent = state0.history.takeLast(3).map { it.reply }
         val avoid = (recent + (if (settings.small) listOf(PromptBuilder.GAMEBOOK_EXAMPLES) else emptyList())).joinToString(" ").ifEmpty { null }
@@ -324,26 +361,27 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         var stats: GenStats? = null
         for (attempt in 0..1) {
             val sb = StringBuilder(); var shown = ""; var spoken = 0
-            if (attempt == 1) listener.onText("")
+            if (attempt == 1) listener.onText(prefix)
             val res = try {
                 model.generate(prompt, GenParams(settings.maxTokens, if (attempt == 0) settings.temp else settings.temp + 0.2f, seed = if (settings.seed < 0) -1 else settings.seed + state.timeTick * 7 + attempt, grammar = grammar, avoid = avoid, repeatPenalty = (if (settings.small) 1.18f else 1.1f) + attempt * 0.15f)) { piece ->
+                    if (stop()) return@generate false
                     sb.append(piece)
                     val vis = ResponseParser.visible(sb.toString())
                     if (attempt == 0 && vis != shown) {
-                        shown = vis; listener.onText(vis)
+                        shown = vis; listener.onText(prefix + vis)
                         val done = Text.splitSentences(vis).let { ss -> if (vis.isNotEmpty() && vis.last() in ".!?…»") ss else ss.dropLast(1) }
                         while (spoken < done.size) listener.onSentence(done[spoken++])
                     }
                     true
                 }
-            } catch (e: Exception) { return TurnResult("error", "", state0, notice = "Сбой локальной модели: ${e.message}. Ход не засчитан.") }
+            } catch (e: Exception) { return Written("", 0, false, true, error = e.message ?: "сбой") }
             stats = res.stats
-            if (res.stats.stopReason == 2) return TurnResult("error", "", state0, stats = stats, notice = "Генерация остановлена. Ход не засчитан, кубики будут брошены заново.")
+            if (res.stats.stopReason == 2 || (res.stats.stopReason == 3 && stop())) return Written("", 0, false, true, stats = stats, stopped = true)
             parsed = ResponseParser.parse(res.text, "")
             if (parsed.valid && attempt == 0) {
                 val first = Text.splitSentences(parsed.narrative).firstOrNull().orEmpty()
                 if (SERVICE.any { parsed.narrative.contains(it) }) parsed = parsed.copy(valid = false, problem = "служебное слово в тексте")
-                else if ((recent + PromptBuilder.GAMEBOOK_EXAMPLES).any { old -> ResponseParser.overlap(parsed.narrative, old) > 0.7 || Text.splitSentences(old).any { ResponseParser.overlap(first, it) > 0.6 } }) parsed = parsed.copy(valid = false, problem = "повтор прошлого параграфа")
+                else if ((recent + PromptBuilder.GAMEBOOK_EXAMPLES).any { old -> ResponseParser.overlap(parsed.narrative, old) > 0.7 || Text.splitSentences(old).any { ResponseParser.overlap(first, it) > 0.6 } }) parsed = parsed.copy(valid = false, problem = "повтор прошлой сцены")
             }
             // Вторая попытка: служебные слова вырезаются вместе с предложением.
             if (attempt == 1 && parsed.valid && SERVICE.any { parsed.narrative.contains(it) }) {
@@ -351,20 +389,142 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
                 parsed = if (clean.length >= 12) parsed.copy(narrative = clean) else parsed.copy(valid = false, problem = "служебное слово в тексте")
             }
             if (parsed.valid) {
-                if (attempt == 1) { listener.onText(parsed.narrative); Text.splitSentences(parsed.narrative).forEach { listener.onSentence(it) } }
+                if (attempt == 1) { listener.onText(prefix + parsed.narrative); Text.splitSentences(parsed.narrative).forEach { listener.onSentence(it) } }
                 else { val all = Text.splitSentences(parsed.narrative); while (spoken < all.size) listener.onSentence(all[spoken++]) }
                 break
             }
         }
+        if (!parsed.valid) return Written("", 0, false, true, parsed.problem, stats)
+        return Written(parsed.narrative, books.putPage(state.bookId, p.key, parsed.narrative), false, false, stats = stats)
+    }
+
+    /**
+     * Описание места или портрет персонажа: берётся из базы или пишется моделью один раз на книгу.
+     * Показывается при первой встрече, поэтому сама страница может рассказывать о событии, а не об обстановке.
+     */
+    fun describe(state: GameState, kind: String, name: String, listener: TurnListener = object : TurnListener {}, stop: () -> Boolean = { false }, prefix: String = ""): String? {
+        val key = Text.stemKey(name)
+        books.loreText(state.bookId, kind, key)?.let { return it }
+        val model = model() ?: return null
+        val small = model.isSmall
+        val title = books.book(state.bookId)?.title.orEmpty()
+        val lore = if (kind == "place") books.search(state.bookId, name, 3).joinToString(" ") { it.text }
+            else (books.entities(state.bookId, "person").firstOrNull { it.name == name }?.descr.orEmpty() + " " + books.search(state.bookId, name, 2).joinToString(" ") { it.text })
+        val clipped = clipText(lore, if (small) 600 else 1400)
+        val foe = kind == "person" && name == state.gamebook?.combat?.enemy
+        val prompt = if (kind == "place") PromptBuilder.placeDescription(title, name, clipped, small) else PromptBuilder.portrait(title, name, clipped, state.location, small, foe)
+        // Портрет начинается с имени (у противников оно со строчной буквы: «глиняный голем»).
+        val starts = if (kind == "place") listOf("Перед вами ", "Вы ", "Здесь ", "Вокруг ", "В ", "На ", "Над ", "Тишин") else listOf(name.replaceFirstChar { it.uppercase() } + " ")
+        val (mn, mx) = if (kind == "place") (if (small) 4 to 5 else 6 to 8) else 3 to 4
+        val grammar = GrammarBuilder.description(starts, mn, mx)
+        listener.onStatus(if (kind == "place") "Рассказчик описывает место…" else if (foe) "Рассказчик описывает противника…" else "Рассказчик описывает персонажа…")
+        for (attempt in 0..1) {
+            val sb = StringBuilder()
+            val res = try {
+                model.generate(prompt, GenParams(maxTokens = if (kind == "place") 460 else 240, temp = 0.6f + attempt * 0.2f, seed = 17 + attempt, grammar = grammar,
+                    avoid = if (small) PromptBuilder.PLACE_EXAMPLE else null, repeatPenalty = if (small) 1.18f else 1.1f)) { piece ->
+                    if (stop()) return@generate false
+                    sb.append(piece); listener.onText(prefix + ResponseParser.visible(sb.toString())); true
+                }
+            } catch (e: Exception) { return null }
+            if (res.stats.stopReason == 2 || (res.stats.stopReason == 3 && stop())) return null
+            val parsed = ResponseParser.parse(res.text, "")
+            if (!parsed.valid || SERVICE.any { parsed.narrative.contains(it) }) continue
+            // Почти дословный пересказ книги или образца — это не описание.
+            if (ResponseParser.overlap(parsed.narrative, clipped) > 0.85 || ResponseParser.overlap(parsed.narrative, PromptBuilder.PLACE_EXAMPLE) > 0.6) continue
+            listener.onText(prefix + parsed.narrative)
+            Text.splitSentences(parsed.narrative).forEach { listener.onSentence(it) }
+            books.putLoreText(state.bookId, kind, key, parsed.narrative)
+            return parsed.narrative
+        }
+        return null
+    }
+
+    /** Описания при первой встрече: место (если вы здесь впервые) и персонажи рядом. Возвращает тексты и отметки «уже видели». */
+    private fun intros(state0: GameState, p: PagePlan, listener: TurnListener, stop: () -> Boolean): Pair<List<String>, List<String>> {
+        val gb0 = state0.gamebook ?: return emptyList<String>() to emptyList()
+        if (p.settings.economy || p.state.gamebook?.dead == true) return emptyList<String>() to emptyList()
+        val want = ArrayList<Pair<String, String>>()
+        if ("place:" + Text.stemKey(p.state.location) !in gb0.seen) want += "place" to p.state.location
+        // В бою на сцене противник: его портрет вместо портретов остальных.
+        val enemy = p.state.gamebook?.combat?.enemy
+        if (enemy != null) { if ("person:" + Text.stemKey(enemy) !in gb0.seen) want += "person" to enemy }
+        else p.state.nearbyNpcs().take(2).forEach { if ("person:" + Text.stemKey(it.name) !in gb0.seen) want += "person" to it.name }
+        val texts = ArrayList<String>(); val marks = ArrayList<String>()
+        for ((kind, name) in want) {
+            if (stop()) break
+            val prefix = if (texts.isEmpty()) "" else texts.joinToString("\n\n") + "\n\n"
+            // Готовое описание тоже показывается и озвучивается; новое — по мере того, как модель его пишет.
+            val ready = books.loreText(p.state.bookId, kind, Text.stemKey(name))
+            val t = ready ?: describe(p.state, kind, name, listener, stop, prefix) ?: continue
+            if (ready != null) { listener.onText(prefix + t); Text.splitSentences(t).forEach { listener.onSentence(it) } }
+            texts += t; marks += "$kind:" + Text.stemKey(name)
+        }
+        return texts to marks
+    }
+
+    fun gamebookTurn(gameId: String, choiceId: String, settings0: GameSettings = GameSettings(), listener: TurnListener = object : TurnListener {}, rng: kotlin.random.Random? = null): TurnResult {
+        val state0 = saves.state(gameId) ?: throw IllegalArgumentException("игра не найдена")
+        state0.gamebook ?: return TurnResult("error", "", state0, notice = "Это приключение не в режиме книги-игры.")
+        val label = if (choiceId == "start") "Начало" else GamebookEngine.choices(state0).firstOrNull { it.id == choiceId }?.label ?: return TurnResult("error", "", state0, notice = "Такого выбора сейчас нет.")
+        listener.onStatus("Кубики брошены. Рассказчик пишет параграф…")
+        val out = GamebookEngine.apply(state0, choiceId, rng ?: diceRng(gameId, state0, choiceId), books) { st, source -> StoryDirector.clue(st, books, source) }
+        val p = plan(state0, out, settings0)
+        val note = GameEvent("note", out.note)
+        // Сначала — описание места и персонажей, если читатель видит их впервые (пишутся один раз на книгу).
+        val (intro, marks) = intros(state0, p, listener) { false }
+        val prefix = if (intro.isEmpty()) "" else intro.joinToString("\n\n") + "\n\n"
+        val w = writePage(state0, p, listener, prefix = prefix)
+        if (w.cached) { listener.onText(prefix + w.body); Text.splitSentences(w.body).forEach { listener.onSentence(it) } }
+        if (w.error == "nomodel") return TurnResult("error", "", state0, notice = "Эта страница квеста ещё не написана, а модель не установлена. Установи модель в настройках или подготовь квест заранее.")
+        if (w.error.isNotEmpty()) return TurnResult("error", "", state0, notice = "Сбой локальной модели: ${w.error}. Ход не засчитан.")
+        if (w.stopped) return TurnResult("error", "", state0, stats = w.stats, notice = "Генерация остановлена. Ход не засчитан.")
         // Механика уже сработала, поэтому при сбое модели параграф заменяется сухой записью исхода — и об этом сказано прямо.
-        val failed = !parsed.valid
-        val narrative = if (failed) (out.important.joinToString(" ").ifEmpty { "Вы действуете, как решили." }).also { listener.onText(it) } else parsed.narrative
-        val next = state.copy(history = (state.history + TurnBrief(out.action, narrative)).takeLast(6))
-        val statsText = stats?.let { "ttft=${it.ttftMs.toInt()}мс; ${"%.1f".format(it.tokensPerSecond)} ток/с; всего ${it.totalMs.toInt()}мс" }.orEmpty()
-        val num = if (failed) 0 else books.putPage(state.bookId, key, narrative)
-        val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, if (num > 0) "Страница $num. $label" else label, narrative, listOf(note), if (failed) "fallback" else "llm", statsText))
-        return TurnResult(if (failed) "fallback" else "llm", narrative, next, listOf(note), notes = listOf(out.note), stats = stats, turn = n, beat = out.beat, page = num,
-            notice = if (failed) "Модель дважды дала негодный текст (${parsed.problem}), поэтому параграф заменён краткой записью исхода. Сам ход засчитан." else "")
+        val body = if (w.failed) (out.important.joinToString(" ").ifEmpty { "Вы действуете, как решили." }).also { listener.onText(prefix + it) } else w.body
+        val gb = p.state.gamebook!!
+        val next = p.state.copy(history = (p.state.history + TurnBrief(out.action, body)).takeLast(6), gamebook = gb.copy(seen = (gb.seen + marks).distinct().takeLast(200)))
+        val narrative = prefix + body
+        val statsText = w.stats?.let { "ttft=${it.ttftMs.toInt()}мс; ${"%.1f".format(it.tokensPerSecond)} ток/с; всего ${it.totalMs.toInt()}мс" }.orEmpty()
+        val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, if (w.num > 0) "Страница ${w.num}. $label" else label, narrative, listOf(note), if (w.failed) "fallback" else if (w.cached) "page" else "llm", statsText))
+        return TurnResult(if (w.failed) "fallback" else "llm", narrative, next, listOf(note), notes = listOf(out.note), stats = w.stats, turn = n, beat = out.beat, page = w.num, cached = w.cached,
+            notice = if (w.failed) "Модель дважды дала негодный текст (${w.problem}), поэтому параграф заменён краткой записью исхода. Сам ход засчитан." else "")
+    }
+
+    /**
+     * Пока игрок читает страницу: модель пишет страницы за кнопками выбора (кубики каждого выбора уже известны),
+     * а заодно описания мест и персонажей, которые там встретятся. Останавливается, как только игрок что-то выбрал.
+     * Возвращает число написанных страниц.
+     */
+    fun writeAhead(gameId: String, settings0: GameSettings, myEpoch: Int): Int {
+        val state0 = saves.state(gameId) ?: return 0
+        val gb0 = state0.gamebook ?: return 0
+        if (settings0.economy || gb0.dead || gb0.won) return 0
+        val m = model() ?: return 0
+        val outer = bgModel; bgModel = m
+        try { return writeAheadImpl(gameId, state0, gb0, settings0, myEpoch) } finally { bgModel = outer }
+    }
+
+    private fun writeAheadImpl(gameId: String, state0: GameState, gb0: Gamebook, settings0: GameSettings, myEpoch: Int): Int {
+        var written = 0
+        // Сначала то, что выбирают чаще: удар в бою, новые места, расспросы.
+        val order = gb0.choices.sortedBy { when (it.kind) { "strike" -> 0; "go" -> 1; "talk" -> 2; "search" -> 3; else -> 4 } }
+        for (c in order) {
+            if (epoch.get() != myEpoch) break
+            writing = c.id
+            // Свою страницу фон дописывает и после выбора игрока; чужие бросает сразу.
+            val stop = { epoch.get() != myEpoch && chosen != c.id }
+            val relay = object : TurnListener { override fun onText(visible: String) { if (chosen == c.id) watcher?.onText(visible) } }
+            try {
+                val out = GamebookEngine.apply(state0, c.id, diceRng(gameId, state0, c.id), books) { st, source -> StoryDirector.clue(st, books, source) }
+                val p = plan(state0, out, settings0)
+                val (intro, _) = intros(state0, p, relay, stop)
+                if (stop()) break
+                val prefix = if (intro.isEmpty()) "" else intro.joinToString("\n\n") + "\n\n"
+                val w = writePage(state0, p, relay, stop, prefix)
+                if (!w.cached && !w.failed) written++
+            } catch (e: Exception) { break } finally { writing = null }
+        }
+        return written
     }
 
     /** Ключ страницы: всё, от чего зависит её текст (место, выбор, исход, зацепка), — но не броски кубиков и не лист героя. */
@@ -378,43 +538,54 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
     /**
      * Подготовка квеста заранее: несколько пробных прохождений подряд, в каждом выбирается то, что ещё не пробовали.
      * Все встреченные страницы пишутся моделью и сохраняются; потом игра идёт мгновенно — выбор просто открывает готовую страницу.
+     * Страницы подготовки длиннее обычных (7–10 предложений), а в запрос идёт больше текста книги.
+     * [prepModel] — отдельная модель для подготовки (например, большая 4B); если её нет, пишет основная.
      * Можно остановить и продолжить: написанные страницы не теряются. Возвращает число новых страниц.
      */
     fun prepareQuest(bookId: String, heroName: String, heroRole: String, storyMode: String, bookHero: Boolean, settings: GameSettings = GameSettings(), runs: Int = 24,
-                     isCancelled: () -> Boolean = { false }, onProgress: (pages: Int, run: Int) -> Unit = { _, _ -> }): Int {
+                     isCancelled: () -> Boolean = { false }, prepModel: LocalLlm? = null, onProgress: (pages: Int, run: Int) -> Unit = { _, _ -> }): Int {
         val tried = HashMap<String, Int>()
         var created = 0; var quiet = 0
-        for (run in 0 until runs) {
-            if (isCancelled()) break
-            val rng = kotlin.random.Random(1000 + run * 77)
-            val g = newGame(bookId, heroName, heroRole, storyMode, bookHero, gamebook = true, rng = rng)
-            var choice = "start"; var steps = 0; var fresh = 0
-            try {
-                while (steps < 90 && !isCancelled()) {
-                    val r = gamebookTurn(g, choice, settings, rng = rng); steps++
-                    if (r.kind == "error") break
-                    if (!r.cached && r.kind == "llm") { created++; fresh++ }
-                    onProgress(books.pageCount(bookId), run + 1)
-                    val gb = r.state.gamebook ?: break
-                    if (gb.dead || gb.won || gb.choices.isEmpty()) break
-                    val where = "${r.state.location}|${gb.combat?.enemy}|${r.state.stage}|${r.state.inventory.size}"
-                    val pick = gb.choices.withIndex().minByOrNull { (i, c) -> (tried["$where|${c.id}"] ?: 0) * 10 + (i + run) % gb.choices.size }!!.value
-                    tried.merge("$where|${pick.id}", 1, Int::plus)
-                    choice = pick.id
-                }
-            } finally { saves.deleteGame(g) }
-            quiet = if (fresh <= 1) quiet + 1 else 0
-            if (run >= 4 && quiet >= 4) break   // четыре прохождения подряд почти без новых страниц — квест готов
-        }
+        val prep = settings.copy(prep = true)
+        override = prepModel
+        try {
+            for (run in 0 until runs) {
+                if (isCancelled()) break
+                val rng = kotlin.random.Random(1000 + run * 77)
+                val g = newGame(bookId, heroName, heroRole, storyMode, bookHero, gamebook = true, rng = rng)
+                var choice = "start"; var steps = 0; var fresh = 0
+                try {
+                    while (steps < 90 && !isCancelled()) {
+                        val r = gamebookTurn(g, choice, prep, rng = rng); steps++
+                        if (r.kind == "error") break
+                        if (!r.cached && r.kind == "llm") { created++; fresh++ }
+                        onProgress(books.pageCount(bookId), run + 1)
+                        val gb = r.state.gamebook ?: break
+                        if (gb.dead || gb.won || gb.choices.isEmpty()) break
+                        val where = "${r.state.location}|${gb.combat?.enemy}|${r.state.stage}|${r.state.inventory.size}"
+                        val pick = gb.choices.withIndex().minByOrNull { (i, c) -> (tried["$where|${c.id}"] ?: 0) * 10 + (i + run) % gb.choices.size }!!.value
+                        tried.merge("$where|${pick.id}", 1, Int::plus)
+                        choice = pick.id
+                    }
+                } finally { saves.deleteGame(g) }
+                quiet = if (fresh <= 1) quiet + 1 else 0
+                if (run >= 4 && quiet >= 4) break   // четыре прохождения подряд почти без новых страниц — квест готов
+            }
+        } finally { override = null }
         return created
     }
 
     /**
-     * Работа между ходами, пока игрок читает сцену: раз в шесть ходов — сводка сюжета, затем прогрев KV-кеша
-     * началом следующего промпта. Вызывать в потоке модели после показа ответа.
+     * Работа между ходами, пока игрок читает сцену: раз в шесть ходов — сводка сюжета; в книге-игре — страницы за кнопками;
+     * затем прогрев KV-кеша началом следующего промпта. Вызывать в потоке модели после показа ответа.
      */
-    fun betweenTurns(gameId: String, settings0: GameSettings = GameSettings()): Boolean {
-        val model = llm() ?: return false
+    fun betweenTurns(gameId: String, settings0: GameSettings = GameSettings(), myEpoch: Int = epoch.get()): Boolean {
+        val model = model() ?: return false
+        bgModel = model
+        try { return betweenImpl(model, gameId, settings0, myEpoch) } finally { bgModel = null }
+    }
+
+    private fun betweenImpl(model: LocalLlm, gameId: String, settings0: GameSettings, myEpoch: Int): Boolean {
         var state = saves.state(gameId) ?: return false
         val settings = settings0.copy(small = model.isSmall, gamebook = state.gamebook != null)
         var summarized = false
@@ -423,10 +594,18 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             saves.updateState(gameId, state)
             summarized = true
         }
+        if (state.gamebook != null && settings0.ahead && epoch.get() == myEpoch) writeAhead(gameId, settings0, myEpoch)
+        if (epoch.get() != myEpoch) return summarized
         val near = state.nearbyNpcs().map { it.name }
         val sceneLore = books.search(state.bookId, "${state.location} ${near.joinToString(" ")}", if (settings.economy) 1 else 2).map { it.text }
         model.warm(PromptBuilder.prefix(state, books.book(state.bookId)?.title.orEmpty(), sceneLore, settings))
         return summarized
+    }
+
+    private fun clipText(text: String, max: Int): String {
+        val sb = StringBuilder()
+        for (s in Text.splitSentences(text.replace(Regex("\\s+"), " "))) { if (sb.length + s.length + 1 > max) break; sb.append(s).append(' ') }
+        return sb.toString().trim()
     }
 
     /** Сводка: факты из журнала (надёжно) плюс одно предложение модели, если оно опирается на события. */
