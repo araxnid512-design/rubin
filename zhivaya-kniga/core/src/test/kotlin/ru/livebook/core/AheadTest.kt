@@ -128,7 +128,7 @@ class AheadTest {
         val book = w.addSample()
         w.game.prepareQuest(book, "Арсений", "странник", "canon", true, runs = 1)
         val p = pagePrompts(w.llm)
-        assertTrue(p.isNotEmpty() && p.all { it.contains("7-10 предложений") || it.contains("сражаться") }, "страницы подготовки — 7–10 предложений")
+        assertTrue(p.isNotEmpty() && p.all { it.contains("7-10 предложений") || it.contains("сразу после стычки") }, "страницы подготовки — 7–10 предложений (кроме страниц после стычки)")
     }
 
     @Test fun separateModelWritesThePreparation() = World().use { w ->

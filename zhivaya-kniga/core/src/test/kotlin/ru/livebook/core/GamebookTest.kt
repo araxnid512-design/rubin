@@ -178,6 +178,8 @@ class GamebookTest {
         assertNotNull(hunted.state.gamebook!!.combat, hunted.notes.single()); assertTrue(hunted.state.gamebook!!.combat!!.ambush)
         assertTrue(w.llm.prompts.last().contains("Шум не прошёл даром"), w.llm.prompts.last().takeLast(400))
         assertEquals(0, hunted.state.gamebook!!.noise)
+        // Опасность названа последней фразой по правилам — даже если модель о ней промолчала.
+        assertTrue(hunted.narrative.endsWith("бросается ${hunted.state.gamebook!!.combat!!.enemy}."), hunted.narrative.takeLast(200))
     }
 
     @Test fun talkingFireHidingFleeingAndDeath() = World().use { w ->
@@ -196,6 +198,10 @@ class GamebookTest {
         w.put(g) { it.copy(inventory = it.inventory + Item("fak", "смоляной факел")) }; threat(Combat("волк", round = 1, cameFrom = "Северные ворота"))
         val fire = w.game.gamebookTurn(g, "fire", rng = Dice(4, 3))
         assertNull(fire.state.gamebook!!.combat); assertFalse(fire.state.hasItem("смоляной факел")); assertEquals(0, fire.state.gamebook!!.kills, "напуганный — не побеждённый")
+        // Фонарь не гаснет, но цена всё равно есть: в суматохе он разбивается.
+        w.put(g) { it.copy(inventory = it.inventory + Item("fon", "масляный фонарь")) }; threat(Combat("волк", round = 1, cameFrom = "Северные ворота"))
+        val lamp = w.game.gamebookTurn(g, "fire", rng = Dice(4, 3))
+        assertNull(lamp.state.gamebook!!.combat); assertFalse(lamp.state.hasItem("масляный фонарь")); assertTrue(lamp.narrative.contains("разбивается"), lamp.narrative)
         // Бегство: голем не быстрый. Не вышло — рана, опасность не позади; вышло — вы там, откуда пришли.
         threat(Combat("голем", stamina = 2, round = 1, cameFrom = "Северные ворота"))
         val caught = w.game.gamebookTurn(g, "flee", rng = Dice(1, 2))
@@ -234,7 +240,7 @@ class GamebookTest {
             w.put(g) { s -> s.copy(location = "Трактир «Лисья свеча»", gamebook = s.gamebook!!.copy(combat = null)).let { x -> x.copy(gamebook = x.gamebook!!.copy(choices = GamebookEngine.choices(x))) } }
             val id = w.gb(g).choices.firstOrNull { it.target == c.target }?.id ?: continue
             val r = w.game.gamebookTurn(g, id)
-            if (r.state.gamebook!!.combat != null) { fights++; assertTrue(r.notes.single().contains("Опасность:")); assertTrue(r.state.gamebook!!.choices.map { it.id }.containsAll(listOf("hit", "flee"))) }
+            if (r.state.gamebook!!.combat != null) { fights++; assertTrue(r.notes.single().contains("Опасность:")); assertTrue(r.narrative.endsWith(r.state.gamebook!!.combat!!.enemy + "."), r.narrative.takeLast(150)); assertTrue(r.state.gamebook!!.choices.map { it.id }.containsAll(listOf("hit", "flee"))) }
             // Повторный приход боя не начинает.
         }
         println("БОЁВ ПРИ ПЕРВОМ ПОСЕЩЕНИИ: $fights")

@@ -531,9 +531,12 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         if (w.stopped) return TurnResult("error", "", state0, stats = w.stats, notice = "Генерация остановлена. Ход не засчитан.")
         // Механика уже сработала, поэтому при сбое модели параграф заменяется сухой записью исхода — и об этом сказано прямо.
         val body = if (w.failed) (out.important.joinToString(" ").ifEmpty { "Вы действуете, как решили." }).also { listener.onText(prefix + it) } else w.body
+        // Появилась опасность — последняя фраза по правилам (модель о ней иногда молчит).
+        val tail = if (out.tail.isEmpty()) "" else " " + out.tail
+        if (tail.isNotEmpty()) { listener.onText(prefix + body + tail); listener.onSentence(out.tail) }
         val gb = p.state.gamebook!!
         val next = p.state.copy(history = (p.state.history + TurnBrief(out.action, body)).takeLast(6), gamebook = gb.copy(seen = (gb.seen + marks).distinct().takeLast(200), pages = if (w.rules) gb.pages else (gb.pages + p.base).takeLast(400)))
-        val narrative = prefix + body
+        val narrative = prefix + body + tail
         val statsText = w.stats?.let { "ttft=${it.ttftMs.toInt()}мс; ${"%.1f".format(it.tokensPerSecond)} ток/с; всего ${it.totalMs.toInt()}мс" }.orEmpty()
         val n = saves.commitTurn(gameId, state0, next, TurnRecord(0, if (w.num > 0) "Страница ${w.num}. $label" else label, narrative, listOf(note), if (w.failed) "fallback" else if (w.rules) "rules" else if (w.cached) "page" else "llm", statsText))
         return TurnResult(if (w.failed) "fallback" else if (w.rules) "rules" else "llm", narrative, next, listOf(note), notes = listOf(out.note), stats = w.stats, turn = n, beat = out.beat, page = w.num, cached = w.cached && !w.rules, filtered = w.filtered,

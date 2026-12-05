@@ -26,9 +26,10 @@ object GamebookEngine {
      * [rules] — вся страница по правилам (опасность ещё не позади, исход решил бросок); пусто — страницу пишет модель.
      * [lead] — первая фраза страницы по правилам (чем кончилась опасность), дальше пишет модель.
      * [fight] — страница о том, что было сразу после стычки.
+     * [tail] — последняя фраза страницы по правилам: появилась опасность. Модель её иногда пропускает, а игрок должен знать, перед чем стоит.
      */
     data class Outcome(val state: GameState, val action: String, val note: String, val beat: String, val important: List<String> = emptyList(),
-                       val rules: String = "", val lead: String = "", val fight: Boolean = false)
+                       val rules: String = "", val lead: String = "", val fight: Boolean = false, val tail: String = "")
 
     /** Противники, которых ищем в тексте книги: основа слова → название. */
     private val THREATS = linkedMapOf(
@@ -180,7 +181,7 @@ object GamebookEngine {
 
     /** Один шаг игры: изменяемое состояние и то, что о нём будет рассказано. */
     private class Step(var s: GameState, var gb: Gamebook, val rng: Random, val books: BookRepository, val director: (GameState, String) -> StoryDirector.Beat) {
-        var action = ""; var note = ""; var beat = ""; var rules = ""; var lead = ""; var fight = false
+        var action = ""; var note = ""; var beat = ""; var rules = ""; var lead = ""; var fight = false; var tail = ""
         val important = ArrayList<String>()
         fun journal(t: String) { s = s.copy(journal = (s.journal + "§${gb.para}: $t").takeLast(200), storyFacts = (s.storyFacts + t).takeLast(40)) }
         fun check(what: String, mods: List<Mod>): Checks.Roll {
@@ -204,6 +205,9 @@ object GamebookEngine {
             gb = gb.copy(combat = c)
             note += "Опасность: $enemy. " + Checks.describe(s, c) + " "
             important += text
+            // Фраза по правилам в конце страницы: так опасность не потеряется, даже если модель о ней промолчит.
+            tail = if (ambush) pick(listOf("Засада! Прямо на вас бросается $enemy.", "Вдруг из засады на вас бросается $enemy."), gb.para)
+                   else pick(listOf("Но вы здесь не одни: путь преграждает $enemy.", "И тут вы замечаете опасность: впереди $enemy."), gb.para)
         }
 
         /** Приход в место: поручение, противник, шум, событие в пути или новая часть истории. */
@@ -364,7 +368,7 @@ object GamebookEngine {
             s = s.copy(knownLocations = (s.knownLocations + open).distinctBy { Text.stemKey(it) }.take(40))
             s = s.copy(gamebook = gb)
             s = s.copy(gamebook = gb.copy(choices = choices(s)))
-            return Outcome(s, action, note.trim(), beat, important.toList(), rules, lead, fight)
+            return Outcome(s, action, note.trim(), beat, important.toList(), rules, lead, fight, if (gb.dead) "" else tail)
         }
     }
 
@@ -381,8 +385,8 @@ object GamebookEngine {
             val before = s.inventory.size
             s = armed(s.copy(inventory = s.inventory + Item(Text.slug(item), item)), books)
             val extra = s.inventory.drop(before + 1).joinToString { "${it.name} (${it.qty})" }
-            note = "Найдено: $item${if (extra.isEmpty()) "" else ", а при нём — $extra"}. "
-            important += "Вы находите здесь: $item${if (extra.isEmpty()) "" else ", а при нём — $extra"}."; journal("найдено: $item")
+            note = "Найдено: $item${if (extra.isEmpty()) "" else "; рядом — $extra"}. "
+            important += "Вы находите здесь: $item." + if (extra.isEmpty()) "" else " Рядом лежат: $extra."; journal("найдено: $item")
         }
         val r = check("Обыск", emptyList())
         when (r.tier) {
@@ -406,7 +410,7 @@ object GamebookEngine {
                 when (r.tier) {
                     2 -> { open = true; important += "Замок поддаётся ($tool) — тихо, без единого звука." }
                     1 -> { open = true
-                        if (Checks.hasWord(tool, listOf("отмычк", "проволок", "шпильк"))) { take(tool); important += "Замок поддаётся, но $tool ломается в скважине." }
+                        if (Checks.hasWord(tool, listOf("отмычк", "проволок", "шпильк"))) { take(tool); important += "Замок поддаётся, но инструмент («$tool») ломается в скважине." }
                         else { noise(1); important += "Замок поддаётся, но с громким скрежетом: его могли услышать." } }
                     else -> { noise(1); important += "Замок не поддаётся, а скрежет металла разносится далеко." }
                 }
@@ -467,7 +471,7 @@ object GamebookEngine {
                 action = "выстрелить: $bow, противник — $e"
                 val r = check("Выстрел", base + (if ("armored" in t) listOf(Mod("броня", -1)) else emptyList()))
                 when (r.tier) {
-                    2 -> { dmg = 2; lines += "Выстрел точен — $bow не подводит." }
+                    2 -> { dmg = 2; lines += "Выстрел точен и попадает в цель." }
                     1 -> { dmg = 1; close = true; lines += "Выстрел попадает, но $e уже рядом: стрелять больше не выйдет." }
                     else -> { close = true; lines += "Выстрел уходит мимо, а $e уже рядом: стрелять больше не выйдет." }
                 }
@@ -482,7 +486,7 @@ object GamebookEngine {
                 if ("undead" in t) mods += if (w.silver) Mod("серебро", 1) else Mod("нежить", -1)
                 val r = check("Удар", mods)
                 when (r.tier) {
-                    2 -> { dmg = if (w.heavy) 2 else 1; lines += if (w.bare) pick(listOf("Вы бьёте первым и попадаете.", "Вы сбиваете противника тяжёлым толчком."), k) else pick(listOf("Вы бьёте первым — ${w.name} находит цель.", "Короткий взмах — и ${w.name} достаёт противника."), k) }
+                    2 -> { dmg = if (w.heavy) 2 else 1; lines += if (w.bare) pick(listOf("Вы бьёте первым и попадаете.", "Вы сбиваете противника тяжёлым толчком."), k) else pick(listOf("Вы бьёте первым — удар находит цель.", "Короткий взмах — и вы достаёте противника."), k) }
                     1 -> { dmg = 1; hurt = true; lines += "Вы достаёте противника, но и сами пропускаете удар." }
                     else -> { hurt = true; lines += pick(listOf("$e опережает вас.", "Вы не успеваете: $e бьёт первым."), k).let(::cap) }
                 }
@@ -493,8 +497,9 @@ object GamebookEngine {
                 val r = check("Огонь", base + Mod(if ("undead" in t) "нежить боится огня" else "зверь боится огня", 1))
                 when (r.tier) {
                     2 -> { end = "gone"; lead = "${cap(e)} пятится от огня и скрывается." }
-                    1 -> { end = "gone"; lead = "${cap(e)} пятится от огня и скрывается."
-                        if (Checks.burnsOut(f)) { take(f); lead += " Но и $f гаснет — больше он не поможет." } }
+                    1 -> { end = "gone"; take(f)
+                        // Цена есть всегда: огонь гаснет, а фонарь или лампа в суматохе разбиваются.
+                        lead = "${cap(e)} пятится от огня и скрывается." + if (Checks.burnsOut(f)) " Но огонь гаснет: вещь «$f» больше не поможет." else " Но в суматохе вещь «$f» падает и разбивается." }
                     else -> { hurt = true; lines += "Огонь не пугает противника: $e бросается на вас." }
                 }
             }

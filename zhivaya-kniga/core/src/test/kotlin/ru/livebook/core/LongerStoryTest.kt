@@ -160,6 +160,9 @@ class LongerStoryTest {
         assertTrue(WorldCheck.alien(w.books, book, "Внутри голема что-то звенит, словно батарея.").isEmpty(), "слово есть в самой книге")
         assertTrue(WorldCheck.namesHero("Арсений медленно идёт к стойке.", "Арсений", listOf("Мира")))
         assertFalse(WorldCheck.namesHero("Вы медленно идёте к стойке.", "Арсений", listOf("Мира")))
+        // Длинная партия 1.5: «кинжал Радима» — имя в родительном падеже; а «вы рады» — не имя, хотя грубая основа у них одна.
+        assertTrue(WorldCheck.namesHero("Нити захватили серебряный кинжал Радима.", "Радим", listOf("Велена")))
+        assertFalse(WorldCheck.namesHero("Вы рады этой встрече.", "Радим", listOf("Велена")))
         // Страница: предложение с пистолетом и с именем героя вырезается — и не показывается, и не сохраняется.
         val g = w.game.newGame(book, "Арсений", "странник", "canon", true, gamebook = true, rng = Dice(4, 3, 4, 3))
         w.game.gamebookTurn(g, "start")

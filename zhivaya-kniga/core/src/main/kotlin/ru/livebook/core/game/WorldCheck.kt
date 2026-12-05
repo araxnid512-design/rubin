@@ -36,10 +36,15 @@ object WorldCheck {
 
     /** Героя назвали по имени вне прямой речи (имя — не имя кого-то из персонажей рядом). В репликах «Арсений, постой!» имя законно. */
     fun namesHero(text: String, hero: String, others: List<String>): Boolean {
-        val stem = Text.stems(hero).firstOrNull { it.length >= 3 } ?: return false
+        val name = Text.words(hero).firstOrNull { it.length >= 3 } ?: return false
+        val stem = Text.stem(name)
         if (others.any { o -> Text.stems(o).any { it == stem } }) return false
+        // Имя в любом падеже: «Радима», «Радиму» — от имени без последней гласной ещё до трёх букв окончания.
+        // Грубая основа здесь не годится: у «Радима» она «рад», и под подозрение попало бы «вы рады».
+        val root = if (name.last() in "аяйьео") name.dropLast(1) else name
         // Модель коверкает имя («Арсенею» вместо «Арсению»): при основе от 4 букв годится и слово, которое с неё начинается.
-        return Text.stems(text.replace(Regex("«[^»]*»?"), " ")).any { it == stem || (stem.length >= 4 && it.startsWith(stem)) }
+        return Text.words(text.replace(Regex("«[^»]*»?"), " ")).any { w -> w == name || (root.length >= 3 && w.startsWith(root) && w.length - root.length <= 3)
+            || (stem.length >= 4 && w.startsWith(stem) && w.length - stem.length <= 3) }
     }
 
     /** Предложения без чужих слов, без имени героя и (если дан список известных имён [known]) без имён, которых нет в книге. */
