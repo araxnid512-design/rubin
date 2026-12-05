@@ -57,6 +57,10 @@ const white = (name, fl) => { const k = name + (fl ? '|f' : ''); return W[k] || 
 const R = (x, c, a, b, w, h) => { x.fillStyle = typeof c === 'string' ? c : css(c); x.fillRect(a, b, w, h); };
 function ell(x, c, cx, cy, rx, ry) { x.fillStyle = typeof c === 'string' ? c : css(c); for (let j = -ry; j <= ry; j++) { const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (j * j) / (ry * ry + 0.01)))); x.fillRect(Math.round(cx - hw), Math.round(cy + j), hw * 2 + 1, 1); } }
 function line(x, c, x0, y0, x1, y1) { x.fillStyle = typeof c === 'string' ? c : css(c); const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1; for (let i = 0; i <= n; i++) x.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), 1, 1); }
+/* сочность: усиливает насыщенность и чуть поднимает яркость готовой картинки */
+const gradeRGB = (r, g, b, sat, gain) => { const l = r * 0.3 + g * 0.59 + b * 0.11; return [(l + (r - l) * sat) * gain, (l + (g - l) * sat) * gain, (l + (b - l) * sat) * gain].map(v => Math.max(0, Math.min(255, Math.round(v)))); };
+const graded = new WeakSet();
+function grade(c, sat, gain) { if (!c || graded.has(c)) return c; graded.add(c); const x = c.getContext('2d'), im = x.getImageData(0, 0, c.width, c.height), d = im.data; for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const r = d[i], g = d[i + 1], b = d[i + 2], l = r * 0.3 + g * 0.59 + b * 0.11; d[i] = (l + (r - l) * sat) * gain; d[i + 1] = (l + (g - l) * sat) * gain; d[i + 2] = (l + (b - l) * sat) * gain; } x.putImageData(im, 0, 0); return c; }
 let sd = 99; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; }, seed = v => { sd = v; };
 
 /* краски */
@@ -68,5 +72,5 @@ const C = {
   stone: ramp('#8c90ac', '#24243c', '#f0f4ff'), cyan: ramp('#58e8d8', '#0c4868', '#f0ffff'), cream: ramp('#f4e8c8', '#6c4838', '#ffffff'), lime: ramp('#b4f030', '#1c5c1c', '#ffffc8'),
 };
 const K = '#16102a';
-root.ART = { Z, S, F, PAD, C, K, Pix, ramp, mix, col, css, mk, add, reg, flip, rotC, white, R, ell, line, rnd, seed, TH: {} };
+root.ART = { grade, gradeRGB, Z, S, F, PAD, C, K, Pix, ramp, mix, col, css, mk, add, reg, flip, rotC, white, R, ell, line, rnd, seed, TH: {} };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

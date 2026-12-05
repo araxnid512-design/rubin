@@ -188,5 +188,63 @@ function fgLayer(kind, base, rimc, sd) { const W = 512, H = 44, p = new Pix(W, H
   const rc = A.col(rimc); for (let y = 1; y < H; y++) for (let x = 0; x < W; x++) if (p.has(x, y) && !p.has(x, y - 1)) p.put(x, y, rc);
   return p.canvas(); }
 A.buildFg = function () { TH.yard.fg = fgLayer('grass', '#0b0a20', '#232050', 11); TH.forest.fg = fgLayer('fern', '#031014', '#0c3038', 23); TH.dungeon.fg = fgLayer('rock', '#07070f', '#22264a', 37); TH.greenhouse.fg = fgLayer('fern', '#031418', '#0e4c44', 53); };
-A.build = function () { A.buildItems(); A.buildWorld(); A.buildWorld2(); A.buildFg(); A.buildChars(); };
+/* ---------- карта мира: ночная долина с горами, рекой и семью местами погони ---------- */
+A.MAPN = [[36, 150], [66, 100], [104, 150], [138, 100], [172, 150], [202, 96], [228, 146]];
+A.buildMap = function () { seed(81); const [c, g] = mk(512, 448), N = A.MAPN.map(n => [n[0] * 2, n[1] * 2]);
+  vgrad(g, 0, 124, [[0, '#101440'], [0.55, '#3c2c84'], [1, '#9c54a0']]);
+  for (let i = 0; i < 44; i++) R(g, i % 3 ? '#a8a8e0' : '#ffffff', Math.floor(rnd() * 512), 48 + Math.floor(rnd() * 44), 1, 1);
+  for (const [r, a] of [[22, 0.1], [17, 0.14]]) { g.globalAlpha = a; ell(g, '#fff0c0', 58, 76, r, r); } g.globalAlpha = 1; ell(g, '#fff8dc', 58, 76, 11, 11); ell(g, '#f0e4b0', 61, 79, 8, 8); ell(g, '#fff8dc', 56, 74, 8, 8);
+  for (const [px, h, w, dk, lt] of [[214, 36, 64, '#3c3078', '#5c4c9c'], [334, 32, 56, '#3c3078', '#5c4c9c'], [40, 44, 76, '#4c3c8c', '#7460b4'], [150, 60, 96, '#4c3c8c', '#7460b4'], [274, 48, 80, '#4c3c8c', '#7460b4'], [392, 64, 104, '#4c3c8c', '#7460b4'], [490, 46, 76, '#4c3c8c', '#7460b4']]) { const base = 124;
+    for (let j = 0; j < h; j++) { const hw = Math.round((j + 1) * w / h / 2), y = base - h + j, snow = j < h * 0.3 + ((px + j * 5) % 3); R(g, snow ? '#b4bcf0' : dk, px - hw, y, hw * 2, 1); R(g, snow ? '#f0f4ff' : lt, px - hw, y, Math.round(hw * 0.8), 1); if (!snow && j % 9 === 4) R(g, dk, px - Math.round(hw * 0.5), y, Math.round(hw * 0.3), 2); } }
+  vgrad(g, 112, 448, [[0, '#1c5c60'], [0.22, '#208458'], [0.7, '#2c9c50'], [1, '#208448']]); for (let x = -20; x < 540; x += 44) { ell(g, '#1c5c60', x, 114, 34, 9); ell(g, '#2c7868', x - 6, 110, 16, 3); }
+  for (let i = 0; i < 70; i++) { const x = rnd() * 512, y = 140 + rnd() * 300, w = 14 + rnd() * 30; ell(g, i % 2 ? '#38ac58' : '#1c7448', x, y, w, w * 0.32); }
+  for (let i = 0; i < 300; i++) { const x = Math.floor(rnd() * 512), y = 128 + Math.floor(rnd() * 316), cc = i % 3 ? '#58c868' : '#18604c'; R(g, cc, x, y, 2, 1); R(g, cc, x + 1, y - 1, 1, 1); }
+  for (let i = 0; i < 46; i++) { const x = Math.floor(rnd() * 512), y = 136 + Math.floor(rnd() * 300), cc = ['#ffc0e8', '#fff088', '#c8e8ff'][i % 3]; R(g, cc, x, y, 2, 2); R(g, '#ffffff', x, y, 1, 1); }
+  /* река с гор, мостик на дороге, озеро */
+  const rx = y => { const t = (y - 112) / 260; return 472 - t * 80 + Math.sin(y / 26) * 10; }, rw = y => 4 + (y - 112) / 260 * 5;
+  for (let y = 112; y < 448; y++) { const xc = Math.round(rx(y)), w = Math.round(rw(y)); R(g, '#145040', xc - w - 2, y, w * 2 + 4, 1); R(g, '#2c60d0', xc - w, y, w * 2, 1); R(g, '#5c9cf0', xc - w, y, 2, 1); if ((y + xc) % 13 === 0) R(g, '#b8dcff', xc - 1, y, 3, 1); }
+  { const bx = Math.round(rx(248)), W = C.wood; R(g, 'rgba(0,0,10,.3)', bx - 15, 244, 32, 14); R(g, css(W[1]), bx - 16, 240, 32, 14); for (let x = bx - 16; x < bx + 16; x += 4) { R(g, css(W[2]), x, 240, 3, 14); R(g, css(W[3]), x, 240, 1, 14); } R(g, css(W[0]), bx - 16, 239, 32, 2); R(g, css(W[4]), bx - 16, 238, 32, 1); R(g, css(W[0]), bx - 16, 253, 32, 2); for (const x of [bx - 16, bx + 14]) { R(g, css(W[0]), x, 234, 2, 7); R(g, css(W[0]), x, 249, 2, 7); } }
+  ell(g, '#145040', 140, 356, 60, 21); ell(g, '#2c60d0', 140, 354, 56, 18); ell(g, '#4c88ec', 132, 349, 34, 8); for (const [x, y, w] of [[112, 346, 10], [150, 352, 14], [128, 362, 12], [168, 358, 8], [100, 356, 6]]) R(g, '#b8dcff', x, y, w, 1); for (const [x, y] of [[92, 366], [186, 344], [176, 368]]) { R(g, '#1c7448', x, y - 9, 2, 10); R(g, '#1c7448', x + 3, y - 6, 2, 7); R(g, '#6c4020', x - 1, y - 12, 4, 4); }
+  /* деревья: не на дороге, не в воде и не под значками мест */
+  const seg = (px, py, a, b) => { const vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / (vx * vx + vy * vy))); return Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t); };
+  const free = (x, y, m) => { for (const n of N) if (Math.abs(x - n[0]) < 40 + m && y > n[1] - 66 - m && y < n[1] + 22 + m) return false; for (let i = 0; i < N.length - 1; i++) if (seg(x, y, [N[i][0], N[i][1] + 8], [N[i + 1][0], N[i + 1][1] + 8]) < 15 + m) return false; if (Math.abs(x - rx(y)) < rw(y) + 12) return false; if (Math.pow((x - 140) / 70, 2) + Math.pow((y - 356) / 32, 2) < 1) return false; return true; };
+  const tr = []; for (let i = 0; i < 150; i++) { const x = Math.floor(rnd() * 512), y = 142 + Math.floor(rnd() * 300), k = Math.hypot(x - N[4][0], y - N[4][1] + 20) < 96 ? 1 : 0; if (free(x, y, 0) && (k || i % 2)) tr.push([x, y, k]); } tr.sort((p, q) => p[1] - q[1]);
+  for (const [x, y, k] of tr) { g.globalAlpha = 0.3; ell(g, '#04101c', x + 2, y + 1, 9, 3); g.globalAlpha = 1;
+    if (k) { R(g, '#3c2018', x - 1, y - 4, 3, 5); for (let q = 0; q < 3; q++) { const hh = 11, ww = 10 - q * 2.6, y1 = y - 3 - q * 7; for (let j = 0; j < hh; j++) { const hw = Math.round((j + 1) * ww / hh); R(g, '#0c3c3c', x - hw, y1 - hh + j, hw * 2 + 1, 1); R(g, '#187058', x - hw, y1 - hh + j, Math.max(1, Math.round(hw * 0.7)), 1); } } }
+    else { R(g, '#4c2c20', x - 1, y - 3, 3, 5); ell(g, '#14583c', x, y - 9, 8, 8); ell(g, '#1c8048', x - 1, y - 10, 6, 6); ell(g, '#50c060', x - 3, y - 13, 2, 2); } }
+  for (let i = 0; i < 14; i++) { const x = Math.floor(rnd() * 512), y = 150 + Math.floor(rnd() * 290); if (!free(x, y, -4)) continue; ell(g, '#3c4068', x, y, 5, 3); ell(g, '#8c90b8', x - 1, y - 1, 3, 2); R(g, '#d0d4f0', x - 2, y - 2, 2, 1); }
+  for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(8,6,28,' + (0.3 - i * 0.055).toFixed(3) + ')'; g.fillRect(i * 5, 0, 5, 448); g.fillRect(507 - i * 5, 0, 5, 448); }
+  A.MAP = c;
+  /* значки мест */
+  const reg = A.reg, S0 = C.stone;
+  reg('mp0', 28, 28, p => { p.rect(14, 26, 28, 26, S0[2]); p.rect(14, 26, 28, 2, S0[4]); p.rect(14, 48, 28, 4, S0[1]); for (let x = 15; x < 42; x += 8) p.rect(x, 22, 5, 4, S0[2]);
+    for (const tx of [4, 40]) { p.rect(tx, 16, 12, 36, S0[2]); p.rect(tx, 16, 3, 36, S0[3]); p.rect(tx + 9, 16, 3, 36, S0[1]); for (let x = tx - 1; x < tx + 13; x += 5) p.rect(x, 11, 4, 5, S0[2]); p.rect(tx - 1, 15, 14, 2, S0[4]); p.rect(tx + 4, 25, 4, 7, '#ffd050'); p.rect(tx + 4, 30, 4, 2, '#ff9838'); }
+    p.ball(28, 40, 8, 9, C.wood, { cut: (x, y) => y > 40 }); p.rect(20, 40, 16, 12, C.wood[2]); p.rect(20, 40, 2, 12, C.wood[3]); p.rect(34, 40, 2, 12, C.wood[1]); p.rect(27, 32, 2, 20, C.wood[0]); for (const y of [38, 46]) p.rect(20, y, 16, 1, C.iron[1]);
+    p.rect(9, 0, 2, 12, C.iron[2]); p.poly([[11, 0], [21, 3], [11, 7]], C.red[2]); p.rect(11, 0, 8, 1, C.red[4]); });
+  reg('mp1', 28, 28, p => { const W = C.cream, Bl = C.blue; p.rect(16, 22, 24, 30, W[2]); p.rect(16, 22, 5, 30, W[3]); p.rect(34, 22, 6, 30, W[1]); for (const y of [32, 42]) p.rect(21, y, 13, 1, W[1]);
+    p.poly([[11, 23], [28, 2], [45, 23]], (x, y) => Bl[x < 24 ? 3 : x < 32 ? 2 : 1]); p.rect(11, 22, 34, 2, Bl[0]); p.rect(27, 0, 2, 5, C.gold[2]); p.rect(25, 0, 6, 2, C.gold[3]);
+    p.rect(25, 27, 6, 9, '#ffd050'); p.rect(25, 27, 6, 1, C.wood[0]); p.rect(28, 27, 1, 9, C.wood[0]); p.rect(24, 42, 8, 10, C.wood[1]); p.rect(24, 42, 8, 1, C.wood[3]); p.dot(30, 47, C.gold[4]);
+    p.rect(42, 27, 13, 1, C.iron[1]); p.rect(43, 29, 12, 10, C.red[2]); p.rect(44, 30, 5, 8, '#ffffff'); p.rect(50, 30, 4, 8, C.cream[3]); p.rect(49, 29, 1, 10, C.red[0]); for (const y of [32, 34, 36]) { p.rect(45, y, 3, 1, C.grey[3]); p.rect(51, y, 2, 1, C.grey[3]); } });
+  reg('mp2', 28, 28, p => { p.ball(28, 38, 24, 19, S0, { cut: (x, y) => y > 52 }); p.ball(12, 45, 10, 9, S0, { cut: (x, y) => y > 52, k: -0.25 }); p.ball(46, 46, 8, 8, S0, { cut: (x, y) => y > 52, k: -0.3 });
+    p.ball(28, 40, 9, 11, null, { flat: '#0c0a1c', cut: (x, y) => y > 41 }); p.rect(19, 40, 18, 12, '#0c0a1c'); for (const x of [22, 27, 32]) { p.rect(x, 30, 2, 22, C.iron[2]); p.rect(x, 30, 1, 22, C.iron[4]); } p.rect(19, 38, 18, 2, C.iron[1]);
+    p.rect(24, 45, 2, 2, '#b8f818'); p.rect(30, 45, 2, 2, '#b8f818'); p.ball(28, 23, 4.4, 4, C.white); p.rect(26, 26, 5, 2, C.white[2]); p.dot(26, 23, '#101018'); p.dot(29, 23, '#101018');
+    for (const x of [9, 45]) { p.rect(x, 36, 2, 9, C.wood[1]); p.ball(x + 1, 32, 2.6, 3.8, C.lime); p.dot(x + 1, 31, '#ffffff'); } });
+  reg('mp3', 28, 28, p => { const G = C.cyan, B = ramp('#b85838', '#40122a', '#ffc088'); p.ball(28, 44, 23, 36, G, { cut: (x, y) => y > 44 });
+    p.inside(q => { q.ball(28, 44, 10, 16, C.leaf); q.ball(17, 46, 6, 9, C.green); q.ball(39, 46, 6, 8, C.green); q.ball(28, 30, 5, 4, C.green); for (const x of [13, 20, 28, 36, 43]) q.rect(x, 6, 1, 40, '#f0ffff'); for (const y of [20, 32]) q.rect(4, y, 48, 1, '#f0ffff'); q.seg(12, 12, 20, 28, '#ffffff', 1.2); });
+    p.rect(4, 44, 48, 8, B[2]); p.rect(4, 44, 48, 2, B[4]); p.rect(4, 50, 48, 2, B[0]); for (const x of [12, 22, 34, 44]) p.rect(x, 46, 1, 4, B[0]); p.rect(24, 40, 8, 12, '#0c3c48'); p.rect(25, 41, 6, 11, G[1]); p.rect(28, 41, 1, 11, '#0c3c48'); p.rect(27, 3, 2, 6, C.gold[2]); p.ball(28, 3, 2.4, 2.4, C.gold); });
+  reg('mp4', 28, 28, p => { const L = ramp('#1c7c5c', '#04202c', '#98f8a0'), pine = (cx, by, h, w) => { p.rect(cx - 1, by - 5, 3, 5, C.wood[0]); for (let k = 0; k < 3; k++) { const y1 = by - 4 - k * h * 0.26, ww = w * (1 - k * 0.24); p.poly([[cx - ww, y1], [cx, y1 - h * 0.46], [cx + ww, y1]], (x, y) => L[x < cx - 1 ? 3 : x < cx + 2 ? 2 : 1]); } };
+    pine(11, 50, 34, 10); pine(45, 50, 30, 9); pine(28, 52, 50, 14); p.rect(23, 40, 3, 2, '#ffd838'); p.rect(30, 40, 3, 2, '#ffd838'); p.dot(24, 40, '#101018'); p.dot(31, 40, '#101018'); p.ball(46, 50, 3.4, 2.2, C.red); p.dot(45, 49, '#ffffff'); p.rect(45, 51, 2, 2, C.cream[2]); }, { dark: '#04141c' });
+  reg('mp5', 28, 28, p => { const T = ramp('#5c6894', '#141430', '#c8d8ff'), Rf = C.purple; for (const [tx, tw, ty] of [[6, 11, 30], [38, 11, 34], [20, 15, 20]]) { p.rect(tx, ty, tw, 52 - ty, T[2]); p.rect(tx, ty, 3, 52 - ty, T[3]); p.rect(tx + tw - 3, ty, 3, 52 - ty, T[1]); p.poly([[tx - 2, ty], [tx + tw / 2, ty - 15], [tx + tw + 2, ty]], (x, y) => Rf[x < tx + tw / 2 - 1 ? 3 : x < tx + tw / 2 + 2 ? 2 : 1]); p.rect(tx - 2, ty - 1, tw + 4, 2, Rf[0]); p.rect(tx + Math.floor(tw / 2) - 1, ty + 6, 3, 5, '#ffd050'); p.rect(tx + Math.floor(tw / 2) - 1, ty + 20, 3, 5, '#ffd050'); }
+    p.ball(45, 9, 9, 5, C.grey); p.ball(37, 11, 6, 4, C.grey); p.ball(50, 12, 5, 3, C.grey, { k: -0.2 }); p.poly([[45, 13], [40, 21], [44, 21], [41, 29], [50, 18], [46, 18], [49, 13]], '#ffe860'); });
+  reg('mp6', 28, 28, p => { const M = ramp('#d8d0dc', '#484068', '#ffffff'); p.rect(6, 24, 44, 28, M[2]); p.rect(6, 24, 44, 2, M[1]); p.rect(4, 49, 48, 3, M[1]); p.rect(4, 49, 48, 1, M[4]);
+    p.poly([[2, 25], [28, 7], [54, 25]], (x, y) => C.red[x < 25 ? 3 : x < 33 ? 2 : 1]); p.rect(2, 24, 52, 2, C.red[0]); for (const x of [9, 18, 34, 43]) { p.rect(x, 27, 4, 22, M[3]); p.rect(x, 27, 1, 22, M[4]); p.rect(x + 3, 27, 1, 22, M[1]); }
+    p.rect(23, 13, 10, 9, C.gold[2]); p.rect(23, 13, 10, 1, C.gold[4]); p.rect(25, 15, 6, 5, C.wine[1]); p.dot(27, 17, C.gold[4]); p.dot(29, 17, C.gold[4]); p.ball(28, 41, 5, 6, C.wine, { cut: (x, y) => y > 41 }); p.rect(23, 41, 10, 8, C.wine[2]); p.rect(27, 36, 2, 13, C.wine[0]); p.rect(23, 41, 1, 8, C.wine[3]);
+    p.rect(27, 0, 2, 8, C.iron[2]); p.poly([[29, 0], [39, 3], [29, 6]], C.gold[2]); });
+  /* затемнение по краям экрана в игре */
+  { const [v, x] = mk(256, 224), im = x.createImageData(256, 224), d = im.data; for (let yy = 0; yy < 224; yy++) for (let xx = 0; xx < 256; xx++) { const u = (xx - 127.5) / 150, w = (yy - 111.5) / 128, q = Math.max(0, Math.sqrt(u * u + w * w) - 0.66), k = (yy * 256 + xx) * 4; d[k] = 6; d[k + 1] = 4; d[k + 2] = 22; d[k + 3] = Math.min(5, Math.floor(q * 9)) * 22; } x.putImageData(im, 0, 0); A.VIG = v; }
+};
+/* сочные краски: фоны и плитки всех мест становятся насыщеннее */
+A.enrich = function () { for (const k in TH) { const th = TH[k]; th.layers.forEach(l => A.grade(l, 1.3, 1.05)); for (const t of [].concat(th.top, th.fill, [th.block], Object.values(th.plat), th.hazard)) A.grade(t, 1.2, 1.04); th.off = css(A.gradeRGB(0x18, 0x14, 0x44, 1.3, 1.05)); }
+  TH.yard.life = 'bats'; TH.library.life = 'candles'; TH.gallery.life = 'candles'; TH.greenhouse.life = 'moths'; };
+A.build = function () { A.buildItems(); A.buildWorld(); A.buildWorld2(); A.enrich(); A.buildFg(); A.buildChars(); A.buildMap(); };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
