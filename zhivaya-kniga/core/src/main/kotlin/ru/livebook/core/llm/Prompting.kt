@@ -170,7 +170,7 @@ object PromptBuilder {
             sb.setLength(sb.length - 1); sb.append('\n')
         }
         if (placeNote.isNotEmpty()) sb.append("Как выглядит это место (читатель это уже прочёл — не повторяй эти фразы, только упомяни одну подробность): ").append(placeNote).append('\n')
-        if (foeNote.isNotEmpty()) sb.append("Как выглядит противник: ").append(foeNote).append('\n')
+        if (foeNote.isNotEmpty()) sb.append("Как выглядит противник (читатель это уже прочёл — не повторяй, опиши только этот раунд): ").append(foeNote).append('\n')
         val extra = clipLore(actionLore.filter { it !in sceneLore }, loreChars * 4 / 10)
         if (extra.isNotEmpty()) sb.append("Ещё из книги: ").append(extra).append('\n')
         if (constraints.isNotEmpty()) sb.append("Важно: ").append(constraints.joinToString(" ")).append('\n')

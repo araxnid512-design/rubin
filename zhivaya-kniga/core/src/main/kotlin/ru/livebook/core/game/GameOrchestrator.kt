@@ -351,7 +351,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val grammar = GrammarBuilder.build(p.near, settings, p.enemy)
         var history = settings.historyTurns; var loreChars = settings.loreChars
         // В бою — облик противника из его портрета, чтобы удары описывались про того же самого зверя или человека.
-        val foeNote = if (settings.fight && p.enemy.isNotEmpty()) books.loreText(state.bookId, "person", Text.stemKey(p.enemy))?.let { d -> Text.splitSentences(d).take(2).joinToString(" ") }.orEmpty() else ""
+        val foeFull = if (settings.fight && p.enemy.isNotEmpty()) books.loreText(state.bookId, "person", Text.stemKey(p.enemy)).orEmpty() else ""
+        val foeNote = Text.splitSentences(foeFull).take(2).joinToString(" ")
         fun mk() = PromptBuilder.build(state, title, sceneLore, emptyList(), out.important, out.beat, out.action, settings, history, loreChars, placeNote, foeNote)
         var prompt = mk()
         val budget = model.contextSize - settings.maxTokens - 16
@@ -363,7 +364,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val avoid = (recent + (if (settings.small) listOf(PromptBuilder.GAMEBOOK_EXAMPLES) else emptyList()) + listOf(placeNote)).joinToString(" ").trim().ifEmpty { null }
         // Модель любит переписывать описание места и начало прошлых страниц слово в слово. Такие предложения на развёрнутой странице
         // не показываются, не озвучиваются и не сохраняются.
-        val seenSents = if (settings.rich) (Text.splitSentences(placeFull) + recent.flatMap { Text.splitSentences(it) }).filter { it.length > 20 } else emptyList()
+        val seenSents = if (settings.rich || settings.fight) (Text.splitSentences(placeFull) + Text.splitSentences(foeFull) + recent.flatMap { Text.splitSentences(it) }).filter { it.length > 20 } else emptyList()
+        val minKept = if (settings.fight) 1 else 2
         fun dup(st: String) = seenSents.any { ResponseParser.overlap(st, it) > 0.6 }
         fun shownText(vis: String): String {
             if (seenSents.isEmpty()) return vis
@@ -394,7 +396,7 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             if (parsed.valid && seenSents.isNotEmpty()) {
                 val all = Text.splitSentences(parsed.narrative); val kept = all.filterNot { dup(it) }
                 // Если вырезано почти всё, страницу пишем заново.
-                if (kept.size < all.size) parsed = if (kept.size >= 2) parsed.copy(narrative = kept.joinToString(" ")) else parsed.copy(valid = false, problem = "повтор описания места")
+                if (kept.size < all.size) parsed = if (kept.size >= minKept) parsed.copy(narrative = kept.joinToString(" ")) else parsed.copy(valid = false, problem = "повтор описания места")
             }
             if (parsed.valid && attempt == 0) {
                 val first = Text.splitSentences(parsed.narrative).firstOrNull().orEmpty()
