@@ -42,7 +42,7 @@ class AheadTest {
         assertEquals(1, placePrompts)
         assertEquals(r.state.nearbyNpcs().take(2).size, personPrompts)
         // На странице события место не описывается заново, но его подробности идут в запрос.
-        assertTrue(pagePrompts(w.llm).single().contains("Как выглядит это место: "))
+        assertTrue(pagePrompts(w.llm).single().contains("Как выглядит это место"))
         // Следующий ход на том же месте — без новых описаний.
         val before = w.llm.prompts.size
         val t = w.game.gamebookTurn(g, "search")
@@ -56,6 +56,22 @@ class AheadTest {
         assertTrue(r2.narrative.startsWith(place))
         // Стирание страниц стирает и описания.
         w.books.clearPages(r.state.bookId); assertEquals(0, w.books.loreTextCount(r.state.bookId))
+    }
+
+    @Test fun pageDoesNotRepeatThePlaceDescription() {
+        val place = "Перед вами низкий трактир с закопчёнными балками и длинной стойкой. Над очагом висит медный котёл, пахнет дымом и мокрой шерстью. В углу скрипит лестница наверх."
+        val portrait = "Мира стоит за стойкой и протирает кружки полотенцем, поглядывая на дверь."
+        // Так модель и ошиблась в настоящем прогоне: страница начиналась с двух предложений описания слово в слово.
+        val page = "Перед вами низкий трактир с закопчёнными балками и длинной стойкой. Над очагом висит медный котёл, пахнет дымом и мокрой шерстью. " +
+            "Вы садитесь на скамью у окна и разворачиваете обрывок карты. Хозяйка молча ставит перед вами кружку горячего сбитня."
+        World(replies = arrayListOf(place, portrait, page)).use { w ->
+            val g = w.start()
+            val r = w.game.gamebookTurn(g, "start")
+            println("СТРАНИЦА БЕЗ ПОВТОРА: ${r.narrative.replace("\n\n", " ¶ ")}")
+            assertEquals(1, Regex("закопчёнными").findAll(r.narrative).count(), "описание места на странице один раз")
+            assertEquals("Вы садитесь на скамью у окна и разворачиваете обрывок карты. Хозяйка молча ставит перед вами кружку горячего сбитня.", r.narrative.split("\n\n").last())
+            assertEquals(r.narrative.split("\n\n").last(), w.saves.state(g)!!.history.last().reply, "в историю и в базу идёт страница без повтора")
+        }
     }
 
     @Test fun enemyGetsAPortraitOnce() = World().use { w ->

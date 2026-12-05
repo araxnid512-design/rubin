@@ -345,7 +345,8 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
         val title = books.book(state.bookId)?.title.orEmpty()
         val sceneLore = books.search(state.bookId, "${state.location} ${p.near.joinToString(" ")}", if (settings.economy) 1 else if (settings.prep) 3 else 2).map { it.text }
         // Читатель уже видел описание места — страница его не повторяет, а держится тех же подробностей.
-        val placeNote = if (settings.rich) books.loreText(state.bookId, "place", Text.stemKey(state.location))?.let { d -> Text.splitSentences(d).take(2).joinToString(" ") }.orEmpty() else ""
+        val placeFull = if (settings.rich) books.loreText(state.bookId, "place", Text.stemKey(state.location)).orEmpty() else ""
+        val placeNote = Text.splitSentences(placeFull).take(2).joinToString(" ")
         val grammar = GrammarBuilder.build(p.near, settings, p.enemy)
         var history = settings.historyTurns; var loreChars = settings.loreChars
         fun mk() = PromptBuilder.build(state, title, sceneLore, emptyList(), out.important, out.beat, out.action, settings, history, loreChars, placeNote)
@@ -356,7 +357,16 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             prompt = mk()
         }
         val recent = state0.history.takeLast(3).map { it.reply }
-        val avoid = (recent + (if (settings.small) listOf(PromptBuilder.GAMEBOOK_EXAMPLES) else emptyList())).joinToString(" ").ifEmpty { null }
+        val avoid = (recent + (if (settings.small) listOf(PromptBuilder.GAMEBOOK_EXAMPLES) else emptyList()) + listOf(placeNote)).joinToString(" ").trim().ifEmpty { null }
+        // Модель любит переписывать описание места и начало прошлых страниц слово в слово. Такие предложения на развёрнутой странице
+        // не показываются, не озвучиваются и не сохраняются.
+        val seenSents = if (settings.rich) (Text.splitSentences(placeFull) + recent.flatMap { Text.splitSentences(it) }).filter { it.length > 20 } else emptyList()
+        fun dup(st: String) = seenSents.any { ResponseParser.overlap(st, it) > 0.6 }
+        fun shownText(vis: String): String {
+            if (seenSents.isEmpty()) return vis
+            val ss = Text.splitSentences(vis); val complete = vis.isNotEmpty() && vis.last() in ".!?…»"
+            return ((if (complete) ss else ss.dropLast(1)).filterNot { dup(it) } + (if (complete) emptyList() else listOfNotNull(ss.lastOrNull()))).joinToString(" ")
+        }
         var parsed = ResponseParser.parse("", out.action)
         var stats: GenStats? = null
         for (attempt in 0..1) {
@@ -368,9 +378,9 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
                     sb.append(piece)
                     val vis = ResponseParser.visible(sb.toString())
                     if (attempt == 0 && vis != shown) {
-                        shown = vis; listener.onText(prefix + vis)
+                        shown = vis; listener.onText(prefix + shownText(vis))
                         val done = Text.splitSentences(vis).let { ss -> if (vis.isNotEmpty() && vis.last() in ".!?…»") ss else ss.dropLast(1) }
-                        while (spoken < done.size) listener.onSentence(done[spoken++])
+                        while (spoken < done.size) { val st = done[spoken++]; if (!dup(st)) listener.onSentence(st) }
                     }
                     true
                 }
@@ -378,6 +388,11 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             stats = res.stats
             if (res.stats.stopReason == 2 || (res.stats.stopReason == 3 && stop())) return Written("", 0, false, true, stats = stats, stopped = true)
             parsed = ResponseParser.parse(res.text, "")
+            if (parsed.valid && seenSents.isNotEmpty()) {
+                val all = Text.splitSentences(parsed.narrative); val kept = all.filterNot { dup(it) }
+                // Если вырезано почти всё, страницу пишем заново.
+                if (kept.size < all.size) parsed = if (kept.size >= 2) parsed.copy(narrative = kept.joinToString(" ")) else parsed.copy(valid = false, problem = "повтор описания места")
+            }
             if (parsed.valid && attempt == 0) {
                 val first = Text.splitSentences(parsed.narrative).firstOrNull().orEmpty()
                 if (SERVICE.any { parsed.narrative.contains(it) }) parsed = parsed.copy(valid = false, problem = "служебное слово в тексте")
@@ -390,7 +405,10 @@ class GameOrchestrator(private val books: BookRepository, private val saves: Sav
             }
             if (parsed.valid) {
                 if (attempt == 1) { listener.onText(prefix + parsed.narrative); Text.splitSentences(parsed.narrative).forEach { listener.onSentence(it) } }
-                else { val all = Text.splitSentences(parsed.narrative); while (spoken < all.size) listener.onSentence(all[spoken++]) }
+                else {
+                    listener.onText(prefix + parsed.narrative)
+                    val all = Text.splitSentences(res.text.let { ResponseParser.visible(it) }); while (spoken < all.size) { val st = all[spoken++]; if (!dup(st)) listener.onSentence(st) }
+                }
                 break
             }
         }
