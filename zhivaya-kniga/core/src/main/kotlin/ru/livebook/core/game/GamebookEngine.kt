@@ -227,9 +227,8 @@ object GamebookEngine {
                 hunted -> { val e = ambusher(s, books, "noise:$target"); threat(e, from, true, "Шум не прошёл даром: по вашему следу шёл $e, и здесь он нападает из засады. Опасность ещё не позади.") }
                 road -> {}
                 else -> {
-                    journal("новое место: $target".takeIf { first } ?: "пришли: $target")
                     // Новое место само рассказывает часть истории.
-                    if (first) clue("place:$target")
+                    if (first) { journal("новое место: $target"); clue("place:$target") }
                 }
             }
         }
@@ -294,6 +293,7 @@ object GamebookEngine {
                         // На шум приходят — передохнуть не дают.
                         val e = ambusher(s, books, "rest:${s.location}")
                         val back = gb.visited.lastOrNull { !same(it, s.location) }.orEmpty()
+                        gb = gb.copy(noise = 0)
                         threat(e, back, true, "Отдохнуть не удаётся: на недавний шум приходит $e и нападает. Опасность ещё не позади.")
                     } else {
                         val band = Checks.bandage(s)
@@ -347,7 +347,9 @@ object GamebookEngine {
 
             if (gb.wounds >= 3) {
                 lead = gb.combat?.let { "${cap(it.enemy)} наносит последний удар, и силы оставляют вас." }.orEmpty()
-                gb = gb.copy(dead = true, combat = null, obstacle = ""); note += "Раны смертельны."; rules = ""; fight = false
+                // Гибель в стычке — короткая страница о ней; гибель от ловушки — обычная.
+                fight = gb.combat != null
+                gb = gb.copy(dead = true, combat = null, obstacle = ""); note += "Раны смертельны."; rules = ""
                 important.clear(); important += "Вы погибаете. Это конец пути — опиши гибель коротко и без натурализма."
                 journal("герой погиб")
             } else if (gb.combat == null && gb.obstacle.isEmpty() && isFinale(s.copy(gamebook = gb), books)) {
@@ -448,7 +450,7 @@ object GamebookEngine {
         var dmg = 0; var hurt = false; var close = c.close
         var end = ""          // win — повержен, gone — ушёл, talk — договорились, escape — вы ушли
         val lines = ArrayList<String>()
-        val tried = c.tried + choice.kind
+        val tried = (c.tried + choice.kind).distinct()
         when (choice.kind) {
             "shoot" -> if (choice.target == "fire") {
                 val gun = Checks.firearm(s)!!; Checks.fireAmmo(s)?.let { spend(it) }
@@ -531,7 +533,7 @@ object GamebookEngine {
                 }
             }
         }
-        if (hurt) { wound("$e ранит вас."); lines += if (gb.wounds >= 2) "Вы тяжело ранены — ещё одна рана может стать последней." else "Вы ранены." }
+        if (hurt) { wound("${cap(e)} ранит вас."); lines += if (gb.wounds >= 2) "Вы тяжело ранены — ещё одна рана может стать последней." else "Вы ранены." }
         val left = c.stamina - dmg
         when {
             gb.wounds >= 3 -> {}
