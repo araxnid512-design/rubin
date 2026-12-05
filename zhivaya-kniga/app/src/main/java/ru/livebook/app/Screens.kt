@@ -86,7 +86,7 @@ fun ModelCard(vm: MainViewModel, ui: UiState) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) vm.installModel(uri) }
     Card(warn = !ui.model.installed) {
         Text(if (ui.model.installed) "Модель установлена" else "Нужна локальная модель", fontWeight = FontWeight.SemiBold)
-        if (ui.model.installed) Dim(ui.model.label) else Dim("Игра работает только с моделью на самом телефоне. Скопируй на телефон файл модели Qwen3 в формате GGUF и выбери его здесь. Qwen3-1.7B (1,1 ГБ) пишет заметно связнее, Qwen3-0.6B (400 МБ) — быстрее. Интернет для этого не нужен.")
+        if (ui.model.installed) Dim(ui.model.label) else Dim("Игра работает только с моделью на самом телефоне. Скопируй на телефон файл модели Qwen3 или Qwen3.5 в формате GGUF и выбери его здесь. Qwen3.5-2B (1,3 ГБ) пишет длиннее и связнее всех; Qwen3-1.7B (1,1 ГБ) — проверенный прежний вариант; Qwen3-0.6B (400 МБ) — быстрее, но небрежно. Интернет для этого не нужен.")
         if (ui.model.busy) { Dim(ui.model.label); if (ui.model.progress >= 0f) LinearProgressIndicator(progress = { ui.model.progress }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (ui.model.error.isNotEmpty()) Text(ui.model.error, color = MaterialTheme.colorScheme.error)
         if (!ui.model.busy) Button(onClick = { pick.launch(arrayOf("*/*")) }) { Text(if (ui.model.installed) "Заменить модель из файла" else "Установить модель из файла") }
@@ -100,7 +100,7 @@ fun PrepModelCard(vm: MainViewModel, ui: UiState) {
     Card {
         Text(if (ui.prepModel.installed) "Модель для подготовки квеста" else "Модель для подготовки квеста (необязательно)", fontWeight = FontWeight.SemiBold)
         if (ui.prepModel.installed) Dim(ui.prepModel.label)
-        Dim("Большая модель, например Qwen3-4B, пишет заметно лучше основной, но в 2–3 раза медленнее. Она работает только в «Подготовить квест заранее» — " +
+        Dim("Большая модель, например Qwen3-4B-Instruct-2507, пишет заметно лучше основной, но в 2–3 раза медленнее. Она работает только в «Подготовить квест заранее» — " +
             "запускайте подготовку, когда телефон на зарядке. В самой игре пишет основная модель.")
         if (ui.prepModel.busy) { Dim(ui.prepModel.label); if (ui.prepModel.progress >= 0f) LinearProgressIndicator(progress = { ui.prepModel.progress }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (ui.prepModel.error.isNotEmpty()) Text(ui.prepModel.error, color = MaterialTheme.colorScheme.error)
@@ -315,8 +315,8 @@ fun SettingsScreen(vm: MainViewModel, ui: UiState, voice: VoiceState) {
             Label("О приложении")
             Card {
                 Dim("Живая книга 1.4. Работает без интернета: у приложения нет разрешения на доступ к сети. Книги, сохранения и модель хранятся только на этом телефоне.")
-                Dim("Модель пишет только сцены. За предметами, монетами, здоровьем, перемещениями и ходом сюжета следят правила игры. Qwen3-0.6B пишет небрежно; Qwen3-1.7B — заметно связнее, но медленнее.")
-                Dim("Используются: llama.cpp (MIT), Qwen3 (Apache 2.0), sherpa-onnx и ONNX Runtime (Apache 2.0 и MIT; содержит espeak-ng, GPL 3.0), PdfBox-Android (Apache 2.0), jsoup (MIT), SQLite (общественное достояние), Jetpack Compose и kotlinx (Apache 2.0).")
+                Dim("Модель пишет только сцены. За предметами, монетами, здоровьем, перемещениями и ходом сюжета следят правила игры. Qwen3-0.6B пишет небрежно; Qwen3-1.7B — заметно связнее; Qwen3.5-2B — длиннее и держит обращение на «вы». Предложения с вещами не из мира книги и с именем героя вместо «вы» игра вырезает сама.")
+                Dim("Используются: llama.cpp (MIT), Qwen3 и Qwen3.5 (Apache 2.0), sherpa-onnx и ONNX Runtime (Apache 2.0 и MIT; содержит espeak-ng, GPL 3.0), PdfBox-Android (Apache 2.0), jsoup (MIT), SQLite (общественное достояние), Jetpack Compose и kotlinx (Apache 2.0).")
             }
             Spacer(Modifier.height(16.dp))
         }

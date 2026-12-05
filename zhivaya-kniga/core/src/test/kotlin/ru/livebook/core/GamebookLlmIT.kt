@@ -21,14 +21,17 @@ class GamebookLlmIT {
         val llm = LlamaLlm(path, CTX, 4); llm.configureThreads(4, false)
         val db = Db(":memory:"); val books = BookRepository(db); val saves = SaveRepository(db)
         val game = GameOrchestrator(books, saves) { llm }
-        val bookId = books.addBook(BookImporter.import("vorota_mha.txt", Fixtures.sampleBytes)); books.indexBook(bookId)
+        // LIVEBOOK_BOOK — другая книга (например, sample/zamok_voronya_skala.txt), LIVEBOOK_HERO и LIVEBOOK_ROLE — герой.
+        val bookFile = System.getenv("LIVEBOOK_BOOK")?.let { File(it) }?.takeIf { it.exists() }
+        val bookId = books.addBook(if (bookFile != null) BookImporter.import(bookFile.name, bookFile.readBytes()) else BookImporter.import("vorota_mha.txt", Fixtures.sampleBytes)); books.indexBook(bookId)
+        val heroName = System.getenv("LIVEBOOK_HERO") ?: "Арсений"; val heroRole = System.getenv("LIVEBOOK_ROLE") ?: "странник"
         // LIVEBOOK_AHEAD=1 — между ходами модель пишет страницы за кнопками (как в приложении, пока игрок читает).
         val ahead = System.getenv("LIVEBOOK_AHEAD") == "1"
         var cachedTurns = 0; var bgMs = 0.0
         val rng = Random(20261127)
         // LIVEBOOK_LENGTH — длина приключения: 0 короткое, 1 обычное (по умолчанию), 2 длинное.
         val length = System.getenv("LIVEBOOK_LENGTH")?.toIntOrNull() ?: 1
-        val g = game.newGame(bookId, "Арсений", "странник", "canon", true, gamebook = true, rng = rng, length = length)
+        val g = game.newGame(bookId, heroName, heroRole, "canon", true, gamebook = true, rng = rng, length = length)
         val sb = StringBuilder("# Книга-игра с настоящей моделью (${llm.meta("general.name")}, настольная машина)\n\n")
         val s0 = saves.state(g)!!
         sb.append("Герой: ${s0.hero.name}. Ловкость ${s0.gamebook!!.skill}, Сила ${s0.hero.hp}, Удача ${s0.gamebook!!.luck}. Цель: ${s0.quests.firstOrNull()?.title}. Заперто: ${s0.lockedLocations}.\n\n")
