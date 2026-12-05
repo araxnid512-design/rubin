@@ -1,0 +1,480 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"></head><body><title>Круг призыва</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Вся игра рисуется на одном холсте и растягивается на экран; кнопок вне холста нет — всё нажимается прямо на картинке. */
+:root{color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:#06040e;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+/* отступы — чтобы вырез камеры и скруглённые углы телефона не закрывали края игры */
+#app{position:fixed;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+#scr{image-rendering:pixelated;image-rendering:crisp-edges;display:block;background:#0c0a2c;flex:none;touch-action:none}
+</style>
+<div id="app"><canvas id="scr" width="768" height="432" aria-label="Экран игры «Круг призыва»"></canvas></div>
+<script>
+/* Пиксельный шрифт 8×8: растр из Press Start 2P (CodeMan38, SIL OFL 1.1). Строка — 8 байт, по байту на ряд. */
+globalThis.FONT8 = {"0":"384cc6c6c6643800","1":"1838181818187e00","2":"7cc60e3c78e0fe00","3":"7e0c183c06c67c00","4":"1c3c6cccfe0c0c00","5":"fcc0fc0606c67c00","6":"3c60c0fcc6c67c00","7":"fec60c1830303000","8":"78c4e4789e867c00","9":"7cc6c67e060c7800"," ":"0000000000000000","А":"386cc6c6fec6c600","Б":"fcc0c0fcc6c6fc00","В":"fcc6c6fcc6c6fc00","Г":"7e62606060606000","Д":"3e2626266666ffc3","Е":"fec0c0fcc0c0fe00","Ё":"6c00fec0fcc0fe00","Ж":"d6d6543854d6d600","З":"7cc6063c06c67c00","И":"c6c6cedef6e6c600","Й":"7c00c6cedef6e600","К":"c6ccd0f8ccccc600","Л":"3e26262666e6c600","М":"c6eefed6d6c6c600","Н":"c6c6c6fec6c6c600","О":"7cc6c6c6c6c67c00","П":"fec6c6c6c6c6c600","Р":"fcc6c6c6fcc0c000","С":"3c66c0c0c0663c00","Т":"7e18181818181800","У":"c6c6c67e06c67c00","Ф":"107cd6d6d67c1000","Х":"c6c66c386cc6c600","Ц":"ccccccccccccfe06","Ч":"c6c6c67e06060600","Ш":"d6d6d6d6d6d6fe00","Щ":"d6d6d6d6d6d6ff03","Ъ":"e0607c6666667c00","Ы":"c6c6f6d6d6d6f600","Ь":"c0c0fcc6c6c6fc00","Э":"78cc067e06cc7800","Ю":"9cb6b6f6b6b69c00","Я":"7ec6c6e63e66e600","A":"386cc6c6fec6c600","B":"fcc6c6fcc6c6fc00","C":"3c66c0c0c0663c00","D":"f8ccc6c6c6ccf800","E":"fec0c0fcc0c0fe00","F":"fec0c0fcc0c0c000","G":"3e60c0cec6663e00","H":"c6c6c6fec6c6c600","I":"7e18181818187e00","J":"0606060606c67c00","K":"c6ccd8f0f8dcce00","L":"6060606060607e00","M":"c6eefed6d6c6c600","N":"c6e6f6decec6c600","O":"7cc6c6c6c6c67c00","P":"fcc6c6c6fcc0c000","Q":"7cc6c6c6decc7a00","R":"fcc6c6cef8dcce00","S":"7cc6c07c06c67c00","T":"7e18181818181800","U":"c6c6c6c6c6c67c00","V":"c6c6c6ee7c381000","W":"d6d6d6d6feee4400","X":"c6c66c386cc6c600","Y":"6666663c18181800","Z":"fe0e1c3870e0fe00",".":"0000000000303000",",":"0000000000303060","!":"3838383030003000","?":"7cfec60c38003800",":":"0030300030300000",";":"0030300030306000","-":"0000007e00000000","—":"000000ff00000000","«":"00366cd86c360000","»":"00d86c366cd80000","(":"0c18303030180c00",")":"6030181818306000","'":"3030300000000000","\"":"6c6c6c0000000000","/":"0204081020408000","+":"0018187e18180000","×":"0044281028440000","%":"62a4c810264a8c00"};
+
+/* Графика «Сбежавшего портрета» в духе мультяшных 16-битных игр. Экран рисуется вдвое подробнее прежнего (512×448),
+   у каждой краски пять оттенков — от глубокой тени до блика, свет падает слева сверху. Всё нарисовано кодом:
+   фигуры собираются из шаров, «колбасок» и многоугольников с тенями, поверх — цветной контур. Чужих картинок нет. */
+(function (root) {
+'use strict';
+const Z = 2;
+const hx = s => [parseInt(s.substr(1, 2), 16), parseInt(s.substr(3, 2), 16), parseInt(s.substr(5, 2), 16)];
+const CC = {}, col = c => typeof c === 'string' ? (CC[c] || (CC[c] = hx(c))) : c;
+const mix = (a, b, t) => { a = col(a); b = col(b); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+const css = c => { c = col(c); return 'rgb(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ')'; };
+/* пять оттенков краски: тени уходят в холодный фиолетовый, свет — в тёплый кремовый */
+const ramp = (base, sh, hl) => { const S = sh || '#1a1238', H = hl || '#fff4d4'; return [mix(base, S, 0.66), mix(base, S, 0.36), col(base), mix(base, H, 0.34), mix(base, H, 0.7)]; };
+const LX = -0.49, LY = -0.64, LZ = 0.59;
+const band = l => l > 0.86 ? 4 : l > 0.5 ? 3 : l > 0.02 ? 2 : l > -0.4 ? 1 : 0;
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })]; };
+
+/* холст из точек: фигуры с объёмом */
+class Pix {
+  constructor(w, h, ox, oy) { this.w = w; this.h = h; this.ox = ox || 0; this.oy = oy || 0; this.d = new Uint8ClampedArray(w * h * 4); this.clip = false; }
+  put(x, y, c, a) { x += this.ox; y += this.oy; if (x < 0 || y < 0 || x >= this.w || y >= this.h) return; const k = (y * this.w + x) * 4, d = this.d; if (this.clip && !d[k + 3]) return;
+    if (a === undefined || a >= 1 || !d[k + 3]) { d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = a === undefined ? 255 : Math.max(d[k + 3], a * 255); } else { d[k] += (c[0] - d[k]) * a; d[k + 1] += (c[1] - d[k + 1]) * a; d[k + 2] += (c[2] - d[k + 2]) * a; } }
+  has(x, y) { x += this.ox; y += this.oy; return x >= 0 && y >= 0 && x < this.w && y < this.h && this.d[(y * this.w + x) * 4 + 3] > 0; }
+  lit(x, y, nx, ny, d2, rmp, o) { if (o.cut && o.cut(x, y)) return; if (o.flat) return this.put(x, y, col(o.flat), o.a); const z = Math.sqrt(Math.max(0, 1 - d2)), l = nx * LX + ny * LY + z * LZ + (o.k || 0); this.put(x, y, (o.pick ? o.pick(x, y) : rmp)[band(l)], o.a); }
+  /* шар (эллипс) */
+  ball(cx, cy, rx, ry, rmp, o) { o = o || {}; const R = Math.max(rx, ry) + 1, cs = Math.cos(o.rot || 0), sn = Math.sin(o.rot || 0);
+    for (let y = Math.floor(cy - R); y <= Math.ceil(cy + R); y++) for (let x = Math.floor(cx - R); x <= Math.ceil(cx + R); x++) { const dx = x + 0.5 - cx, dy = y + 0.5 - cy, ux = (dx * cs + dy * sn) / rx, uy = (-dx * sn + dy * cs) / ry, d2 = ux * ux + uy * uy; if (d2 > 1) continue; this.lit(x, y, ux * cs - uy * sn, ux * sn + uy * cs, d2, rmp, o); } return this; }
+  /* «колбаска» от точки к точке, толщина может меняться */
+  cap(x1, y1, x2, y2, r1, r2, rmp, o) { o = o || {}; const R = Math.max(r1, r2) + 1, vx = x2 - x1, vy = y2 - y1, L2 = vx * vx + vy * vy || 1e-6;
+    for (let y = Math.floor(Math.min(y1, y2) - R); y <= Math.ceil(Math.max(y1, y2) + R); y++) for (let x = Math.floor(Math.min(x1, x2) - R); x <= Math.ceil(Math.max(x1, x2) + R); x++) {
+      const px = x + 0.5 - x1, py = y + 0.5 - y1, t = Math.max(0, Math.min(1, (px * vx + py * vy) / L2)), r = r1 + (r2 - r1) * t, dx = px - vx * t, dy = py - vy * t, d2 = (dx * dx + dy * dy) / (r * r); if (d2 > 1) continue;
+      if (o.stripe) { const s = Math.floor(t * Math.sqrt(L2) / o.stripe[1] + (o.stripe[2] || 0)) & 1; this.lit(x, y, dx / r, dy / r, d2, s ? o.stripe[0] : rmp, o); } else this.lit(x, y, dx / r, dy / r, d2, rmp, o); } return this; }
+  /* многоугольник; c — цвет или функция (x, y) → цвет */
+  poly(pts, c, o) { o = o || {}; let y0 = 1e9, y1 = -1e9; for (const p of pts) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } const f = typeof c === 'function' ? c : null, cc = f ? null : col(c);
+    for (let y = Math.floor(y0); y <= Math.ceil(y1); y++) { const yc = y + 0.5, xs = []; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; if ((a[1] <= yc) !== (b[1] <= yc)) xs.push(a[0] + (yc - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); } xs.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < xs.length; i += 2) for (let x = Math.round(xs[i]); x < Math.round(xs[i + 1]); x++) { if (o.cut && o.cut(x, y)) continue; this.put(x, y, f ? col(f(x, y)) : cc, o.a); } } return this; }
+  rect(x, y, w, h, c, a) { c = col(c); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.put(Math.round(x) + i, Math.round(y) + j, c, a); return this; }
+  dot(x, y, c, a) { this.put(Math.round(x), Math.round(y), col(c), a); return this; }
+  seg(x1, y1, x2, y2, c, w) { return this.cap(x1, y1, x2, y2, (w || 1) / 2 + 0.01, (w || 1) / 2 + 0.01, null, { flat: c }); }
+  ring(cx, cy, r, c, w) { w = w || 0.62; c = col(c); for (let y = Math.floor(cy - r - 1); y <= cy + r + 1; y++) for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) if (Math.abs(Math.hypot(x + 0.5 - cx, y + 0.5 - cy) - r) < w) this.put(x, y, c); return this; }
+  inside(fn) { this.clip = true; fn(this); this.clip = false; return this; }
+  /* цветной контур: темнее той краски, к которой прилегает */
+  outline(dark) { const w = this.w, h = this.h, d = this.d, src = new Uint8ClampedArray(d), D = col(dark || '#120c26');
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = (y * w + x) * 4; if (src[k + 3] > 127) continue; let n = 0, r = 0, g = 0, b = 0;
+      for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const q = (Y * w + X) * 4; if (src[q + 3] > 127) { n++; r += src[q]; g += src[q + 1]; b += src[q + 2]; } }
+      if (n) { d[k] = D[0] + (r / n - D[0]) * 0.22; d[k + 1] = D[1] + (g / n - D[1]) * 0.22; d[k + 2] = D[2] + (b / n - D[2]) * 0.22; d[k + 3] = 255; } } return this; }
+  canvas() { const [c, x] = mk(this.w, this.h); x.putImageData(new ImageData(this.d, this.w, this.h), 0, 0); return c; }
+}
+function flip(c) { const [f, x] = mk(c.width, c.height); x.translate(c.width, 0); x.scale(-1, 1); x.drawImage(c, 0, 0); return f; }
+function rotC(c, a) { const [f, x] = mk(c.width, c.height); x.imageSmoothingEnabled = false; x.translate(c.width / 2, c.height / 2); x.rotate(a); x.drawImage(c, -c.width / 2, -c.height / 2); return f; }
+function whiten(c) { const [o, x] = mk(c.width, c.height); x.drawImage(c, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fcfcfc'; x.fillRect(0, 0, c.width, c.height); return o; }
+const S = {}, F = {}, PAD = {}, W = {};
+function add(name, c, pad) { S[name] = c; F[name] = flip(c); PAD[name] = pad || 0; return c; }
+/* спрайт: размер в игровых точках (вдвое мельче экранных), поля вокруг, рисунок в экранных точках от левого верхнего угла клетки */
+function reg(name, lw, lh, fn, o) { o = o || {}; const pad = o.pad === undefined ? 4 : o.pad, p = new Pix(lw * Z + pad * 2, lh * Z + pad * 2, pad, pad); fn(p); if (!o.raw) p.outline(o.dark); return add(name, p.canvas(), pad); }
+const white = (name, fl) => { const k = name + (fl ? '|f' : ''); return W[k] || (W[k] = whiten((fl ? F : S)[name])); };
+/* простые помощники для рисования прямо на холсте */
+const R = (x, c, a, b, w, h) => { x.fillStyle = typeof c === 'string' ? c : css(c); x.fillRect(a, b, w, h); };
+function ell(x, c, cx, cy, rx, ry) { x.fillStyle = typeof c === 'string' ? c : css(c); for (let j = -ry; j <= ry; j++) { const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (j * j) / (ry * ry + 0.01)))); x.fillRect(Math.round(cx - hw), Math.round(cy + j), hw * 2 + 1, 1); } }
+function line(x, c, x0, y0, x1, y1) { x.fillStyle = typeof c === 'string' ? c : css(c); const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1; for (let i = 0; i <= n; i++) x.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), 1, 1); }
+/* сочность: усиливает насыщенность и чуть поднимает яркость готовой картинки */
+const gradeRGB = (r, g, b, sat, gain) => { const l = r * 0.3 + g * 0.59 + b * 0.11; return [(l + (r - l) * sat) * gain, (l + (g - l) * sat) * gain, (l + (b - l) * sat) * gain].map(v => Math.max(0, Math.min(255, Math.round(v)))); };
+const graded = new WeakSet();
+function grade(c, sat, gain) { if (!c || graded.has(c)) return c; graded.add(c); const x = c.getContext('2d'), im = x.getImageData(0, 0, c.width, c.height), d = im.data; for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const r = d[i], g = d[i + 1], b = d[i + 2], l = r * 0.3 + g * 0.59 + b * 0.11; d[i] = (l + (r - l) * sat) * gain; d[i + 1] = (l + (g - l) * sat) * gain; d[i + 2] = (l + (b - l) * sat) * gain; } x.putImageData(im, 0, 0); return c; }
+let sd = 99; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; }, seed = v => { sd = v; };
+
+/* краски */
+const C = {
+  skin: ramp('#f4bf96', '#7c2c40', '#fff2e0'), robe: ramp('#3b4078', '#100c28', '#b8c4ff'), black: ramp('#2e2c42', '#08060f', '#8f98d0'), ginger: ramp('#ec7a2a', '#6c1c14', '#ffe08c'), brown: ramp('#8e5028', '#2c120c', '#f0bc78'),
+  gold: ramp('#f4bc28', '#8c3a0a', '#fffbd0'), red: ramp('#dc3a2a', '#580c2c', '#ffb48c'), steel: ramp('#a4acc8', '#2c2c4c', '#ffffff'), iron: ramp('#5c6484', '#14142c', '#c8d4f8'), wood: ramp('#c47a34', '#4a1c14', '#ffdc98'),
+  green: ramp('#4cb83c', '#0c3840', '#e4ff88'), leaf: ramp('#2c9450', '#082c38', '#b8f890'), purple: ramp('#8a5ce4', '#24105c', '#e4d0ff'), orange: ramp('#f27c1c', '#7c1c14', '#ffe478'), white: ramp('#eef0fa', '#5460a4', '#ffffff'),
+  shoe: ramp('#74401f', '#1c0c10', '#e0a070'), grey: ramp('#50506e', '#12101f', '#b4b8e0'), blue: ramp('#3c8cf0', '#101c6c', '#c8f0ff'), pink: ramp('#f078c8', '#5c1060', '#ffe0f8'), wine: ramp('#7c2444', '#1c0820', '#f098a8'),
+  stone: ramp('#8c90ac', '#24243c', '#f0f4ff'), cyan: ramp('#58e8d8', '#0c4868', '#f0ffff'), cream: ramp('#f4e8c8', '#6c4838', '#ffffff'), lime: ramp('#b4f030', '#1c5c1c', '#ffffc8'),
+};
+const K = '#16102a';
+root.ART = { grade, gradeRGB, Z, S, F, PAD, C, K, Pix, ramp, mix, col, css, mk, add, reg, flip, rotC, white, R, ell, line, rnd, seed, TH: {} };
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+
+/* «Круг призыва» — правила боя, без экрана: поле из клеток, маги, призванные существа, заклинания, ход противника.
+   Файл работает и в браузере, и в node (tests/sim.js гоняет дуэли без картинки). */
+(function (root) {
+'use strict';
+/* существа: hp — здоровье, atk — удар, def — броня, mv — шагов за ход, rng — дальность удара (1 — вплотную), cost — мана на призыв */
+const TYPES = {
+  wiz:    { n: 'МАГ', hp: 18, atk: 2, def: 0, mv: 3, rng: 1 },
+  wolf:   { n: 'ВОЛК', hp: 6, atk: 3, def: 0, mv: 4, rng: 1, cost: 3, d: 'БЫСТРЫЙ И ДЕШЁВЫЙ' },
+  skel:   { n: 'СКЕЛЕТ', hp: 8, atk: 3, def: 1, mv: 3, rng: 1, cost: 4, d: 'КРЕПКИЙ БОЕЦ В БРОНЕ' },
+  bat:    { n: 'НЕТОПЫРЬ', hp: 5, atk: 2, def: 0, mv: 5, rng: 1, fly: 1, drain: 1, cost: 4, d: 'ЛЕТАЕТ, ПЬЁТ ЗДОРОВЬЕ' },
+  imp:    { n: 'БЕСЁНОК', hp: 4, atk: 3, def: 0, mv: 3, rng: 3, cost: 5, d: 'ПЛЮЁТСЯ ОГНЁМ ИЗДАЛИ' },
+  spider: { n: 'ПАУК', hp: 7, atk: 2, def: 0, mv: 3, rng: 1, poison: 3, cost: 5, d: 'УКУС ОТРАВЛЯЕТ НА 3 ХОДА' },
+  ghost:  { n: 'ПРИЗРАК', hp: 6, atk: 3, def: 2, mv: 4, rng: 1, fly: 1, phase: 1, cost: 7, d: 'ХОДИТ СКВОЗЬ СТЕНЫ' },
+  golem:  { n: 'ГОЛЕМ', hp: 16, atk: 4, def: 2, mv: 2, rng: 1, cost: 8, d: 'МЕДЛЕННАЯ КАМЕННАЯ СТЕНА' },
+  fire:   { n: 'ЭЛЕМЕНТАЛЬ', hp: 9, atk: 5, def: 0, mv: 3, rng: 1, pierce: 1, cost: 9, d: 'ОГОНЬ ПРОЖИГАЕТ БРОНЮ' },
+  dragon: { n: 'ДРАКОН', hp: 18, atk: 6, def: 1, mv: 4, rng: 2, fly: 1, cost: 14, d: 'ЛЕТАЕТ И ЖЖЁТ ЧЕРЕЗ КЛЕТКУ' },
+};
+/* заклинания-не-призывы: rng — дальность от мага */
+const SPELLS = {
+  bolt:   { n: 'ОГНЕННЫЙ ШАР', cost: 4, rng: 4, dmg: 4, kind: 'hit', d: 'УДАР ОГНЁМ НА 4' },
+  heal:   { n: 'ЛЕЧЕНИЕ', cost: 3, rng: 3, heal: 6, kind: 'heal', d: 'ВЕРНУТЬ 6 ЗДОРОВЬЯ' },
+  shield: { n: 'ЩИТ', cost: 3, rng: 3, kind: 'shield', d: 'БРОНЯ +2 НА 3 ХОДА' },
+  blink:  { n: 'ПРЫЖОК', cost: 4, rng: 6, kind: 'blink', d: 'МАГ ПЕРЕНОСИТСЯ' },
+  storm:  { n: 'МОЛНИЯ', cost: 7, rng: 5, dmg: 7, kind: 'hit', d: 'УДАР МОЛНИЕЙ НА 7' },
+};
+const SUMMONS = ['wolf', 'skel', 'bat', 'imp', 'spider', 'ghost', 'golem', 'fire', 'dragon'];
+/* книга заклинаний: цена изучения в очках опыта */
+const LEARN = { wolf: 0, bolt: 0, skel: 1, bat: 1, heal: 1, shield: 1, imp: 2, spider: 2, blink: 2, ghost: 3, golem: 3, storm: 3, fire: 4, dragon: 5 };
+const ORDER = ['wolf', 'skel', 'bat', 'imp', 'spider', 'ghost', 'golem', 'fire', 'dragon', 'bolt', 'heal', 'shield', 'blink', 'storm'];
+const CAP = 5, CRYSTAL = 4, SUMMON_RNG = 2;
+const info = id => TYPES[id] || SPELLS[id];
+
+/* дуэли: карта — строки; . трава, T дерево, R скала, ~ вода, * кристалл маны, P — вы, E — маг-противник (по порядку из foes) */
+const DUELS = [
+  { name: 'УЧЕНИК БРАММ', say: 'Я ТОЖЕ ТОЛЬКО УЧУСЬ. НЕ БЕЙ СИЛЬНО!', xp: 2, foes: [{ robe: 'green', hp: 12, mana: 6, regen: 2, spells: ['wolf'] }],
+    map: ['...T.....', '.P.....T.', '....R....', '..*...*..', '....T....', '.T.....E.', '.....R...', '..T......', '.........'] },
+  { name: 'ВЕДЬМА ОЛЬХА', say: 'МОИ ПАУЧКИ ДАВНО НЕ ЕЛИ МАГОВ.', xp: 2, foes: [{ robe: 'purple', hp: 15, mana: 8, regen: 3, spells: ['spider', 'bat', 'heal'] }],
+    map: ['..T....~~..', '.P.....~~T.', '....T......', '.*.....R...', '...R..*..T.', '~~.......~~', '.T..*..R...', '...R.....*.', '......T....', '.T~~.....E.', '..~~....T..'] },
+  { name: 'НЕКРОМАНТ МОРР', say: 'КОСТИ НЕ УСТАЮТ. А ТЫ УСТАНЕШЬ.', xp: 3, foes: [{ robe: 'grey', hp: 18, mana: 10, regen: 3, spells: ['skel', 'ghost', 'bolt'] }],
+    map: ['.....R.....', '.P..R...T..', '....R.*....', '.T.........', '...*.RRR...', '.....R.....', '...RRR.*...', '.........T.', '....*.R....', '..T...R..E.', '.....R.....'] },
+  { name: 'ШАМАН УГР', say: 'ДУХИ ОГНЯ ГОЛОДНЫ. УГР ТОЖЕ.', xp: 3, foes: [{ robe: 'orange', hp: 18, mana: 10, regen: 3, spells: ['imp', 'wolf', 'bolt'] }],
+    map: ['...T....~~..', '.P......~~..', '.....T..*...', '..*.......T.', '~~~..RR.....', '~~~..RR..~~~', '.....RR..~~~', '.T.......*..', '...*..T.....', '..~~......E.', '..~~....T...'] },
+  { name: 'БЛИЗНЕЦЫ ТИК И ТАК', say: 'НАС ДВОЕ. ЭТО ВДВОЕ БОЛЬШЕ, ЧЕМ ТЫ.', xp: 3, foes: [{ robe: 'cyan', hp: 9, mana: 6, regen: 1, spells: ['bat', 'wolf'] }, { robe: 'pink', hp: 9, mana: 6, regen: 2, spells: ['imp', 'skel'] }],
+    map: ['....T...T....', '..........E..', '.T..*........', '......RR...T.', '..~~..RR.*...', '.P~~.........', '..~~..RR.*...', '......RR...T.', '.T..*........', '..........E..', '....T...T....'] },
+  { name: 'МАГИСТР ГРАНД', say: 'КАМЕНЬ ТЕРПЕЛИВ. Я ПОДОЖДУ, ПОКА ТЫ ОШИБЁШЬСЯ.', xp: 4, foes: [{ robe: 'stone', hp: 20, mana: 12, regen: 3, spells: ['golem', 'skel', 'shield', 'bolt'] }],
+    map: ['..R.....R....', '.P....*...T..', '....R........', '.T.....~~..*.', '...*..R~~....', '......R......', '....~~R..*...', '.*..~~.....T.', '........R....', '..T...*....E.', '....R.....R..'] },
+  { name: 'АРХИМАГ ЗЕРОТ', say: 'КРУГ ПРИЗЫВА — МОЙ. ПОКАЖИ, ЧЕМУ НАУЧИЛСЯ.', xp: 0, foes: [{ robe: 'red', hp: 32, mana: 16, regen: 4, spells: ['fire', 'dragon', 'ghost', 'imp', 'storm', 'heal'] }],
+    map: ['...T.....T...', '.P.....*.....', '....R......T.', '.*....~~~....', '...T..~~~..*.', '......~~~....', '.*..T.....R..', '......*......', '.T......T....', '....R......E.', '.......T.....'] },
+];
+const START_XP = 2;
+
+const cheb = (a, b, c, d) => Math.max(Math.abs(a - c), Math.abs(b - d));
+const key = (x, y) => x + ',' + y;
+function mkRnd(seed) { let s = (seed >>> 0) || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+/* новая дуэль: you = { hp, mana, regen, spells } — ваш маг с изученными заклинаниями */
+function newBattle(idx, you, seed) { const def = DUELS[idx], B = { idx, w: def.map[0].length, h: def.map.length, tiles: [], units: [], ev: [], turn: 1, side: 0, over: null, rnd: mkRnd(seed || 12345), nid: 1 }; let e = 0;
+  for (let y = 0; y < B.h; y++) { B.tiles.push([]); for (let x = 0; x < B.w; x++) { let c = def.map[y][x]; if (c === 'P') { addWiz(B, 0, x, y, you, 'blue', 'ВЫ'); c = '.'; } else if (c === 'E') { const f = def.foes[e++]; addWiz(B, 1, x, y, f, f.robe, def.foes.length > 1 ? def.name.split(' ')[e === 1 ? 1 : 3] : def.name.split(' ').pop()); c = '.'; } B.tiles[y].push(c); } }
+  return B; }
+function addWiz(B, side, x, y, s, robe, name) { const u = { id: B.nid++, type: 'wiz', side, wiz: true, owner: 0, x, y, hp: s.hp, maxHp: s.hp, mana: Math.ceil(s.mana / 2), maxMana: s.mana, regen: s.regen, spells: s.spells.slice(), mvLeft: TYPES.wiz.mv, acted: false, poison: 0, shield: 0, robe, name }; B.units.push(u); return u; }
+const unitAt = (B, x, y) => B.units.find(u => u.x === x && u.y === y) || null;
+const byId = (B, id) => B.units.find(u => u.id === id) || null;
+const inside = (B, x, y) => x >= 0 && y >= 0 && x < B.w && y < B.h;
+/* может ли существо такого вида стоять на клетке (без учёта других существ) */
+function ground(B, t, x, y) { if (!inside(B, x, y)) return false; const c = B.tiles[y][x]; if (c === 'T' || c === 'R') return false; if (c === '~') return !!t.fly; return true; }
+function passes(B, t, x, y) { if (!inside(B, x, y)) return false; const c = B.tiles[y][x]; if (c === 'T' || c === 'R') return !!t.phase; if (c === '~') return !!t.fly; return true; }
+/* куда существо дойдёт за остаток хода: { 'x,y': { d, px, py } }; сквозь своих проходить можно, останавливаться на занятой клетке нельзя */
+function reach(B, u, limit) { const t = TYPES[u.type], out = {}, q = [[u.x, u.y, 0]]; out[key(u.x, u.y)] = { d: 0, x: u.x, y: u.y, px: -1, py: -1 }; const max = limit === undefined ? u.mvLeft : limit;
+  while (q.length) { const [x, y, d] = q.shift(); if (d >= max) continue; for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + i, Y = y + j, k = key(X, Y); if (out[k] || !passes(B, t, X, Y)) continue; const o = unitAt(B, X, Y); if (o && o.side !== u.side && !t.fly) continue; out[k] = { d: d + 1, x: X, y: Y, px: x, py: y }; q.push([X, Y, d + 1]); } }
+  for (const k in out) { const p = out[k]; if (p.d > 0 && (unitAt(B, p.x, p.y) || !ground(B, t, p.x, p.y))) p.stop = false; else p.stop = true; } return out; }
+function pathTo(R, x, y) { const p = []; let c = R[key(x, y)]; while (c && c.px >= 0) { p.unshift([c.x, c.y]); c = R[key(c.px, c.py)]; } return p; }
+/* прямая видимость: деревья и скалы закрывают */
+function los(B, x0, y0, x1, y1) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let i = 1; i < n; i++) { const x = Math.round(x0 + (x1 - x0) * i / n), y = Math.round(y0 + (y1 - y0) * i / n), c = B.tiles[y][x]; if (c === 'T' || c === 'R') return false; } return true; }
+const canHit = (B, u, fx, fy, v) => { const r = TYPES[u.type].rng, d = cheb(fx, fy, v.x, v.y); return d <= r && (r === 1 || los(B, fx, fy, v.x, v.y)); };
+const targets = (B, u) => u.acted || u.fresh ? [] : B.units.filter(v => v.side !== u.side && canHit(B, u, u.x, u.y, v));
+function move(B, u, x, y) { if (B.over || u.side !== B.side || u.acted || u.fresh) return false; const R = reach(B, u), p = R[key(x, y)]; if (!p || !p.stop || p.d === 0) return false;
+  const path = pathTo(R, x, y); B.ev.push({ t: 'move', id: u.id, path, fx: u.x, fy: u.y }); u.x = x; u.y = y; u.mvLeft -= p.d;
+  if (u.wiz && B.tiles[y][x] === '*') { B.tiles[y][x] = '.'; u.mana = Math.min(u.maxMana, u.mana + CRYSTAL); B.ev.push({ t: 'crystal', id: u.id, x, y, mana: u.mana }); } return true; }
+function hurt(B, v, dmg, how) { v.hp -= dmg; B.ev.push({ t: 'hit', id: v.id, dmg, hp: Math.max(0, v.hp), how }); if (v.hp <= 0) kill(B, v); }
+function kill(B, v) { B.units = B.units.filter(u => u !== v); B.ev.push({ t: 'die', id: v.id });
+  if (v.wiz) { for (const s of B.units.filter(u => u.owner === v.id)) { B.units = B.units.filter(u => u !== s); B.ev.push({ t: 'die', id: s.id, fade: true }); }
+    const left = side => B.units.some(u => u.wiz && u.side === side); if (!left(0)) { B.over = 'lose'; B.ev.push({ t: 'over', win: false }); } else if (!left(1)) { B.over = 'win'; B.ev.push({ t: 'over', win: true }); } } }
+const armor = v => TYPES[v.type].def + (v.shield > 0 ? 2 : 0);
+function attack(B, u, v) { if (B.over || u.side !== B.side || u.acted || u.fresh || v.side === u.side || !canHit(B, u, u.x, u.y, v)) return false; const t = TYPES[u.type];
+  const dmg = Math.max(1, t.atk - (t.pierce ? 0 : armor(v)) + Math.floor(B.rnd() * 3) - 1); u.acted = true; u.mvLeft = 0; B.ev.push({ t: 'atk', id: u.id, tid: v.id, x: v.x, y: v.y, far: t.rng > 1, kind: u.type });
+  hurt(B, v, dmg); if (t.drain && u.hp < u.maxHp) { u.hp = Math.min(u.maxHp, u.hp + t.drain); B.ev.push({ t: 'heal', id: u.id, amt: t.drain, hp: u.hp }); } if (t.poison && v.hp > 0) { v.poison = t.poison; B.ev.push({ t: 'buff', id: v.id, kind: 'poison' }); } return true; }
+/* куда можно направить заклинание: список клеток */
+function castTargets(B, w, id) { const out = []; if (B.over || !w.wiz || w.side !== B.side || w.acted || !w.spells.includes(id)) return out; const s = info(id); if (w.mana < s.cost) return out;
+  if (TYPES[id]) { if (B.units.filter(u => u.owner === w.id).length >= CAP) return out; for (let y = w.y - SUMMON_RNG; y <= w.y + SUMMON_RNG; y++) for (let x = w.x - SUMMON_RNG; x <= w.x + SUMMON_RNG; x++) if (ground(B, TYPES[id], x, y) && !unitAt(B, x, y)) out.push([x, y]); return out; }
+  for (let y = w.y - s.rng; y <= w.y + s.rng; y++) for (let x = w.x - s.rng; x <= w.x + s.rng; x++) { if (!inside(B, x, y)) continue; const v = unitAt(B, x, y);
+    if (s.kind === 'hit') { if (v && v.side !== w.side && los(B, w.x, w.y, x, y)) out.push([x, y]); } else if (s.kind === 'heal') { if (v && v.side === w.side && v.hp < v.maxHp) out.push([x, y]); } else if (s.kind === 'shield') { if (v && v.side === w.side && v.shield <= 0) out.push([x, y]); } else if (s.kind === 'blink') { if (!v && ground(B, TYPES.wiz, x, y)) out.push([x, y]); } } return out; }
+function cast(B, w, id, x, y) { if (!castTargets(B, w, id).some(p => p[0] === x && p[1] === y)) return false; const s = info(id); w.mana -= s.cost; w.acted = true; w.mvLeft = 0; B.ev.push({ t: 'cast', id: w.id, spell: id, x, y, mana: w.mana });
+  if (TYPES[id]) { const t = TYPES[id], u = { id: B.nid++, type: id, side: w.side, wiz: false, owner: w.id, x, y, hp: t.hp, maxHp: t.hp, mvLeft: 0, acted: false, fresh: true, poison: 0, shield: 0, name: t.n }; B.units.push(u); B.ev.push({ t: 'summon', id: u.id, type: id, side: u.side, x, y, hp: u.hp }); return true; }
+  const v = unitAt(B, x, y); if (s.kind === 'hit') hurt(B, v, s.dmg + Math.floor(B.rnd() * 3) - 1, id); else if (s.kind === 'heal') { v.hp = Math.min(v.maxHp, v.hp + s.heal); v.poison = 0; B.ev.push({ t: 'heal', id: v.id, amt: s.heal, hp: v.hp }); } else if (s.kind === 'shield') { v.shield = 3; B.ev.push({ t: 'buff', id: v.id, kind: 'shield' }); }
+  else if (s.kind === 'blink') { B.ev.push({ t: 'blink', id: w.id, fx: w.x, fy: w.y, x, y }); w.x = x; w.y = y; if (B.tiles[y][x] === '*') { B.tiles[y][x] = '.'; w.mana = Math.min(w.maxMana, w.mana + CRYSTAL); B.ev.push({ t: 'crystal', id: w.id, x, y, mana: w.mana }); } } return true; }
+/* конец хода стороны: ход переходит, у новой стороны капает мана, действует яд, слабеют щиты */
+function endTurn(B) { if (B.over) return; B.side = 1 - B.side; if (B.side === 0) B.turn++; B.ev.push({ t: 'turn', side: B.side, turn: B.turn });
+  for (const u of B.units.filter(u => u.side === B.side)) { u.mvLeft = TYPES[u.type].mv; u.acted = false; u.fresh = false; if (u.shield > 0) u.shield--; if (u.wiz) { u.mana = Math.min(u.maxMana, u.mana + u.regen); B.ev.push({ t: 'mana', id: u.id, mana: u.mana }); } }
+  for (const u of B.units.filter(u => u.side === B.side && u.poison > 0)) { if (B.over) break; u.poison--; hurt(B, u, 1, 'poison'); } }
+
+/* ---------- ход противника (он же — «бот» за игрока в проверках) ---------- */
+function field(B, t, tx, ty) { const D = {}, q = [[tx, ty, 0]]; D[key(tx, ty)] = 0; while (q.length) { const [x, y, d] = q.shift(); for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + i, Y = y + j, k = key(X, Y); if (D[k] !== undefined || !passes(B, t, X, Y)) continue; D[k] = d + 1; q.push([X, Y, d + 1]); } } return D; }
+function aiCreature(B, u) { const t = TYPES[u.type], foes = B.units.filter(v => v.side !== u.side); if (!foes.length || u.fresh) return; const R = reach(B, u); let best = null;
+  for (const k in R) { const p = R[k]; if (!p.stop) continue; for (const f of foes) { if (!canHit(B, u, p.x, p.y, f)) continue; const est = Math.max(1, t.atk - (t.pierce ? 0 : armor(f)));
+      let sc = (f.wiz ? 60 : 0) + (est >= f.hp ? 40 : 0) + est * 3 - f.hp * 0.5 - p.d * 0.2; if (t.rng > 1) sc += Math.min(4, Math.min(...foes.map(v => cheb(p.x, p.y, v.x, v.y)))) * 2; if (!best || sc > best.sc) best = { sc, p, f }; } }
+  if (best) { if (best.p.d > 0) move(B, u, best.p.x, best.p.y); attack(B, u, best.f); return; }
+  const goal = foes.filter(f => f.wiz).sort((a, b) => cheb(u.x, u.y, a.x, a.y) - cheb(u.x, u.y, b.x, b.y))[0] || foes[0], D = field(B, t, goal.x, goal.y); let to = null;
+  for (const k in R) { const p = R[k]; if (!p.stop || D[k] === undefined) continue; if (!to || D[k] < to.v || (D[k] === to.v && p.d < to.p.d)) to = { v: D[k], p }; }
+  if (to && to.p.d > 0) move(B, u, to.p.x, to.p.y); }
+function aiWizard(B, w) { const foes = () => B.units.filter(v => v.side !== w.side); if (!foes().length) return; const R = reach(B, w), hits = w.spells.filter(s => SPELLS[s] && SPELLS[s].kind === 'hit' && SPELLS[s].cost <= w.mana).sort((a, b) => SPELLS[b].dmg - SPELLS[a].dmg);
+  const crystals = []; for (let y = 0; y < B.h; y++) for (let x = 0; x < B.w; x++) if (B.tiles[y][x] === '*') crystals.push([x, y]); const fw = foes().filter(f => f.wiz);
+  /* куда встать: подальше от врагов, поближе к кристаллу, и чтобы достать огнём до чужого мага */
+  let best = null; for (const k in R) { const p = R[k]; if (!p.stop) continue; const near = Math.min(...foes().map(f => cheb(p.x, p.y, f.x, f.y) - (TYPES[f.type].rng > 1 ? 0 : 0))); let sc = Math.min(near, 5) * 3 - p.d * 0.1 + B.rnd() * 0.5;
+    if (B.tiles[p.y][p.x] === '*' && w.mana < w.maxMana) sc += 7; else if (crystals.length && w.mana < w.maxMana) sc -= Math.min(...crystals.map(c => cheb(p.x, p.y, c[0], c[1]))) * 0.5;
+    if (hits.length && fw.some(f => cheb(p.x, p.y, f.x, f.y) <= SPELLS[hits[0]].rng && los(B, p.x, p.y, f.x, f.y))) sc += 6; if (near <= 1) sc -= 6; if (!best || sc > best.sc) best = { sc, p }; }
+  if (best && best.p.d > 0) move(B, w, best.p.x, best.p.y); if (B.over) return;
+  const tryHit = wizOnly => { for (const s of hits) { const T = castTargets(B, w, s).map(p => unitAt(B, p[0], p[1])).filter(v => v && (!wizOnly || v.wiz || v.hp <= SPELLS[s].dmg - 1)); if (!T.length) continue; T.sort((a, b) => (b.wiz ? 100 : 0) - (a.wiz ? 100 : 0) + a.hp - b.hp); return cast(B, w, s, T[0].x, T[0].y); } return false; };
+  if (w.spells.includes('heal') && w.hp <= w.maxHp * 0.45 && castTargets(B, w, 'heal').some(p => p[0] === w.x && p[1] === w.y)) { cast(B, w, 'heal', w.x, w.y); return; }
+  if (tryHit(true)) return;
+  const own = B.units.filter(u => u.owner === w.id).length, sum = w.spells.filter(s => TYPES[s] && TYPES[s].cost <= w.mana).sort((a, b) => TYPES[b].cost - TYPES[a].cost);
+  if (sum.length && own < CAP) { const pick = sum[B.rnd() < 0.3 && sum.length > 1 ? 1 : 0], best2 = w.spells.filter(s => TYPES[s]).sort((a, b) => TYPES[b].cost - TYPES[a].cost)[0];
+    /* копит ману на существо посильнее, если под рукой уже есть защитники */
+    if (!(own >= 2 && TYPES[best2].cost > w.mana && TYPES[best2].cost <= w.maxMana && TYPES[pick].cost < TYPES[best2].cost * 0.6 && B.rnd() < 0.6)) { const T = castTargets(B, w, pick), g = fw[0] || foes()[0]; if (T.length) { T.sort((a, b) => cheb(a[0], a[1], g.x, g.y) - cheb(b[0], b[1], g.x, g.y)); if (cast(B, w, pick, T[0][0], T[0][1])) return; } } }
+  if (tryHit(false)) return;
+  if (w.spells.includes('shield') && w.mana >= SPELLS.shield.cost + 2) { const T = castTargets(B, w, 'shield').map(p => unitAt(B, p[0], p[1])).filter(v => Math.min(...foes().map(f => cheb(v.x, v.y, f.x, f.y))) <= 3); if (T.length) { T.sort((a, b) => (b.wiz ? 1 : 0) - (a.wiz ? 1 : 0)); cast(B, w, 'shield', T[0].x, T[0].y); return; } }
+  if (w.spells.includes('heal') && w.mana >= SPELLS.heal.cost + 3) { const T = castTargets(B, w, 'heal').map(p => unitAt(B, p[0], p[1])).filter(v => v.maxHp - v.hp >= 5); if (T.length) { cast(B, w, 'heal', T[0].x, T[0].y); return; } }
+  const adj = targets(B, w); if (adj.length) attack(B, w, adj.sort((a, b) => a.hp - b.hp)[0]); }
+function aiTurn(B, side) { for (const w of B.units.filter(u => u.side === side && u.wiz)) { if (B.over) return; if (byId(B, w.id)) aiWizard(B, w); }
+  const mine = B.units.filter(u => u.side === side && !u.wiz).sort((a, b) => TYPES[a.type].rng - TYPES[b.type].rng); for (const u of mine) { if (B.over) return; if (byId(B, u.id)) aiCreature(B, u); } }
+
+root.RULES = { TYPES, SPELLS, SUMMONS, LEARN, ORDER, DUELS, START_XP, CAP, CRYSTAL, info, newBattle, unitAt, byId, reach, pathTo, los, targets, canHit, move, attack, castTargets, cast, endTurn, aiTurn, cheb, key, ground };
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+
+/* «Круг призыва» — вся графика нарисована кодом: маги, существа, клетки парящего острова, значки заклинаний, буквы.
+   Координаты в функциях-рисунках — экранные точки (вдвое мельче игровых). Чужих картинок нет. */
+(function (root) {
+'use strict';
+const A = root.ART, { Pix, C, ramp, mix, reg, add, mk, col } = A, Z = A.Z;
+const ROBES = { blue: ramp('#3c6cf0', '#101c6c', '#c8e4ff'), green: C.green, purple: C.purple, grey: C.grey, orange: C.orange, cyan: C.cyan, pink: C.pink, stone: C.stone, red: C.red };
+const BONE = ramp('#e8e4d0', '#5c5470', '#ffffff'), FUR = ramp('#8c8ca8', '#24243c', '#f0f4ff'), DARK = ramp('#4c3c6c', '#0c0818', '#b8a4f0'), FLAME = ramp('#ff9c1c', '#b0200c', '#fff8a0'), DRG = ramp('#d8402c', '#480c24', '#ffc490'), SPI = ramp('#5c4480', '#140c28', '#c4a8f0');
+
+A.buildSprites = function () {
+  /* маги: балахон, колпак, посох с огоньком; цвет — свой у каждого */
+  for (const k in ROBES) { const R = ROBES[k], beard = k === 'grey' || k === 'stone' || k === 'red' || k === 'blue';
+    reg('wiz_' + k, 24, 30, p => { p.ball(24, 56, 9, 2.6, R, { k: -0.3 }); p.poly([[15, 56], [33, 56], [29, 30], [19, 30]], (x, y) => R[x < 20 ? 3 : x > 28 ? 1 : 2]);
+      p.inside(q => { q.seg(24, 34, 24, 56, R[1], 1.4); q.rect(17, 50, 16, 2, C.gold[3]); }); p.cap(19, 33, 13, 42, 3, 2.6, R); p.ball(13, 44, 2.2, 2.2, C.skin); p.cap(29, 33, 35, 41, 3, 2.6, R, { k: -0.2 });
+      p.seg(37, 16, 37, 56, C.wood[2], 2.2); p.seg(36.4, 16, 36.4, 56, C.wood[4], 0.8); p.ball(36, 42, 2.2, 2.2, C.skin); p.ball(37, 13, 4.2, 4.2, k === 'blue' ? C.cyan : C.gold, { k: 0.2 }); p.dot(35, 11, '#ffffff'); p.dot(36, 11, '#ffffff');
+      p.ball(24, 24, 6, 6, C.skin); p.dot(21, 23, '#1c1030'); p.dot(22, 23, '#1c1030'); p.dot(26, 23, '#1c1030'); p.dot(27, 23, '#1c1030');
+      if (beard) p.poly([[18.5, 26], [29.5, 26], [27, 33], [24, 37], [21, 33]], (x, y) => C.white[x < 22 ? 3 : x > 26 ? 1 : 2]); else p.seg(22, 28, 26, 28, '#a04848', 1);
+      p.ball(24, 20, 10.5, 2.8, R, { k: 0.1 }); p.poly([[16.5, 20], [31.5, 20], [27, 5], [22, 9]], (x, y) => R[x < 21 ? 4 : x > 27 ? 1 : x > 24 ? 2 : 3]); p.rect(18, 17, 12, 2, C.gold[2]); p.rect(18, 17, 5, 1, C.gold[4]); p.dot(27, 5, R[4]); }); }
+  reg('wolf', 24, 22, p => { p.cap(8, 20, 13, 26, 1.4, 2.6, FUR); p.cap(14, 28, 32, 27, 6, 5.4, FUR); p.ball(36, 22, 5.4, 5, FUR); p.cap(38, 24, 44, 26, 3, 2, FUR); p.dot(44, 25, '#1c1030'); p.dot(45, 25, '#1c1030');
+    p.poly([[32, 19], [34, 12], [37, 18]], FUR[3]); p.poly([[37, 18], [40, 12], [41, 19]], FUR[2]); p.dot(38, 21, '#ffe040'); p.dot(39, 21, '#ffe040'); for (const x of [13, 18, 29, 34]) p.cap(x, 31, x + (x > 20 ? 1 : -1), 40, 2.2, 1.8, FUR, { k: x % 2 ? -0.3 : 0 }); p.inside(q => q.cap(16, 31, 30, 31, 3, 3, null, { flat: FUR[4], a: 0.5 })); });
+  reg('skel', 24, 30, p => { p.ball(24, 13, 6.4, 6.4, BONE); p.ball(21.4, 13, 1.7, 2, null, { flat: '#1c1030' }); p.ball(26.6, 13, 1.7, 2, null, { flat: '#1c1030' }); p.rect(22, 18, 5, 2, BONE[1]); p.dot(23, 19, '#1c1030'); p.dot(25, 19, '#1c1030');
+    p.seg(24, 21, 24, 38, BONE[2], 2); for (let i = 0; i < 4; i++) { p.seg(18.5, 24 + i * 3, 29.5, 24 + i * 3, BONE[i % 2 ? 2 : 3], 1.6); } p.rect(19, 38, 10, 3, BONE[2]);
+    p.seg(18, 23, 13, 33, BONE[3], 2); p.seg(13, 33, 12, 40, BONE[2], 1.6); p.seg(30, 23, 35, 31, BONE[2], 2); p.seg(21, 41, 20, 55, BONE[3], 2.2); p.seg(27, 41, 28, 55, BONE[1], 2.2); p.rect(17, 55, 5, 2, BONE[2]); p.rect(27, 55, 5, 2, BONE[2]);
+    p.seg(36, 34, 40, 10, C.steel[3], 2.4); p.seg(36.6, 33, 40.6, 10, C.steel[4], 0.8); p.seg(33, 30, 39, 32, C.gold[2], 2); p.ball(36, 34, 1.8, 1.8, C.wood); });
+  reg('bat', 24, 20, p => { for (const s of [-1, 1]) { p.poly([[24 + s * 3, 18], [24 + s * 21, 8], [24 + s * 19, 17], [24 + s * 16, 15], [24 + s * 14, 22], [24 + s * 10, 19], [24 + s * 6, 26]], (x, y) => DARK[s < 0 ? (y < 14 ? 3 : 2) : (y < 14 ? 2 : 1)]); p.seg(24 + s * 3, 18, 24 + s * 20, 9, DARK[4], 1); }
+    p.ball(24, 22, 5.6, 6.4, DARK); p.poly([[19, 17], [20, 9], [23, 16]], DARK[3]); p.poly([[25, 16], [28, 9], [29, 17]], DARK[2]); p.dot(21, 20, '#ff4038'); p.dot(22, 20, '#ff4038'); p.dot(26, 20, '#ff4038'); p.dot(27, 20, '#ff4038'); p.dot(22, 25, '#ffffff'); p.dot(26, 25, '#ffffff'); });
+  reg('imp', 24, 26, p => { p.seg(18, 42, 9, 44, C.red[1], 1.8); p.poly([[9, 44], [5, 40], [6, 47]], C.red[1]); p.ball(24, 39, 6.4, 7, C.red); p.cap(21, 45, 20, 50, 2.2, 2, C.red); p.cap(27, 45, 28, 50, 2.2, 2, C.red, { k: -0.3 }); p.ball(24, 25, 7.4, 7, C.red);
+    p.poly([[17, 21], [14, 11], [21, 18]], C.cream[2]); p.poly([[31, 21], [34, 11], [27, 18]], C.cream[1]); p.ball(21, 25, 1.8, 2.2, null, { flat: '#ffe040' }); p.ball(27, 25, 1.8, 2.2, null, { flat: '#ffe040' }); p.dot(21, 26, '#1c1030'); p.dot(27, 26, '#1c1030'); p.seg(21, 30, 27, 30, '#1c1030', 1); p.dot(22, 31, '#ffffff'); p.dot(26, 31, '#ffffff');
+    p.cap(30, 37, 36, 33, 2.2, 1.8, C.red); p.ball(38, 29, 4.2, 4.6, FLAME, { k: 0.2 }); p.ball(38, 30, 2, 2.4, null, { flat: '#fff8a0' }); p.cap(18, 37, 13, 40, 2.2, 1.8, C.red); }, { dark: '#3c0c1c' });
+  reg('spider', 24, 20, p => { for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const ax = 24 + s * (6 + i), ay = 22 + i * 2, kx = 24 + s * (15 + i * 1.5), ky = 13 + i * 5, fx = 24 + s * (20 + (i === 1 || i === 2 ? 2 : 0)), fy = 26 + i * 4; p.seg(ax, ay, kx, ky, SPI[s < 0 ? 3 : 1], 1.8); p.seg(kx, ky, fx, fy, SPI[s < 0 ? 2 : 1], 1.6); }
+    p.ball(24, 26, 9, 7.4, SPI); p.inside(q => { q.poly([[24, 21], [27, 26], [24, 31], [21, 26]], '#ff4038'); }); p.ball(24, 17, 4.6, 4, SPI, { k: 0.1 }); for (const [x, y] of [[21, 15], [27, 15], [22, 18], [26, 18]]) p.dot(x, y, '#ff4038'); p.dot(22, 21, '#ffffff'); p.dot(26, 21, '#ffffff'); });
+  reg('ghost', 24, 28, p => { const G = ramp('#c8f0ff', '#3c5ca8', '#ffffff'); p.cap(24, 16, 24, 40, 9.4, 9, G); p.poly([[15, 40], [33, 40], [33, 50], [30, 46], [27, 51], [24, 46], [21, 51], [18, 46], [15, 50]], (x, y) => G[x < 20 ? 3 : x > 28 ? 1 : 2]);
+    p.cap(15, 26, 9, 22, 3, 2.2, G); p.cap(33, 26, 39, 22, 3, 2.2, G, { k: -0.3 }); p.ball(20.4, 18, 2.2, 3, null, { flat: '#1c2c60' }); p.ball(27.6, 18, 2.2, 3, null, { flat: '#1c2c60' }); p.ball(24, 26, 2.4, 3, null, { flat: '#1c2c60' }); p.dot(20, 17, '#ffffff'); p.dot(27, 17, '#ffffff'); }, { dark: '#24407c' });
+  reg('golem', 32, 36, p => { const S = C.stone; p.cap(24, 50, 22, 66, 6, 6.4, S); p.cap(40, 50, 42, 66, 6, 6.4, S, { k: -0.25 }); p.cap(15, 28, 10, 50, 6, 7, S); p.cap(49, 28, 54, 50, 6, 7, S, { k: -0.3 }); p.ball(32, 36, 14.5, 14, S); p.ball(32, 17, 8, 7.4, S, { k: 0.1 });
+    p.inside(q => { q.seg(26, 30, 31, 38, S[0], 1.2); q.seg(31, 38, 28, 46, S[0], 1.2); q.seg(40, 28, 37, 34, S[0], 1.2); q.ball(22, 26, 3, 2, null, { flat: C.leaf[2] }); q.ball(42, 44, 2.6, 1.8, null, { flat: C.leaf[1] }); q.ball(12, 46, 2.4, 1.6, null, { flat: C.leaf[2] }); });
+    p.rect(27, 15, 4, 3, '#58e8d8'); p.rect(34, 15, 4, 3, '#58e8d8'); p.dot(28, 15, '#ffffff'); p.dot(35, 15, '#ffffff'); p.rect(28, 21, 8, 1, S[0]); });
+  reg('fire', 24, 30, p => { const F2 = FLAME; p.ball(24, 46, 9.4, 8.4, ramp('#f0501c', '#7c0c1c', '#ffc460')); p.ball(24, 35, 8.4, 9.4, F2); p.ball(24, 24, 6.4, 8.4, F2, { k: 0.1 }); p.poly([[19, 20], [24, 4], [29, 20]], (x, y) => F2[y < 10 ? 4 : 3]); p.poly([[13, 38], [9, 26], [17, 32]], F2[2]); p.poly([[35, 38], [39, 25], [31, 32]], F2[1]);
+    p.ball(24, 40, 5, 7, null, { flat: '#ffe058' }); p.ball(24, 30, 3.6, 6, null, { flat: '#fff8a0' }); p.ball(21, 30, 1.6, 2.2, null, { flat: '#5c1408' }); p.ball(27, 30, 1.6, 2.2, null, { flat: '#5c1408' }); p.seg(21, 37, 27, 37, '#5c1408', 1.2); }, { dark: '#7c1408' });
+  reg('dragon', 34, 32, p => { const D = DRG, B2 = ramp('#f4c868', '#8c4420', '#fff4c0'); p.poly([[30, 34], [12, 4], [4, 24], [12, 20], [14, 30], [20, 26], [24, 36]], (x, y) => C.wine[y < 16 ? 3 : 2]); p.seg(30, 34, 12, 5, D[1], 1.6); p.seg(28, 32, 5, 23, D[1], 1.2);
+    p.cap(22, 46, 6, 54, 5, 1.6, D); p.poly([[6, 54], [1, 50], [3, 58]], D[1]); p.cap(24, 42, 42, 42, 10, 9, D); p.inside(q => q.cap(26, 48, 42, 48, 5, 5, null, { flat: B2[2] })); p.cap(26, 50, 25, 60, 3.6, 3, D); p.cap(40, 50, 41, 60, 3.6, 3, D, { k: -0.3 }); p.rect(22, 60, 6, 2, C.cream[2]); p.rect(39, 60, 6, 2, C.cream[2]);
+    p.cap(44, 38, 52, 20, 5.4, 4.2, D); p.ball(55, 16, 5.6, 5, D); p.cap(57, 18, 64, 20, 3.4, 2.6, D); p.poly([[51, 12], [48, 4], [54, 10]], C.cream[2]); p.poly([[55, 11], [56, 3], [59, 11]], C.cream[1]); p.dot(56, 15, '#ffe040'); p.dot(57, 15, '#ffe040'); p.dot(57, 16, '#1c1030'); p.dot(64, 19, '#1c1030'); for (let i = 0; i < 4; i++) p.poly([[30 + i * 4, 33], [32 + i * 4, 28], [34 + i * 4, 33]], C.cream[2]); }, { dark: '#3c0c1c' });
+
+  /* клетки острова: ромб 64×32, у переднего края — обрыв */
+  seedTiles();
+  /* деревья, скалы, кристаллы */
+  reg('tree', 24, 34, p => { p.cap(24, 46, 24, 62, 3.4, 4.2, C.wood); p.ball(24, 40, 12, 9, C.leaf, { k: -0.2 }); p.ball(17, 30, 9, 8, C.leaf); p.ball(31, 31, 9, 8, C.leaf, { k: -0.15 }); p.ball(24, 20, 10, 9.4, C.leaf, { k: 0.1 }); p.inside(q => { for (const [x, y] of [[19, 16], [27, 24], [15, 32], [31, 36], [23, 34]]) q.ball(x, y, 2.4, 1.6, null, { flat: C.lime[2], a: 0.7 }); }); });
+  reg('rock', 24, 22, p => { p.ball(24, 32, 13, 9, C.stone, { k: -0.1 }); p.ball(18, 24, 8, 8, C.stone); p.ball(29, 22, 8.4, 9, C.stone, { k: 0.05 }); p.inside(q => { q.seg(20, 22, 24, 30, C.stone[0], 1.2); q.seg(30, 18, 28, 26, C.stone[0], 1.2); q.ball(14, 34, 3, 1.8, null, { flat: C.leaf[2] }); }); });
+  for (let f = 0; f < 2; f++) reg('crystal' + f, 16, 20, p => { const K2 = C.cyan; p.poly([[16, 4], [23, 16], [19, 36], [13, 36], [9, 16]], (x, y) => K2[x < 14 ? 4 : x > 18 ? 1 : (y < 16 ? 3 : 2)]); p.poly([[8, 22], [12, 28], [10, 36], [5, 36], [4, 28]], (x, y) => K2[x < 7 ? 3 : 1]); p.poly([[24, 24], [28, 30], [26, 36], [21, 36], [20, 30]], (x, y) => K2[x < 24 ? 2 : 0]);
+      p.seg(13, 12, 12, 30, '#ffffff', 1); if (f) { p.dot(22, 6, '#ffffff'); p.dot(22, 5, '#ffffff'); p.dot(21, 6, '#ffffff'); p.dot(23, 6, '#ffffff'); p.dot(22, 7, '#ffffff'); p.dot(6, 18, '#ffffff'); } else { p.dot(26, 20, '#ffffff'); p.dot(10, 8, '#ffffff'); } }, { dark: '#0c3c5c' });
+  /* значки заклинаний 16×16 */
+  reg('i_bolt', 16, 16, p => { p.poly([[4, 26], [12, 12], [18, 18]], FLAME[1]); p.poly([[2, 20], [12, 14], [10, 20]], FLAME[2]); p.ball(20, 12, 8, 8, FLAME, { k: 0.15 }); p.ball(21, 11, 4, 4, null, { flat: '#fff8a0' }); }, { dark: '#7c1408' });
+  reg('i_heal', 16, 16, p => { p.ball(16, 16, 12, 12, C.green); p.rect(13, 7, 6, 18, '#ffffff'); p.rect(7, 13, 18, 6, '#ffffff'); });
+  reg('i_shield', 16, 16, p => { p.poly([[5, 5], [27, 5], [27, 16], [16, 29], [5, 16]], (x, y) => C.blue[x < 12 ? 4 : x > 20 ? 1 : 2]); p.inside(q => { q.rect(15, 5, 2, 24, C.gold[3]); q.rect(5, 12, 22, 2, C.gold[3]); }); });
+  reg('i_blink', 16, 16, p => { p.ring(16, 16, 11, C.purple[3], 1.6); p.ring(16, 16, 6.5, C.purple[4], 1.4); p.ball(16, 16, 3, 3, null, { flat: '#ffffff' }); for (const [x, y] of [[5, 6], [27, 8], [7, 27], [26, 26]]) { p.dot(x, y, '#ffffff'); p.dot(x + 1, y, C.purple[4]); p.dot(x, y + 1, C.purple[4]); } });
+  reg('i_storm', 16, 16, p => { p.ball(11, 9, 7, 5, C.grey); p.ball(20, 8, 8, 6, C.grey, { k: 0.1 }); p.ball(16, 12, 9, 4, C.grey, { k: -0.2 }); p.poly([[17, 14], [10, 23], [15, 23], [11, 31], [23, 20], [17, 20], [21, 14]], '#ffe040'); });
+  reg('i_mana', 16, 16, p => { p.poly([[16, 3], [25, 14], [16, 29], [7, 14]], (x, y) => C.cyan[x < 13 ? 4 : x > 19 ? 1 : 2]); p.seg(12, 12, 15, 22, '#ffffff', 1); p.rect(22, 20, 8, 2, '#ffffff'); p.rect(25, 17, 2, 8, '#ffffff'); }, { dark: '#0c3c5c' });
+  reg('i_hp', 16, 16, p => { p.ball(11, 12, 6.4, 6, C.red); p.ball(21, 12, 6.4, 6, C.red, { k: -0.1 }); p.poly([[5, 14], [27, 14], [16, 28]], (x, y) => C.red[x < 12 ? 3 : x > 20 ? 1 : 2]); p.dot(9, 10, '#ffffff'); p.dot(10, 9, '#ffffff'); p.rect(22, 20, 8, 2, '#ffffff'); p.rect(25, 17, 2, 8, '#ffffff'); }, { dark: '#3c0c1c' });
+};
+function seedTiles() { A.seed(7);
+  const top = (name, base, alt, deco) => reg(name, 32, 16, p => { p.poly([[32, 0], [64, 16], [32, 32], [0, 16]], (x, y) => ((x * 7 + y * 13) % 11 === 0 ? alt[3] : (x + y * 2) % 9 === 0 ? base[1] : base[2])); p.inside(q => { q.seg(1, 16, 32, 0.5, base[4], 1); q.seg(32, 0.5, 63, 16, base[3], 1); if (deco) deco(q); }); }, { raw: true, pad: 0 });
+  const G = ramp('#4ca844', '#143c3c', '#d8ff90'), G2 = ramp('#58b84c', '#143c3c', '#e4ff9c');
+  top('t_grass0', G, G2); top('t_grass1', G2, G, q => { q.dot(20, 14, '#ffe060'); q.dot(21, 14, '#ffe060'); q.dot(40, 20, '#ffffff'); q.dot(44, 12, '#ff9cc8'); });
+  top('t_grass2', G, G2, q => { for (const [x, y] of [[14, 16], [30, 8], [46, 18], [28, 24]]) { q.seg(x, y, x - 1, y - 3, G[4], 1); q.seg(x + 2, y, x + 3, y - 3, G[3], 1); } });
+  const WT = ramp('#3c8cf0', '#101c6c', '#c8f0ff'); for (let f = 0; f < 2; f++) top('t_water' + f, WT, WT, q => { for (const [x, y, w] of [[12, 14, 8], [30, 8, 10], [40, 20, 9], [22, 22, 7], [46, 13, 6]]) q.seg(x + f * 3, y + (f ? 1 : 0), x + w + f * 3, y + (f ? 1 : 0), WT[4], 1); });
+  /* обрыв: земля и камень, уходящие вниз */
+  const E = ramp('#8c5c3c', '#24101c', '#e4b088'); for (const s of ['L', 'R']) reg('cliff' + s, 16, 26, p => { const pts = s === 'L' ? [[0, 0], [32, 16], [32, 44], [22, 52], [14, 38], [6, 44], [0, 26]] : [[0, 16], [32, 0], [32, 26], [26, 44], [18, 38], [10, 52], [0, 44]];
+    p.poly(pts, (x, y) => { const top2 = s === 'L' ? x / 2 : 16 - x / 2, d = y - top2; return d < 4 ? C.leaf[s === 'L' ? 1 : 0] : E[(s === 'L' ? 2 : 1) - (d > 22 ? 1 : 0) + ((x * 5 + y * 3) % 13 === 0 ? 1 : 0)]; }); }, { raw: true, pad: 0 });
+}
+/* буквы 8×8 из общего шрифта; scale — во сколько раз крупнее */
+const GC = {};
+A.glyph = function (ch, color, scale) { const k = ch + color + scale; if (GC[k]) return GC[k]; const hex = root.FONT8[ch]; if (!hex) return (GC[k] = null); const s = scale * Z, [c, x] = mk(8 * s + s, 8 * s + s);
+  for (const [dx, dy, cl] of [[1, 1, '#0c0818'], [0, 0, color]]) { x.fillStyle = cl; for (let r = 0; r < 8; r++) { const b = parseInt(hex.substr(r * 2, 2), 16); for (let i = 0; i < 8; i++) if (b & (128 >> i)) x.fillRect(i * s + dx * Z, r * s + dy * Z, s, s); } } return (GC[k] = c); };
+A.text = function (cx, str, x, y, color, scale) { scale = scale || 1; str = String(str).toUpperCase(); for (const ch of str) { if (ch !== ' ') { const g = A.glyph(ch, color || '#fcfcfc', scale); if (g) cx.drawImage(g, x, y, g.width / Z, g.height / Z); } x += 8 * scale; } };
+A.ROBES = ROBES;
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+
+/* «Круг призыва» — экран и управление касаниями: заставка, книга заклинаний, представление противника, бой, итог.
+   Всё рисуется на одном холсте; игровая высота 216 точек, ширина подстраивается под экран (288…520). */
+(function () {
+'use strict';
+const A = ART, R = RULES, S = A.S, F = A.F, Z = A.Z, VH = 216, PANEL = 60;
+const cv = document.getElementById('scr'), cx = cv.getContext('2d', { alpha: false }); let W = 384;
+function fit() { let iw = innerWidth || 800, ih = innerHeight || 450; try { const st = getComputedStyle(document.getElementById('app')), n = k => parseFloat(st[k]) || 0; iw = Math.max(200, iw - n('paddingLeft') - n('paddingRight')); ih = Math.max(120, ih - n('paddingTop') - n('paddingBottom')); } catch (e) {} const w = Math.max(288, Math.min(520, 2 * Math.round(VH * iw / ih / 2))); if (w !== W || cv.width !== w * Z) { W = w; cv.width = W * Z; cv.height = VH * Z; cx.imageSmoothingEnabled = false; bgC = null; }
+  const k = Math.min(iw / W, ih / VH); cv.style.width = Math.floor(W * k) + 'px'; cv.style.height = Math.floor(VH * k) + 'px'; }
+A.buildSprites();
+/* ---------- сохранение ---------- */
+const KEY = 'krug-v1', DEF = { duel: 0, xp: R.START_XP, spells: ['wolf', 'bolt'], hpUp: 0, manaUp: 0, sound: true, won: false };
+const SAVE = Object.assign({}, DEF); try { Object.assign(SAVE, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(SAVE)); } catch (e) {} };
+const you = () => ({ hp: R.TYPES.wiz.hp + SAVE.hpUp * 4, mana: 10 + SAVE.manaUp * 2, regen: 3, spells: R.ORDER.filter(s => SAVE.spells.includes(s)) });
+/* ---------- звук: короткие сигналы и тихая мелодия, всё синтезируется на ходу ---------- */
+const SND = { ac: null, init() { if (this.ac || !SAVE.sound) { if (this.ac && this.ac.state === 'suspended') this.ac.resume(); return; } try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} },
+  tone(f, d, type, vol, to, at) { const ac = this.ac; if (!ac || !SAVE.sound) return; const t = ac.currentTime + (at || 0), o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'square'; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(vol || 0.06, t); g.gain.exponentialRampToValueAtTime(0.0008, t + d); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.02); },
+  sfx(n) { const T = this.tone.bind(this); if (n === 'tap') T(660, 0.05, 'square', 0.04); else if (n === 'step') T(180, 0.06, 'triangle', 0.07, 120); else if (n === 'hit') T(220, 0.12, 'sawtooth', 0.07, 70); else if (n === 'shot') T(900, 0.14, 'square', 0.04, 300);
+    else if (n === 'hurt') T(140, 0.1, 'square', 0.06, 60); else if (n === 'cast') { T(440, 0.18, 'triangle', 0.07, 880); T(660, 0.18, 'sine', 0.05, 1320, 0.06); } else if (n === 'summon') { T(262, 0.12, 'triangle', 0.07); T(392, 0.12, 'triangle', 0.07, 0, 0.1); T(523, 0.2, 'triangle', 0.07, 0, 0.2); }
+    else if (n === 'die') T(300, 0.3, 'sawtooth', 0.05, 50); else if (n === 'gem') { T(1047, 0.08, 'sine', 0.07); T(1568, 0.14, 'sine', 0.07, 0, 0.07); } else if (n === 'no') T(120, 0.12, 'square', 0.05);
+    else if (n === 'win') [523, 659, 784, 1047].forEach((f, i) => T(f, 0.22, 'triangle', 0.08, 0, i * 0.14)); else if (n === 'lose') [392, 330, 262, 196].forEach((f, i) => T(f, 0.3, 'triangle', 0.08, 0, i * 0.2)); else if (n === 'learn') { T(784, 0.1, 'sine', 0.07); T(1175, 0.2, 'sine', 0.07, 0, 0.1); } },
+  beat: 0, music(tick) { if (!this.ac || !SAVE.sound || tick % 22) return; const seq = [57, 64, 69, 72, 64, 69, 72, 76, 53, 60, 65, 69, 60, 65, 69, 72, 55, 62, 67, 71, 62, 67, 71, 74, 52, 59, 64, 68, 59, 64, 68, 71], n = seq[this.beat++ % seq.length]; this.tone(440 * Math.pow(2, (n - 69) / 12), 0.5, 'triangle', 0.022); if (this.beat % 8 === 1) this.tone(440 * Math.pow(2, (n - 81) / 12), 1.4, 'sine', 0.035); } };
+/* ---------- рисование ---------- */
+const T = (s, x, y, c, sc) => A.text(cx, s, Math.round(x), Math.round(y), c, sc), TC = (s, xm, y, c, sc) => T(s, xm - String(s).length * 4 * (sc || 1), y, c, sc);
+const rect = (x, y, w, h, c) => { cx.fillStyle = c; cx.fillRect(x, y, w, h); };
+const box = (x, y, w, h, fill, edge) => { rect(x, y, w, h, '#0c0818'); rect(x + 0.5, y + 0.5, w - 1, h - 1, edge || '#f8c440'); rect(x + 1.5, y + 1.5, w - 3, h - 3, fill || '#191440'); };
+const size = n => [(S[n].width - A.PAD[n] * 2) / Z, (S[n].height - A.PAD[n] * 2) / Z];
+const spr = (n, x, y, fl, wh) => { const c = wh ? A.white(n, fl) : (fl ? F : S)[n], p = A.PAD[n] / Z; cx.drawImage(c, Math.round(x * Z) / Z - p, Math.round(y * Z) / Z - p, c.width / Z, c.height / Z); };
+const sprB = (n, xm, by, fl, wh) => { const [w, h] = size(n); spr(n, xm - w / 2, by - h, fl, wh); };
+/* картинка, вписанная в квадрат s (значки в сетке) или увеличенная в k раз */
+const sprFit = (n, x, y, s) => { const c = S[n], p = A.PAD[n], w = c.width - p * 2, h = c.height - p * 2, k = Math.min(s * Z / w, s * Z / h, 1), dw = w * k / Z, dh = h * k / Z; cx.imageSmoothingEnabled = k < 1; cx.drawImage(c, p, p, w, h, x + (s - dw) / 2, y + (s - dh) / 2, dw, dh); cx.imageSmoothingEnabled = false; };
+const sprBig = (n, xm, by, k, fl) => { const c = (fl ? F : S)[n]; cx.drawImage(c, Math.round(xm - c.width * k / Z / 2), Math.round(by - (c.height - A.PAD[n]) * k / Z), c.width * k / Z, c.height * k / Z); };
+const icon = id => R.TYPES[id] ? id : 'i_' + (id === 'up_mana' ? 'mana' : id === 'up_hp' ? 'hp' : id);
+const wrap = (s, n) => { const out = []; let l = ''; for (const w of s.split(' ')) { if ((l + ' ' + w).trim().length > n) { out.push(l); l = w; } else l = (l + ' ' + w).trim(); } if (l) out.push(l); return out; };
+let bgC = null; function bg() { if (!bgC) { const [c, g] = A.mk(W * Z, VH * Z), gr = g.createLinearGradient(0, 0, 0, VH * Z); gr.addColorStop(0, '#0c0a2c'); gr.addColorStop(0.55, '#2c1c5c'); gr.addColorStop(1, '#6c3478'); g.fillStyle = gr; g.fillRect(0, 0, W * Z, VH * Z); A.seed(11);
+    for (let i = 0; i < 90; i++) { g.fillStyle = i % 4 ? '#b4b0e8' : '#ffffff'; g.fillRect(Math.floor(A.rnd() * W * Z), Math.floor(A.rnd() * VH * Z * 0.8), i % 7 ? 1 : 2, i % 7 ? 1 : 2); } for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(160,120,220,.16)'; const x = A.rnd() * W * Z, y = (0.5 + A.rnd() * 0.45) * VH * Z; for (let j = 0; j < 3; j++) A.ell(g, 'rgba(160,120,220,.14)', x + j * 26, y + (j % 2) * 5, 44 - j * 6, 9); } bgC = c; } cx.drawImage(bgC, 0, 0, W, VH); }
+/* ---------- экраны ---------- */
+let scr = 'title', scrT = 0, tick = 0, bookSel = 'skel';
+function go(s) { scr = s; scrT = 0; }
+/* ---------- бой ---------- */
+let B = null, V = {}, evI = 0, anim = null, sel = null, spell = null, hl = { reach: {}, tg: [], via: {}, cast: [] }, cam = { x: 0, y: 0 }, camT = { x: 0, y: 0 }, pops = [], rings = [], banner = null, menu = false, result = null, wasBusy = false;
+const vOf = u => ({ id: u.id, type: u.type, side: u.side, robe: u.robe, wiz: u.wiz, x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp, a: 1, dir: u.side ? -1 : 1, flash: 0, ox: 0, oy: 0 });
+const myWiz = () => B.units.find(u => u.wiz && u.side === 0) || null;
+const iso = (x, y) => [W / 2 - PANEL / 2 + (x - y) * 16 - cam.x, 36 + (x + y) * 8 - cam.y];
+const busy = () => !!anim || evI < B.ev.length;
+/* камера сама подвигается так, чтобы клетка была видна и не пряталась под панелями */
+function focus(x, y, now) { const X = W / 2 - PANEL / 2 + (x - y) * 16 - camT.x, Y = 36 + (x + y) * 8 - camT.y, x0 = 22, x1 = W - PANEL - 22, y0 = 56, y1 = VH - 50; if (X < x0) camT.x -= x0 - X; else if (X > x1) camT.x += X - x1; if (Y < y0) camT.y -= y0 - Y; else if (Y > y1) camT.y += Y - y1; if (now) { cam.x = camT.x; cam.y = camT.y; } }
+function startDuel() { B = R.newBattle(SAVE.duel, you(), (Math.random() * 1e9) | 0); V = {}; for (const u of B.units) V[u.id] = vOf(u); evI = 0; anim = null; spell = null; pops = []; rings = []; menu = false; result = null; wasBusy = false;
+  const mx = (B.w - 1) / 2, my = (B.h - 1) / 2; cam.x = camT.x = (mx - my) * 16; cam.y = camT.y = 36 + (mx + my) * 8 + 8 - 116; focus(myWiz().x, myWiz().y, true); sel = myWiz().id; banner = { s: 'ВАШ ХОД', t: 0 }; refresh(); go('battle'); }
+/* подсветка: куда выбранное существо дойдёт, кого ударит сразу и кого — подойдя (via) */
+function refresh() { hl = { reach: {}, tg: [], via: {}, cast: [] }; if (!B || B.over || B.side !== 0) return; const u = sel && R.byId(B, sel); if (spell) { const w = myWiz(); if (w) hl.cast = R.castTargets(B, w, spell); return; }
+  if (!u || u.side !== 0 || u.acted || u.fresh) return; const Rc = R.reach(B, u); for (const k in Rc) if (Rc[k].stop && Rc[k].d > 0) hl.reach[k] = Rc[k]; hl.tg = R.targets(B, u).map(v => v.id);
+  for (const f of B.units) { if (f.side === 0 || hl.tg.includes(f.id)) continue; let best = null; for (const k in hl.reach) { const p = hl.reach[k]; if (R.canHit(B, u, p.x, p.y, f) && (!best || p.d < best.d)) best = p; } if (best) hl.via[f.id] = best; } }
+const canAct = u => u.side === 0 && !u.acted && !u.fresh && (u.mvLeft > 0 || R.targets(B, u).length > 0 || (u.wiz && u.spells.some(s => R.castTargets(B, u, s).length)));
+const pop = (v, s, c) => { if (v) pops.push({ x: v.x, y: v.y, s, c, t: 0 }); };
+function nextEv() { while (!anim && evI < B.ev.length) { const e = B.ev[evI++], v = V[e.id]; if (e.t === 'move') { const l = e.path[e.path.length - 1]; focus(l[0], l[1]); } else if (e.x != null && e.t !== 'crystal') focus(e.x, e.y); else if (v && (e.t === 'hit' || e.t === 'heal')) focus(v.x, v.y);
+    if (e.t === 'move') { if (v) anim = { t: 0, n: e.path.length * 7, e, v, pts: [[e.fx, e.fy]].concat(e.path) }; SND.sfx('step'); }
+    else if (e.t === 'atk') { const tv = V[e.tid]; if (v && tv) { const d = (tv.x - tv.y) - (v.x - v.y); if (d) v.dir = d > 0 ? 1 : -1; } anim = { t: 0, n: e.far ? 16 : 12, e, v, tv }; SND.sfx(e.far ? 'shot' : 'hit'); }
+    else if (e.t === 'cast') { const sp = R.SPELLS[e.spell]; if (v) { const d = (e.x - e.y) - (v.x - v.y); if (d) v.dir = d > 0 ? 1 : -1; rings.push({ x: v.x, y: v.y, t: 0, c: '#f8c440' }); } anim = { t: 0, n: sp && sp.kind === 'hit' ? 18 : 10, e, v }; SND.sfx('cast'); }
+    else if (e.t === 'summon') { V[e.id] = { id: e.id, type: e.type, side: e.side, wiz: false, x: e.x, y: e.y, hp: e.hp, maxHp: e.hp, a: 0, dir: e.side ? -1 : 1, flash: 0, ox: 0, oy: 0 }; rings.push({ x: e.x, y: e.y, t: 0, c: e.side ? '#ff5848' : '#58c8ff' }); anim = { t: 0, n: 16, e, v: V[e.id] }; SND.sfx('summon'); }
+    else if (e.t === 'hit') { if (v) { v.hp = e.hp; v.flash = 12; pop(v, '-' + e.dmg, e.how === 'poison' ? '#a0f040' : '#ff6050'); } anim = { t: 0, n: 9, e }; SND.sfx('hurt'); }
+    else if (e.t === 'heal') { if (v) { v.hp = e.hp; pop(v, '+' + e.amt, '#60f070'); } anim = { t: 0, n: 6, e }; }
+    else if (e.t === 'die') { anim = { t: 0, n: e.fade ? 7 : 14, e, v }; if (!e.fade) SND.sfx('die'); }
+    else if (e.t === 'crystal') { pop(v, '+' + R.CRYSTAL + ' МАНЫ', '#58e8d8'); SND.sfx('gem'); }
+    else if (e.t === 'blink') { if (v) { rings.push({ x: v.x, y: v.y, t: 0, c: '#c8a0ff' }); v.x = e.x; v.y = e.y; rings.push({ x: e.x, y: e.y, t: 0, c: '#c8a0ff' }); } anim = { t: 0, n: 10, e }; }
+    else if (e.t === 'buff') pop(v, e.kind === 'poison' ? 'ЯД' : 'ЩИТ', e.kind === 'poison' ? '#a0f040' : '#80b8ff');
+    else if (e.t === 'turn') { banner = { s: e.side ? 'ХОД ПРОТИВНИКА' : 'ВАШ ХОД', t: 0 }; anim = { t: 0, n: 22, e }; }
+    else if (e.t === 'over') { anim = { t: 0, n: 50, e }; SND.sfx(e.win ? 'win' : 'lose'); } } }
+function stepAnim() { nextEv(); const a = anim; if (!a) return; const k = Math.min(1, ++a.t / a.n), e = a.e;
+  if (e.t === 'move') { const f = Math.min(a.pts.length - 1.0001, k * (a.pts.length - 1)), i = Math.floor(f), u = f - i, p = a.pts[i], q = a.pts[i + 1], d = (q[0] - p[0]) - (q[1] - p[1]); if (d) a.v.dir = d > 0 ? 1 : -1; a.v.x = p[0] + (q[0] - p[0]) * u; a.v.y = p[1] + (q[1] - p[1]) * u; }
+  else if (e.t === 'atk' && a.v && a.tv && !e.far) { const s = Math.sin(k * Math.PI) * 0.42; a.v.ox = (a.tv.x - a.v.x) * s; a.v.oy = (a.tv.y - a.v.y) * s; } else if (e.t === 'summon') a.v.a = k; else if (e.t === 'die' && a.v) a.v.a = 1 - k;
+  if (a.t >= a.n) { if (e.t === 'move') { const l = a.pts[a.pts.length - 1]; a.v.x = l[0]; a.v.y = l[1]; } if (a.v) { a.v.ox = a.v.oy = 0; } if (e.t === 'die') delete V[e.id];
+    if (e.t === 'over') { result = { win: e.win, xp: e.win ? R.DUELS[B.idx].xp : 0 }; if (e.win) { SAVE.xp += result.xp; if (SAVE.duel >= R.DUELS.length - 1) SAVE.won = true; else SAVE.duel++; save(); } go('result'); } anim = null; } }
+function endTurn() { if (busy() || B.over || B.side !== 0) return; sel = null; spell = null; SND.sfx('tap'); R.endTurn(B); if (!B.over) { R.aiTurn(B, 1); R.endTurn(B); } refresh(); }
+/* какая клетка или существо под пальцем */
+function pick(px, py) { const [X0, Y0] = iso(0, 0), a = (px - X0) / 16, b = (py - Y0 - 8) / 8, g = [Math.round((a + b) / 2), Math.round((b - a) / 2)]; if (R.unitAt(B, g[0], g[1]) || (spell && hl.cast.some(p => p[0] === g[0] && p[1] === g[1]))) return g;
+  const us = B.units.slice().sort((a, b) => (b.x + b.y) - (a.x + a.y)); for (const u of us) { const [X, Y] = iso(u.x, u.y), n = u.wiz ? 'wiz_' + u.robe : u.type, [w, h] = size(n), by = Y + 11 - (R.TYPES[u.type].fly ? 8 : 0); if (px >= X - Math.min(9, w / 2) && px <= X + Math.min(9, w / 2) && py >= by - h * 0.85 && py <= by) {
+      /* палец на фигуре врага, которого сейчас не ударить, а под ней синяя клетка — значит, идём на клетку */
+      if (u.side === 1 && !spell && hl.reach[R.key(g[0], g[1])] && !hl.tg.includes(u.id) && !hl.via[u.id]) return g; return [u.x, u.y]; } } return g; }
+const GRID = () => ({ x: W - PANEL + 3, y: 3, cs: 27 }), ENDB = () => ({ x: W - PANEL + 3, y: VH - 25, w: PANEL - 6, h: 22 }), MENUB = { x: 2, y: 26, w: 40, h: 13 };
+const inR = (r, x, y) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+function tapBattle(x, y) { if (menu) { const i = Math.floor((y - 78) / 22); if (x > W / 2 - 80 && x < W / 2 + 80 && i >= 0 && i < 3) { SND.sfx('tap'); if (i === 0) menu = false; else if (i === 1) { SAVE.sound = !SAVE.sound; save(); SND.init(); } else { menu = false; B = null; go('title'); } } return; }
+  if (inR(MENUB, x, y)) { menu = true; SND.sfx('tap'); return; } if (busy() || B.side !== 0 || B.over) return; if (inR(ENDB(), x, y)) return endTurn();
+  const g = GRID(), w = myWiz(); if (x >= g.x) { const i = Math.floor((y - g.y) / g.cs) * 2 + Math.floor((x - g.x) / g.cs), id = w && w.spells[i]; if (id) { SND.sfx('tap'); if (spell === id) spell = null; else { spell = id; sel = w.id; } refresh(); } return; }
+  const [tx, ty] = pick(x, y), k = R.key(tx, ty), t = R.unitAt(B, tx, ty);
+  if (spell) { if (hl.cast.some(p => p[0] === tx && p[1] === ty)) { R.cast(B, w, spell, tx, ty); spell = null; refresh(); return; } spell = null; }
+  const s = sel && R.byId(B, sel); if (s && s.side === 0) { if (t && t.side === 1 && hl.tg.includes(t.id)) { R.attack(B, s, t); refresh(); return; } if (t && t.side === 1 && hl.via[t.id]) { const p = hl.via[t.id]; R.move(B, s, p.x, p.y); R.attack(B, s, t); refresh(); return; } if (!t && hl.reach[k]) { R.move(B, s, tx, ty); refresh(); return; } }
+  if (t) { sel = t.id; SND.sfx('tap'); } else sel = null; refresh(); }
+const dia = (X, Y, fill, edge) => { cx.beginPath(); cx.moveTo(X, Y + 1); cx.lineTo(X + 14.5, Y + 8); cx.lineTo(X, Y + 15); cx.lineTo(X - 14.5, Y + 8); cx.closePath(); if (fill) { cx.fillStyle = fill; cx.fill(); } if (edge) { cx.strokeStyle = edge; cx.lineWidth = 1; cx.stroke(); } };
+function drawBattle() { bg(); const idle = !busy() && B.side === 0 && !B.over, pulse = 0.5 + 0.5 * Math.sin(tick / 8);
+  for (let y = 0; y < B.h; y++) for (let x = 0; x < B.w; x++) { const [X, Y] = iso(x, y); if (y === B.h - 1) spr('cliffL', X - 16, Y + 8); if (x === B.w - 1) spr('cliffR', X, Y + 8); }
+  for (let y = 0; y < B.h; y++) for (let x = 0; x < B.w; x++) { const [X, Y] = iso(x, y), c = B.tiles[y][x]; spr(c === '~' ? 't_water' + ((tick >> 5) + x + y & 1) : 't_grass' + ((x * 3 + y * 5 + x * y) % 3), X - 16, Y); }
+  if (idle) { for (const k in hl.reach) { const p = hl.reach[k], [X, Y] = iso(p.x, p.y); dia(X, Y, 'rgba(80,170,255,' + (0.3 + pulse * 0.12) + ')', 'rgba(170,220,255,.8)'); }
+    for (const p of hl.cast) { const [X, Y] = iso(p[0], p[1]); dia(X, Y, 'rgba(255,220,60,' + (0.34 + pulse * 0.16) + ')', '#fff0a0'); }
+    for (const u of B.units) if (hl.tg.includes(u.id) || hl.via[u.id]) { const [X, Y] = iso(u.x, u.y); dia(X, Y, 'rgba(255,70,50,' + (0.4 + pulse * 0.2) + ')', '#ffb0a0'); } }
+  const s = sel && V[sel]; if (s) { const [X, Y] = iso(s.x, s.y); dia(X, Y, null, '#ffffff'); }
+  /* всё высокое — по порядку от дальнего к ближнему */
+  const D = []; for (let y = 0; y < B.h; y++) for (let x = 0; x < B.w; x++) { const c = B.tiles[y][x]; if (c === 'T' || c === 'R' || c === '*') D.push({ d: x + y, k: c, x, y }); } for (const id in V) D.push({ d: V[id].x + V[id].y + 0.01, v: V[id] }); D.sort((a, b) => a.d - b.d);
+  for (const o of D) { if (o.v) { drawUnit(o.v, idle); continue; } const [X, Y] = iso(o.x, o.y); if (o.k === 'T') sprB('tree', X, Y + 13, (o.x + o.y) & 1); else if (o.k === 'R') sprB('rock', X, Y + 14, (o.x * 3 + o.y) & 1); else { cx.globalAlpha = 0.25 + pulse * 0.2; A.ell(cx, '#58e8d8', X, Y + 9, 9, 4); cx.globalAlpha = 1; sprB('crystal' + ((tick >> 4) & 1), X, Y + 11 - Math.sin(tick / 14 + o.x) * 1.5); } }
+  for (const r of rings) { const [X, Y] = iso(r.x, r.y), k = r.t / 22; cx.globalAlpha = 1 - k; cx.strokeStyle = r.c; cx.lineWidth = 1.5; cx.beginPath(); cx.ellipse(X, Y + 8, 4 + k * 14, 2 + k * 7, 0, 0, 6.3); cx.stroke(); cx.beginPath(); cx.ellipse(X, Y + 2 - k * 14, 3 + k * 8, 1.5 + k * 4, 0, 0, 6.3); cx.stroke(); cx.globalAlpha = 1; }
+  /* летящий огонь и молния */
+  if (anim && ((anim.e.t === 'atk' && anim.e.far && anim.v) || (anim.e.t === 'cast' && R.SPELLS[anim.e.spell] && R.SPELLS[anim.e.spell].kind === 'hit' && anim.v))) { const e = anim.e, k = Math.min(1, anim.t / (anim.n - 3)), [X0, Y0] = iso(anim.v.x, anim.v.y), [X1, Y1] = iso(e.x, e.y);
+    if (e.spell === 'storm') { cx.strokeStyle = anim.t & 2 ? '#ffffff' : '#ffe040'; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(X1 - 6, 0); for (let i = 1; i <= 6; i++) cx.lineTo(X1 + ((i * 7 + anim.t * 3) % 9 - 4) * (i < 6 ? 1 : 0), (Y1 + 4) * i / 6); cx.stroke(); }
+    else { const X = X0 + (X1 - X0) * k, Y = Y0 - 8 + (Y1 - Y0) * k - Math.sin(k * 3.14) * 10; A.ell(cx, '#ff7018', X, Y, 3, 3); A.ell(cx, '#fff8a0', X, Y, 1, 1); rect(X - (X1 - X0) * 0.06 - 1, Y - (Y1 - Y0) * 0.06, 2, 2, '#ffb040'); } }
+  for (const p of pops) { const [X, Y] = iso(p.x, p.y); cx.globalAlpha = Math.min(1, (46 - p.t) / 10); TC(p.s, X, Y - 26 - p.t * 0.5, p.c); cx.globalAlpha = 1; }
+  drawHud(idle); if (banner && banner.t < 60) { const a = Math.min(1, banner.t / 8, (60 - banner.t) / 10), xm = (W - PANEL) / 2; cx.globalAlpha = a; rect(0, 84, W - PANEL, 22, 'rgba(8,6,28,.72)'); TC(banner.s, xm, 87, banner.s === 'ВАШ ХОД' ? '#80d8ff' : '#ff8070', 2); cx.globalAlpha = 1; }
+  if (menu) { rect(0, 0, W, VH, 'rgba(6,4,20,.7)'); box(W / 2 - 84, 50, 168, 100); TC('ПАУЗА', W / 2, 58, '#f8c440'); ['ПРОДОЛЖИТЬ', 'ЗВУК: ' + (SAVE.sound ? 'ВКЛ' : 'ВЫКЛ'), 'СДАТЬСЯ И ВЫЙТИ'].forEach((s2, i) => TC(s2, W / 2, 84 + i * 22, '#fcfcfc')); } }
+function drawUnit(v, idle) { const [X, Y] = iso(v.x + v.ox, v.y + v.oy), t = R.TYPES[v.type], u = R.byId(B, v.id), n = v.wiz ? 'wiz_' + v.robe : v.type, by = Y + 11 - (t.fly ? 8 + Math.sin(tick / 12 + v.id) * 1.5 : 0), [, h] = size(n), act = idle && u && canAct(u);
+  cx.globalAlpha = v.a; cx.strokeStyle = v.side ? '#ff5848' : act ? (tick & 16 ? '#ffffff' : '#58c8ff') : '#2c6c9c'; cx.lineWidth = 1.5; cx.beginPath(); cx.ellipse(X, Y + 8, 10, 5, 0, 0, 6.3); cx.stroke(); if (t.fly) { cx.globalAlpha = v.a * 0.3; A.ell(cx, '#0c0818', X, Y + 8, 6, 2); }
+  cx.globalAlpha = v.a * (v.type === 'ghost' ? 0.82 : 1); sprB(n, X, by, v.dir < 0, v.flash > 0 && (v.flash & 2)); cx.globalAlpha = v.a; if (v.flash > 0) v.flash--;
+  rect(X - 9, by - h - 5, 18, 4, '#0c0818'); rect(X - 8, by - h - 4, Math.max(0, Math.round(16 * v.hp / v.maxHp)), 2, v.side ? '#ff5040' : '#58e060'); if (u && u.poison > 0) rect(X + 10, by - h - 5, 3, 3, '#a0f040'); if (u && u.shield > 0) rect(X - 13, by - h - 5, 3, 3, '#80b8ff'); cx.globalAlpha = 1; }
+function hint() { if (B.over) return ''; if (B.side !== 0 || busy()) return B.side !== 0 ? 'ХОД|ПРОТИВНИКА' : ''; const w = myWiz(), s = sel && R.byId(B, sel);
+  if (spell) { const sp = R.info(spell); if (hl.cast.length) return 'КОСНИСЬ|ЖЁЛТОЙ КЛЕТКИ'; return w.acted ? 'МАГ УЖЕ|КОЛДОВАЛ' : w.mana < sp.cost ? 'НЕ ХВАТАЕТ|МАНЫ' : R.TYPES[spell] && B.units.filter(u => u.owner === w.id).length >= R.CAP ? 'СУЩЕСТВ|УЖЕ ПЯТЬ' : 'НЕТ ЦЕЛИ|РЯДОМ'; }
+  if (!B.units.some(canAct)) return 'ЖМИ|«КОНЕЦ ХОДА»'; if (s && s.side === 0 && canAct(s)) return s.wiz ? (s.acted ? 'СИНЕЕ: ИДТИ' : 'ИДИ ИЛИ|ВЫБЕРИ ЧАРЫ') : 'СИНЕЕ: ИДТИ|КРАСНОЕ: БИТЬ'; if (s && s.side === 0 && s.fresh) return 'ПОЙДЁТ СО|СЛЕД. ХОДА'; if (s && s.side === 0) return 'УЖЕ ХОДИЛ.|ВЫБЕРИ ДРУГОГО'; return 'ВЫБЕРИ,|КЕМ ХОДИТЬ'; }
+function drawHud(idle) { const w = myWiz(), g = GRID(), e = ENDB();
+  box(2, 2, 100, 22, 'rgba(20,16,56,.9)'); if (!w) { T('ЖИЗНЬ 0', 6, 5, '#ff8070'); T('МАГ ПАЛ', 6, 14, '#b4b0e8'); } if (w) { const v = V[w.id]; T('ЖИЗНЬ ' + (v ? v.hp : w.hp) + '/' + w.maxHp, 6, 5, '#ff8070'); T('МАНА ' + w.mana + '/' + w.maxMana, 6, 14, '#58e8d8'); }
+  box(MENUB.x, MENUB.y, MENUB.w, MENUB.h, 'rgba(20,16,56,.9)', '#8478c0'); T('МЕНЮ', MENUB.x + 4, MENUB.y + 3, '#c8c0f0'); T('ДУЭЛЬ ' + (B.idx + 1) + ' ХОД ' + B.turn, 46, 29, '#8478c0');
+  const h = hint(); if (h) { const hl2 = h.split('|'), hw = Math.max(...hl2.map(l => l.length)) * 8 + 8, x0 = W - PANEL - 3 - hw; rect(x0, 2, hw, hl2.length * 9 + 4, 'rgba(8,6,28,.74)'); hl2.forEach((l, i) => T(l, x0 + hw - 4 - l.length * 8, 4 + i * 9, '#fff0a0')); }
+  rect(W - PANEL, 0, PANEL, VH, 'rgba(10,8,32,.82)'); rect(W - PANEL, 0, 1, VH, '#f8c440');
+  if (w) w.spells.forEach((id, i) => { const x = g.x + (i % 2) * g.cs, y = g.y + (i >> 1) * g.cs, sp = R.info(id), okk = idle && !w.acted && w.mana >= sp.cost; box(x, y, g.cs - 1, g.cs - 1, spell === id ? '#5c4410' : '#191440', spell === id ? '#ffffff' : okk ? '#f8c440' : '#4c4480'); cx.globalAlpha = okk ? 1 : 0.45; sprFit(icon(id), x + 3, y + 2, 18); cx.globalAlpha = 1; T(sp.cost, x + g.cs - 3 - String(sp.cost).length * 8, y + g.cs - 11, okk ? '#58e8d8' : '#6c88a0'); });
+  const none = idle && !B.units.some(canAct); box(e.x, e.y, e.w, e.h, none && tick & 16 ? '#7c5c10' : '#3c1c50', idle ? '#f8c440' : '#4c4480'); TC('КОНЕЦ', e.x + e.w / 2, e.y + 3, idle ? '#fcfcfc' : '#8478c0'); TC('ХОДА', e.x + e.w / 2, e.y + 12, idle ? '#fcfcfc' : '#8478c0');
+  /* справка о выбранном существе или заклинании */
+  const L = []; if (spell) { const sp = R.info(spell); L.push([sp.n + ' - ' + sp.cost + ' МАНЫ', '#f8c440'], [sp.d, '#fcfcfc']); if (R.TYPES[spell]) L.push(['ЖИЗНЬ ' + sp.hp + ' УДАР ' + sp.atk + ' ХОД ' + sp.mv, '#b4b0e8']); }
+  else { const u = sel && R.byId(B, sel); if (u) { const t = R.TYPES[u.type]; L.push([(u.side ? 'ВРАГ: ' : '') + (u.wiz ? 'МАГ ' + u.name : u.name), u.side ? '#ff8070' : '#80d8ff'], ['ЖИЗНЬ ' + u.hp + '/' + u.maxHp + ' УДАР ' + t.atk + (t.rng > 1 ? ' ДАЛЬ ' + t.rng : ''), '#fcfcfc'], ['БРОНЯ ' + (t.def + (u.shield > 0 ? 2 : 0)) + ' ХОД ' + t.mv + (u.poison > 0 ? ' ЯД' : '') + (t.fly ? ' ЛЕТАЕТ' : ''), '#b4b0e8']); } }
+  if (L.length) { const bw = Math.max(...L.map(l => l[0].length)) * 8 + 10; box(2, VH - 8 - L.length * 9, bw, L.length * 9 + 6, 'rgba(20,16,56,.92)'); L.forEach((l, i) => T(l[0], 7, VH - 4 - (L.length - i) * 9, l[1])); } }
+/* ---------- книга заклинаний ---------- */
+const ITEMS = R.ORDER.concat(['up_mana', 'up_hp']);
+const UP = { up_mana: { n: 'ЗАПАС МАНЫ +2', d: 'БОЛЬШЕ МАНЫ - СИЛЬНЕЕ ПРИЗЫВ', price: 2, key: 'manaUp' }, up_hp: { n: 'ЗДОРОВЬЕ МАГА +4', d: 'МАГ ДОЛЬШЕ ДЕРЖИТСЯ В БОЮ', price: 2, key: 'hpUp' } };
+const price = id => UP[id] ? UP[id].price : R.LEARN[id], known = id => UP[id] ? SAVE[UP[id].key] >= 3 : SAVE.spells.includes(id);
+const bookGeo = () => { const cs = Math.min(34, Math.floor((W - 12) / 8)); return { cs, x: Math.round((W - cs * 8) / 2), y: 18 }; };
+function tapBook(x, y) { const g = bookGeo(), i = Math.floor((y - g.y) / g.cs) * 8 + Math.floor((x - g.x) / g.cs); if (y >= g.y && y < g.y + g.cs * 2 && x >= g.x && i >= 0 && i < ITEMS.length) { bookSel = ITEMS[i]; SND.sfx('tap'); return; }
+  if (y >= 184 && x >= W - 96) { SND.sfx('tap'); return go('intro'); } if (y >= 184 && x >= W - 200 && x < W - 100) { const id = bookSel; if (!known(id) && SAVE.xp >= price(id)) { SAVE.xp -= price(id); if (UP[id]) SAVE[UP[id].key]++; else SAVE.spells.push(id); save(); SND.sfx('learn'); } else SND.sfx('no'); } }
+function drawBook() { bg(); rect(0, 0, W, VH, 'rgba(8,6,28,.55)'); const g = bookGeo(); T('КНИГА ЗАКЛИНАНИЙ', 6, 5, '#f8c440'); const xs = 'ОПЫТ: ' + SAVE.xp; T(xs, W - 6 - xs.length * 8, 5, '#58e8d8');
+  ITEMS.forEach((id, i) => { const x = g.x + (i % 8) * g.cs, y = g.y + (i >> 3) * g.cs, kn = UP[id] ? SAVE[UP[id].key] > 0 : known(id); box(x, y, g.cs - 2, g.cs - 2, bookSel === id ? '#5c4410' : kn ? '#24205c' : '#141030', bookSel === id ? '#ffffff' : kn ? '#f8c440' : '#4c4480'); cx.globalAlpha = kn ? 1 : 0.5; sprFit(icon(id), x + 4, y + 3, g.cs - 12); cx.globalAlpha = 1;
+    if (!known(id)) { const p = String(price(id)); T(p, x + g.cs - 5 - p.length * 8, y + g.cs - 12, SAVE.xp >= price(id) ? '#58e8d8' : '#806c90'); } else if (!UP[id]) T('+', x + g.cs - 12, y + g.cs - 12, '#60f070'); });
+  const id = bookSel, y0 = g.y + g.cs * 2 + 4, sp = UP[id] || R.info(id); box(4, y0, W - 8, 180 - y0); box(10, y0 + 6, 62, 62, '#0c0a2c', '#8478c0'); if (R.TYPES[id]) sprBig(id, 41, y0 + 62, id === 'golem' || id === 'dragon' ? 1.5 : 2); else sprBig(icon(id), 41, y0 + 56, 2.4);
+  T(sp.n, 80, y0 + 8, '#f8c440'); T(sp.d, 80, y0 + 20, '#fcfcfc'); if (R.TYPES[id]) { T('ЖИЗНЬ ' + sp.hp + '  УДАР ' + sp.atk + '  БРОНЯ ' + sp.def, 80, y0 + 34, '#b4b0e8'); T('ХОД ' + sp.mv + (sp.rng > 1 ? '  ДАЛЬНОСТЬ ' + sp.rng : '') + (sp.fly ? '  ЛЕТАЕТ' : ''), 80, y0 + 44, '#b4b0e8'); T('ПРИЗЫВ: ' + sp.cost + ' МАНЫ', 80, y0 + 56, '#58e8d8'); }
+  else if (!UP[id]) { T('ЦЕНА: ' + sp.cost + ' МАНЫ  ДАЛЬНОСТЬ ' + sp.rng, 80, y0 + 34, '#58e8d8'); } else T('КУПЛЕНО ' + SAVE[UP[id].key] + ' ИЗ 3', 80, y0 + 34, '#b4b0e8');
+  const kn = known(id), can = !kn && SAVE.xp >= price(id); box(W - 200, 186, 96, 26, can ? '#1c5c2c' : '#24203c', can ? '#60f070' : '#4c4480'); TC(kn ? (UP[id] ? 'ПРЕДЕЛ' : 'ИЗУЧЕНО') : 'ИЗУЧИТЬ', W - 152, 190, can ? '#fcfcfc' : '#8478c0'); if (!kn) TC('ЗА ' + price(id) + ' ОПЫТА', W - 152, 200, can ? '#c8ffd0' : '#8478c0');
+  box(W - 96, 186, 92, 26, '#7c2c1c', '#f8c440'); TC('В БОЙ', W - 50, 195, '#fcfcfc'); T('ДУЭЛЬ ' + (SAVE.duel + 1) + ' ИЗ ' + R.DUELS.length, 6, 190, '#b4b0e8'); T(R.DUELS[SAVE.duel].name, 6, 201, '#ff8070'); }
+/* ---------- прочие экраны ---------- */
+function drawTitle() { bg(); const xm = W / 2; for (let i = 0; i < 9; i++) spr('t_grass' + (i % 3), xm - 16 + (i % 3 - Math.floor(i / 3)) * 16, 150 + (i % 3 + Math.floor(i / 3)) * 8); spr('cliffL', xm - 48, 174); spr('cliffL', xm - 32, 182); spr('cliffL', xm - 16, 190); spr('cliffR', xm, 190); spr('cliffR', xm + 16, 182); spr('cliffR', xm + 32, 174);
+  sprB('wolf', xm - 26, 176); sprB('wiz_blue', xm, 172 + Math.sin(scrT / 20) * 1); sprB('bat', xm + 26, 160 + Math.sin(scrT / 11) * 2, true); TC('КРУГ ПРИЗЫВА', xm, 18, '#f8c440', 2); TC('ДУЭЛИ МАГОВ', xm, 40, '#c8a0ff');
+  const items = titleItems(); items.forEach((s, i) => { box(xm - 76, 58 + i * 24, 152, 20, '#191440', i === 0 ? '#f8c440' : '#8478c0'); TC(s[1], xm, 64 + i * 24, '#fcfcfc'); }); }
+const titleItems = () => { const cont = SAVE.duel > 0 || SAVE.spells.length > 2 || SAVE.xp !== R.START_XP; return (cont ? [['cont', 'ПРОДОЛЖИТЬ']] : []).concat([['new', 'НОВАЯ ИГРА'], ['help', 'КАК ИГРАТЬ'], ['snd', 'ЗВУК: ' + (SAVE.sound ? 'ВКЛ' : 'ВЫКЛ')]]); };
+function tapTitle(x, y) { const items = titleItems(), i = Math.floor((y - 58) / 24); if (Math.abs(x - W / 2) > 80 || i < 0 || i >= items.length) return; const id = items[i][0]; SND.sfx('tap'); if (id === 'snd') { SAVE.sound = !SAVE.sound; save(); SND.init(); } else if (id === 'help') { helpTo = 'title'; go('help'); } else { if (id === 'new') { Object.assign(SAVE, DEF, { spells: ['wolf', 'bolt'], sound: SAVE.sound }); save(); } bookSel = ITEMS.find(s => !known(s)) || 'wolf'; if (id === 'new') { helpTo = 'book'; go('help'); } else go('book'); } }
+function drawIntro() { bg(); rect(0, 0, W, VH, 'rgba(8,6,28,.5)'); const d = R.DUELS[SAVE.duel], xm = W / 2; TC('ДУЭЛЬ ' + (SAVE.duel + 1) + ' ИЗ ' + R.DUELS.length, xm, 10, '#b4b0e8'); TC(d.name, xm, 24, '#ff8070', d.name.length > 16 ? 1 : 2);
+  d.foes.forEach((f, i) => sprBig('wiz_' + f.robe, xm + (i - (d.foes.length - 1) / 2) * 70, 136, 3, true)); const L = wrap(d.say, Math.floor((W - 40) / 8)); box(12, 146, W - 24, L.length * 10 + 10); L.forEach((l, i) => TC(l, xm, 152 + i * 10, '#fcfcfc'));
+  T('ЧАРЫ ВРАГА:', 14, 56, '#b4b0e8'); [...new Set(d.foes.flatMap(f => f.spells))].forEach((id, i) => { box(14 + (i % 3) * 24, 68 + Math.floor(i / 3) * 24, 22, 22, '#191440', '#8478c0'); sprFit(icon(id), 16 + (i % 3) * 24, 70 + Math.floor(i / 3) * 24, 18); });
+  if (scrT > 30 && (scrT >> 4) & 1) TC('КОСНИСЬ, ЧТОБЫ НАЧАТЬ', xm, 196, '#f8c440'); }
+function drawResult() { drawBattle(); rect(0, 0, W, VH, 'rgba(6,4,20,.6)'); const xm = W / 2; box(xm - 110, 60, 220, 96); if (result.win) { TC('ПОБЕДА!', xm, 72, '#f8c440', 2); TC(SAVE.won && B.idx === R.DUELS.length - 1 ? 'АРХИМАГ ПОВЕРЖЕН' : 'ОПЫТ: +' + result.xp, xm, 100, '#58e8d8'); TC(B.idx === R.DUELS.length - 1 ? 'КРУГ ПРИЗЫВА - ВАШ' : 'МОЖНО УЧИТЬ НОВОЕ', xm, 114, '#fcfcfc'); }
+  else { TC('ПОРАЖЕНИЕ', xm, 72, '#ff6050', 2); TC('ВАШ МАГ ПАЛ', xm, 100, '#fcfcfc'); TC('ПОПРОБУЙТЕ ДРУГИЕ ЧАРЫ', xm, 114, '#b4b0e8'); } if (scrT > 40 && (scrT >> 4) & 1) TC('КОСНИСЬ ЭКРАНА', xm, 136, '#f8c440'); }
+function drawFinal() { bg(); const xm = W / 2; TC('ВЫ - АРХИМАГ', xm, 20, '#f8c440', 2); ['СЕМЬ ДУЭЛЕЙ ПОЗАДИ.', 'КРУГ ПРИЗЫВА ПРИЗНАЛ ВАС.', '', 'ИГРА «КРУГ ПРИЗЫВА»', 'ПОШАГОВАЯ ТАКТИКА О МАГАХ И ПРИЗЫВЕ', '', 'СПАСИБО ЗА ИГРУ!'].forEach((s, i) => TC(s, xm, 52 + i * 12, i === 3 ? '#58e8d8' : '#fcfcfc'));
+  ['wolf', 'skel', 'imp', 'wiz_blue', 'spider', 'ghost', 'fire'].forEach((n, i) => sprB(n, xm + (i - 3) * 30, 190 + Math.sin(scrT / 10 + i) * 2, i > 3)); if (scrT > 60 && (scrT >> 4) & 1) TC('КОСНИСЬ ЭКРАНА', xm, 200, '#f8c440'); }
+const HELP = ['ВЫ - МАГ В СИНЕМ. ПОБЕДИТЕ ЧУЖОГО МАГА.', 'КОСНИТЕСЬ МАГА ИЛИ СУЩЕСТВА. СИНЯЯ КЛЕТКА - ИДТИ, КРАСНАЯ - БИТЬ.', 'СПРАВА ЗАКЛИНАНИЯ, ЧИСЛО - ЦЕНА В МАНЕ. МАГ КОЛДУЕТ РАЗ ЗА ХОД.', 'ПРИЗВАННОЕ СУЩЕСТВО ХОДИТ СО СЛЕДУЮЩЕГО ХОДА.', 'КРИСТАЛЛ ДАЁТ МАГУ +4 МАНЫ.', 'ЗА ПОБЕДУ - ОПЫТ: НА НЕГО УЧАТ НОВЫЕ ЧАРЫ.', 'ПОЛЕ МОЖНО ДВИГАТЬ ПАЛЬЦЕМ.'];
+let helpTo = 'title'; function drawHelp() { bg(); rect(0, 0, W, VH, 'rgba(8,6,28,.6)'); TC('КАК ИГРАТЬ', W / 2, 8, '#f8c440', 2); let y = 34; const n = Math.floor((W - 32) / 8); HELP.forEach((s, i) => { rect(10, y + 2, 4, 4, '#58e8d8'); wrap(s, n).forEach(l => { T(l, 20, y, '#fcfcfc'); y += 10; }); y += 4; }); if (scrT > 30 && (scrT >> 4) & 1) TC('КОСНИСЬ ЭКРАНА', W / 2, 202, '#f8c440'); }
+/* ---------- касания ---------- */
+let down = null; const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * VH]; };
+cv.addEventListener('pointerdown', e => { e.preventDefault(); SND.init(); const [x, y] = pos(e); down = { x, y, cx: cam.x, cy: cam.y, drag: false, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch (z) {} });
+cv.addEventListener('pointermove', e => { if (!down || e.pointerId !== down.id) return; const [x, y] = pos(e); if (!down.drag && Math.hypot(x - down.x, y - down.y) > 7) down.drag = true; if (down.drag && scr === 'battle' && !menu && B) { const mx = (B.w - 1) / 2, my = (B.h - 1) / 2, c0x = (mx - my) * 16, c0y = 36 + (mx + my) * 8 - 100, lim = (B.w + B.h) * 6; cam.x = camT.x = Math.max(c0x - lim, Math.min(c0x + lim, down.cx - (x - down.x))); cam.y = camT.y = Math.max(c0y - lim / 2, Math.min(c0y + lim / 2, down.cy - (y - down.y))); } });
+const up = e => { if (!down || e.pointerId !== down.id) return; const d = down; down = null; if (d.drag && scr === 'battle') return; tap(d.x, d.y); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', () => { down = null; }); cv.addEventListener('contextmenu', e => e.preventDefault());
+function tap(x, y) { if (scr === 'title') tapTitle(x, y); else if (scr === 'book') tapBook(x, y); else if (scr === 'intro') { if (scrT > 20) startDuel(); } else if (scr === 'battle') tapBattle(x, y);
+  else if (scr === 'result') { if (scrT > 40) { SND.sfx('tap'); const fin = result.win && B.idx === R.DUELS.length - 1; bookSel = ITEMS.find(s => !known(s) && price(s) <= SAVE.xp) || bookSel; go(fin ? 'final' : 'book'); } } else if (scr === 'final') { if (scrT > 60) go('title'); } else if (scr === 'help') { if (scrT > 20) { SND.sfx('tap'); go(helpTo); } } }
+/* ---------- кадр ---------- */
+function update() { tick++; scrT++; SND.music(tick); if ((scr === 'battle' || scr === 'result') && B) { if (scr === 'battle' && !menu) { if (!down || !down.drag) { cam.x += (camT.x - cam.x) * 0.18; cam.y += (camT.y - cam.y) * 0.18; if (Math.abs(camT.x - cam.x) < 0.5) cam.x = camT.x; if (Math.abs(camT.y - cam.y) < 0.5) cam.y = camT.y; } stepAnim(); const b = busy(); if (wasBusy && !b && !B.over && B.side === 0) { if (!sel || !R.byId(B, sel)) { const w = myWiz(); sel = w ? w.id : null; } const su = sel && R.byId(B, sel); if (su && B.ev[B.ev.length - 1].t === 'turn') focus(su.x, su.y); refresh(); } wasBusy = b; }
+    for (const p of pops) p.t++; pops = pops.filter(p => p.t < 46); for (const r of rings) r.t++; rings = rings.filter(r => r.t < 22); if (banner) banner.t++; } }
+function draw() { cx.setTransform(Z, 0, 0, Z, 0, 0); cx.globalAlpha = 1; if (scr === 'title') drawTitle(); else if (scr === 'book') drawBook(); else if (scr === 'intro') drawIntro(); else if (scr === 'battle') drawBattle(); else if (scr === 'result') drawResult(); else if (scr === 'help') drawHelp(); else drawFinal(); }
+let last = 0, acc = 0; function frame(t) { acc += Math.min(100, t - last); last = t; let n = 0; while (acc >= 16.6 && n < 5) { update(); acc -= 16.6; n++; } draw(); requestAnimationFrame(frame); }
+/* кнопка «Назад» на телефоне: в бою — пауза, с остальных экранов — на заставку, с заставки — выход */
+window.__back = () => { if (scr === 'title') return 'no'; if (scr === 'battle') menu = !menu; else if (scr === 'result') tap(0, 0); else go('title'); return 'ok'; };
+document.addEventListener('visibilitychange', () => { const ac = SND.ac; if (!ac) return; try { if (document.hidden) ac.suspend(); else ac.resume(); } catch (e) {} });
+addEventListener('resize', fit); fit(); requestAnimationFrame(t => { last = t; frame(t); });
+window.__dbg = { get W() { return W; }, get B() { return B; }, get scr() { return scr; }, get sel() { return sel; }, get spell() { return spell; }, get hl() { return hl; }, SAVE, save, go, startDuel, iso, focus, pick, busy: () => (B ? busy() : false), GRID, ENDB, bookGeo, step(n) { for (let i = 0; i < n; i++) update(); draw(); }, tap };
+})();
+
+</script>
+</body></html>
