@@ -3,7 +3,7 @@
 'use strict';
 const A = root.ART, { Pix, C, ramp, mix, reg, add, flip } = A;
 const EYE = { harry: '#1c6c44', ron: '#2444a0', hermione: '#5c2c10' };
-const TAILS = { down: [[-3, 5], [-4, 11]], back: [[-6, 1], [-12, 3]], back2: [[-6, 2], [-12, 0]], up: [[-5, -5], [-7, -11]], flat: [[-7, -1], [-13, -2]] };
+const TAILS = { down2: [[-2, 5], [-2, 11]], down3: [[-4, 5], [-6, 10]], back3: [[-6, 0], [-12, -3]], back4: [[-6, 3], [-11, 6]], down: [[-3, 5], [-4, 11]], back: [[-6, 1], [-12, 3]], back2: [[-6, 2], [-12, 0]], up: [[-5, -5], [-7, -11]], flat: [[-7, -1], [-13, -2]] };
 
 const dark = '#1c1430', HB = { harry: A.ramp('#24223a', '#04040c', '#7078b0'), ron: C.ginger, hermione: A.ramp('#7a4420', '#200c08', '#e0a868') }; const hairOf = ch => HB[ch];
 function face(p, ch, cx, cy, ex) {
@@ -55,13 +55,16 @@ function heroPix(ch, q, carry) {
   arm(10 + ln, shY + 0.8, aF, 0.06);
   return p.outline();
 }
-const POSES = { idle0: {}, idle1: { by: 1 }, blink: { face: 'blink' },
-  jump: { by: -1, lean: 1, lF: [11, 45], lB: [22, 43], aF: [4.5, 26], aB: [28, 25], tail: 'back' }, fall: { lF: [9, 47], lB: [24, 46], aF: [3.5, 22], aB: [29, 22], tail: 'up', hd: [0, -1] },
-  throw: { lean: 2, lF: [11, 48], lB: [23, 48], aF: [6, 35], aB: [32, 27], tail: 'flat' }, hurt: { face: 'hurt', by: -1, lF: [10, 46], lB: [23, 44], aF: [3, 23], aB: [29.5, 21], tail: 'up', hd: [-1, 0] },
-  duck: { crouch: 10, lF: [9.5, 48], lB: [23, 48], aF: [8, 44.5], aB: [25, 44.5] }, win: { face: 'happy', aF: [3.5, 13], aB: [28.5, 13], tail: 'back' } };
-const RUNN = 6;
+const POSES = { idle0: {}, idle1: { by: 1, tail: 'down2', aF: [7.5, 38.5], aB: [25, 38] }, idle2: { by: 1, aF: [7, 38.5], aB: [25.5, 38] }, idle3: { tail: 'down3' }, blink: { face: 'blink' },
+  jump: { by: -1, lean: 1, lF: [11, 45], lB: [22, 43], aF: [4.5, 26], aB: [28, 25], tail: 'back' }, apex: { lF: [10, 44], lB: [23, 44], aF: [3.5, 27], aB: [29, 26], tail: 'flat', hd: [0, -1] }, fall: { lF: [9, 47], lB: [24, 46], aF: [3.5, 22], aB: [29, 22], tail: 'up', hd: [0, -1] },
+  land: { crouch: 5, lF: [8.5, 48], lB: [24, 48], aF: [3.5, 37], aB: [29.5, 37], tail: 'up' }, lift: { crouch: 6, lF: [9.5, 48], lB: [23, 48], tail: 'down2' },
+  throw: { lean: 2, lF: [11, 48], lB: [23, 48], aF: [6, 35], aB: [32, 27], tail: 'flat' }, throw1: { lean: 3, by: 1, lF: [10, 48], lB: [24.5, 48], aF: [9, 37], aB: [31, 34], tail: 'back4' },
+  hurt: { face: 'hurt', by: -1, lF: [10, 46], lB: [23, 44], aF: [3, 23], aB: [29.5, 21], tail: 'up', hd: [-1, 0] },
+  duck: { crouch: 10, lF: [9.5, 48], lB: [23, 48], aF: [8, 44.5], aB: [25, 44.5] }, win: { face: 'happy', aF: [3.5, 13], aB: [28.5, 13], tail: 'back' }, win1: { face: 'happy', by: -1, lF: [11.5, 48], lB: [21.5, 48], aF: [2, 17], aB: [30, 17], tail: 'back3' } };
+/* бег: восемь кадров, шарф за спиной трепещет в четыре положения */
+const RUNN = 8;
 for (let k = 0; k < RUNN; k++) { const f = k / RUNN * 6.2832, s = Math.sin(f), c = Math.cos(f);
-  POSES['run' + k] = { by: -Math.round(Math.abs(s) * 1.4), lean: 1.5, lF: [14 + 6.5 * s, 48 - Math.max(0, c) * 4.6], lB: [18 - 6.5 * s, 48 - Math.max(0, -c) * 4.6], aF: [10 - 6.5 * s, 36 - Math.abs(s) * 2.5], aB: [23 + 6.5 * s, 36 - Math.abs(s) * 2.5], tail: k % 2 ? 'back2' : 'back' }; }
+  POSES['run' + k] = { by: -Math.round(Math.abs(s) * 1.6), lean: 1.5, lF: [14 + 6.8 * s, 48 - Math.max(0, c) * 5], lB: [18 - 6.8 * s, 48 - Math.max(0, -c) * 5], aF: [10 - 7 * s, 36 - Math.abs(s) * 3], aB: [23 + 7 * s, 36 - Math.abs(s) * 3], tail: ['back', 'back3', 'back2', 'back4'][k % 4], hd: [0, Math.abs(c) > 0.9 ? 1 : 0] }; }
 const HERO = {};
 function buildHeroes() { for (const ch of ['harry', 'ron', 'hermione']) for (const ps in POSES) for (const carry of [0, 1]) { const c = heroPix(ch, POSES[ps], carry).canvas(); HERO[ch + '|' + ps + '|' + carry] = [c, flip(c)]; } }
 A.hero = (ch, pose, carry, fl) => (HERO[ch + '|' + pose + '|' + (carry ? 1 : 0)] || HERO[ch + '|idle0|0'])[fl ? 1 : 0];

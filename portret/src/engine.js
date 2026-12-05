@@ -180,7 +180,7 @@ function breakCrate(G, c) { c.dead = true; burst(G, c.x, c.y); sfx(G, 'break'); 
 function hitEnemy(G, e, dmg, vx) {
   if (e.flash > 0 && e.hp > 0 && e.kind === 'boss') return false;
   e.hp -= dmg; e.flash = 10;
-  if (e.hp <= 0) { e.dead = true; const cx = e.x + e.w / 2, cy = e.y + e.h / 2; fx(G, 'pow', cx - 8, cy - 8, 0, 0, 10);
+  if (e.hp <= 0) { e.dead = true; const cx = e.x + e.w / 2, cy = e.y + e.h / 2; fx(G, 'pow', cx - 8, cy - 8, 0, 0, 10); for (let i = 0; i < 5; i++) fx(G, 'spark', cx - 4, cy - 4, Math.cos(i * 1.257 + 0.3) * 1.7, Math.sin(i * 1.257 + 0.3) * 1.7, 11);
     if (e.type === 'ghost') fx(G, 'poof', cx - 8, cy - 8, 0, 0, 18); else { const c = fx(G, 'corpse', e.x, e.y, (vx ? sign(vx) : (rnd() < 0.5 ? -1 : 1)) * 1.3, -3.4, 90); c.grav = 0.22; c.etype = e.type; c.dir = e.dir; c.w = e.w; c.h = e.h; }
     popup(G, cx, e.y - 6, ENEMY[e.type].score); addScore(G, ENEMY[e.type].score); sfx(G, 'hit');
     if (rnd() < 0.3) G.ents.push({ kind: 'item', type: 'star', x: e.x + e.w / 2 - 4, y: e.y, w: 8, h: 8, vx: 0, vy: -2.6, float: false, t: 0 }); }
@@ -232,7 +232,7 @@ function updateItem(G, it) {
   const L = G.L, P = G.P; it.t++;
   if (!it.float) { it.vy = Math.min(it.vy + GRAV, 4); moveY(L, it, false); if (it.y > VH + 20) it.dead = true; }
   if (overlap(P, it) && !P.dead && (it.float || it.t > 12)) {
-    it.dead = true;
+    it.dead = true; if (it.type === 'star' || it.type === 'heart' || it.type === 'life') fx(G, 'fly', it.x, it.y, 0, 0, 24).icon = it.type;
     if (it.type === 'star') { addStar(G); sfx(G, 'star'); } else if (it.type === 'heart') { P.hp = Math.min(3, P.hp + 1); sfx(G, 'heart'); addScore(G, 100); }
     else if (it.type === 'potS') { P.shield = 1500; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'ЩИТ'); } else if (it.type === 'potJ') { P.boost = 840; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'ПРЫЖОК'); }
     else if (it.type === 'potF') { P.power = 840; sfx(G, 'potion'); addScore(G, 100); popup(G, it.x + 4, it.y - 8, 'СИЛА'); } else { G.lives++; sfx(G, 'life'); }
