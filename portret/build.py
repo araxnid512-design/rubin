@@ -2,7 +2,7 @@
 import os
 here = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(here, 'index.src.html'), encoding='utf-8').read()
-js = '\n'.join(open(os.path.join(here, 'src', f), encoding='utf-8').read() for f in ['font.js', 'levels.js', 'engine.js', 'art.js', 'audio.js', 'main.js'])
+js = '\n'.join(open(os.path.join(here, 'src', f), encoding='utf-8').read() for f in ['font.js', 'levels.js', 'engine.js', 'art.js', 'art_items.js', 'art_world.js', 'chars.js', 'audio.js', 'main.js'])
 assert '</script' not in js
 out = src.replace('/*JS*/', js)
 open(os.path.join(here, 'index.html'), 'w', encoding='utf-8').write(out)
