@@ -174,6 +174,11 @@ class LongerStoryTest {
         assertEquals(listOf("пистолет"), WorldCheck.alien(w.books, book, "У Миры на поясе висел пистолет."))
         assertTrue(WorldCheck.alien(w.books, book, "Поездка к воротам заняла час, поезда здесь не ходят.").single() == "поезда")
         assertTrue(WorldCheck.alien(w.books, book, "Вы берёте старый меч и фонарь.").isEmpty())
+        // Модель переписала в текст само задание (длинная партия на Qwen3.5-2B); в реплике «Расскажи…» — законно.
+        assertNotNull(WorldCheck.instruction("Ваш бой окончен, и его исход уже описан — расскажи, что было сразу после схватки."))
+        assertEquals("опиши", WorldCheck.instruction("Опиши, что вы видите вокруг."))
+        assertNull(WorldCheck.instruction("«Расскажи, что ты видел у ворот», — просит Велена."))
+        assertEquals("Вы стояли у края проёма. Плащ стоил три монеты.", ru.livebook.core.llm.ResponseParser.parse("Вы стоили у края проёма. Плащ стоил три монеты.", "ждать").narrative)
         // «Батарея» — слово из нашего времени, но в «Воротах мха» есть «кристаллическая батарея» голема: в этой книге оно своё.
         assertTrue(WorldCheck.alien(w.books, book, "Внутри голема что-то звенит, словно батарея.").isEmpty(), "слово есть в самой книге")
         assertTrue(WorldCheck.namesHero("Арсений медленно идёт к стойке.", "Арсений", listOf("Мира")))

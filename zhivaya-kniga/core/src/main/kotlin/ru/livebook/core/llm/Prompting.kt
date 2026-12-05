@@ -77,7 +77,7 @@ object PromptBuilder {
             settings.economy -> "1-2 коротких предложения"
             settings.rich -> "${settings.sentences.first}-${settings.sentences.second} предложений. Само место читатель уже видел: напомни его одной-двумя подробностями (свет, звук, запах), а потом подробно расскажи, что произошло: что вы делаете, что замечаете, что говорят персонажи и чем всё кончилось"
             settings.detail -> "4-5 предложений"
-            settings.fight -> "3-4 предложения: бой окончен, и его исход уже описан — расскажи, что было сразу после схватки: что стало с противником, что вы чувствуете и замечаете"
+            settings.fight -> "3-4 предложения о том, что было сразу после схватки: что стало с противником, что вы чувствуете и замечаете"
             else -> "2 коротких предложения"
         }
         val mode = if (storyMode == "canon") "Держись фактов книги и характеров её персонажей." else "История может пойти иначе, чем в книге, но мир и характеры остаются прежними."
@@ -248,6 +248,7 @@ object ResponseParser {
         // Лишние закрывающие кавычки в конце («…сказала она.»») — частая привычка маленьких моделей.
         while (narrative.endsWith("»") && narrative.count { it == '»' } > narrative.count { it == '«' }) narrative = narrative.dropLast(1).trimEnd()
         if (narrative.isNotEmpty() && narrative.last() !in ".!?…»") narrative += "."
+        narrative = fixSlips(narrative)
         val letters = narrative.count { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' }
         val problem = when {
             narrative.length < 12 || letters < 10 -> "пустой или обрезанный ответ"
@@ -256,6 +257,9 @@ object ResponseParser {
         }
         return ParsedTurn(narrative, problem.isEmpty(), problem)
     }
+
+    /** Частые описки маленьких моделей, у которых правильный вариант однозначен: «вы стоили» в рассказе — всегда «вы стояли». */
+    fun fixSlips(text: String): String = text.replace(Regex("(?<![А-Яа-яЁё])([Вв]ы) стоили(?![а-яё])"), "$1 стояли")
 
     /** Доля слов ответа, уже встречавшихся в другом тексте (по первым пяти буквам). */
     fun overlap(narrative: String, other: String): Double {

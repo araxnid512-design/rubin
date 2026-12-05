@@ -44,7 +44,7 @@ object WorldCheck {
 
     /** Предложения без чужих слов, без имени героя и (если дан список известных имён [known]) без имён, которых нет в книге. */
     fun clean(books: BookRepository, bookId: String, text: String, hero: String, others: List<String>, known: List<String>? = null): String =
-        Text.splitSentences(text).filter { st -> alien(books, bookId, st).isEmpty() && !namesHero(st, hero, others) && (known == null || invented(books, bookId, st, known) == null) }.joinToString(" ")
+        Text.splitSentences(text).filter { st -> instruction(st) == null && alien(books, bookId, st).isEmpty() && !namesHero(st, hero, others) && (known == null || invented(books, bookId, st, known) == null) }.joinToString(" ")
 
     /** Слова с заглавной буквы — кандидаты в имена и названия. */
     private val CAP = Regex("(?<![А-ЯЁа-яё])[А-ЯЁ][а-яё]+")
@@ -110,9 +110,14 @@ object WorldCheck {
     }
 
     /** Все проверки страницы разом: причина, по которой предложение не показывается, или null. */
+    /** Указание из запроса, переписанное в текст («…исход уже описан — расскажи, что было…»). В репликах в кавычках такие слова законны. */
+    private val ORDER = Regex("(?<![а-яё])(расскажи|опиши|напиши|не повторяй)(?![а-яё])|исход уже описан|предложени[яй] о том", RegexOption.IGNORE_CASE)
+    fun instruction(text: String): String? = ORDER.find(text.replace(Regex("«[^»]*»?"), " "))?.value?.lowercase()
+
     fun problem(books: BookRepository, bookId: String, sentence: String, hero: String, others: List<String>,
                 characters: List<String>, allowedNames: List<String>, facts: String, items: List<String>, known: List<String>): String? =
-        alien(books, bookId, sentence).firstOrNull()?.let { "вещь не из мира книги: $it" }
+        instruction(sentence)?.let { "указание из запроса в тексте: $it" }
+            ?: alien(books, bookId, sentence).firstOrNull()?.let { "вещь не из мира книги: $it" }
             ?: if (namesHero(sentence, hero, others)) "героя назвали по имени" else null
             ?: absent(sentence, characters, allowedNames, facts)?.let { "персонажа нет рядом: $it" }
             ?: unarmed(sentence, items)?.let { "оружия у героя нет: $it" }
